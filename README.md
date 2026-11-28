@@ -61,6 +61,25 @@ gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
 ```
 
+## Remote hosts
+
+A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. tmux on the host keeps the program alive in between. The host needs tmux 3.2 or later and nothing else: gmux installs and uploads nothing there.
+
+```bash
+gmux session new --host web               # a session whose programs run on web, over ssh
+gmux host add db --dest admin@db.example  # name a host; an unnamed one is an ssh destination
+gmux host add box -- docker exec -i box   # a host reached by a command
+gmux host list                            # how each host is reached, and its link
+gmux session list --host web              # the tmux sessions already on web
+gmux session attach --host web -t work    # show one with tmux's own windows and splits
+gmux server kill --keep-remote            # leave the remote programs running for the next server
+```
+
+- gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
+- A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
+- "New window on…" and "Split right on…" in the menus pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
+- The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
+
 ## Platforms
 
 The binary is one portable executable. It is tested on Linux. The macOS side has not been run, and the host readings need `/proc`, so the bars leave them out there. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.

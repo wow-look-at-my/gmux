@@ -1,0 +1,79 @@
+---
+name: remote-hosts
+description: How gmux runs panes on other hosts through tmux control mode - the keeper session, the link, resync, save and restore, ssh masters, mirrors, and the tmux facts it relies on. Read before changing link/, tmuxctl/ or hosts/.
+---
+
+# Remote hosts
+
+A pane's program can run on another host. tmux. This is on that host keeps the program alive between connections. gmux writes no file and no binary on the host. The only program it runs there is `tmux`.
+
+## The pieces
+
+| Package | What it does |
+| --- | --- |
+| `mux` | A pane runs on a backend: a local pty or a remote program. |
+| `link` | One transport process to one host: its console pty, the state machine, the failure class, the fixed retry. |
+| `tmuxctl` | tmux control mode: reply blocks, quoting, keys, layout strings, resync. |
+| `hosts` | The registry, the manager that is `mux.Hosts`, one keeper link per host, and the mirrors. |
+
+## The keeper
+
+One control client per host carries every program of this server there.
+
+```
+ssh -T DEST -- tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor
+```
+
+- The anchor window runs `tmux wait-for`, so the session survives its last program.
+- Each program is one window of session `gmux`, tagged with the option `@gmux = OWNER/KEY`. `OWNER` hashes this machine's name and the server's socket, so servers never take each other's windows.
+- Every option gmux sets is on its own session or window, not `-g`.
+- A heartbeat runs `list-panes` every second. No answer within the beat limit (10 s) drops the connection. The link starts it again.
+- On a connect, `claim` matches tagged windows to programs by key. A program whose window is gone ended while the host was out of reach. A tagged window with no program is an orphan: the server adopts it into a session named after the host.
+
+## Resync
+
+After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pause the pane, read its state and its captures, continue it. `tmuxctl.ParseResync` turns the answers into bytes for a fresh `vt.Screen`, and `Pane.Replace` swaps it in.
+
+## The link
+
+- The transport's stdin and stdout carry the protocol. Its stderr and its controlling terminal are a pty: the console. ssh's prompts show there. The pane draws the console while the link waits for the user.
+- A network failure retries forever at one fixed interval. Auth, Missing, Protocol and Unknown wait for the user: enter in the pane connects again.
+- Input while the link is down is dropped. Input before a new program starts waits for it.
+
+## ssh
+
+- gmux runs `ssh -T DEST --` with no option of its own. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
+- A connection that goes silent runs `ssh -O stop DEST` before the next try. The master takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
+
+## Save and restore
+
+- The server writes the sessions that hold a remote pane to `$XDG_STATE_HOME/gmux/<owner>.json`, 500 ms after a change, atomically.
+- A new server restores them before it serves: hosts are held, every program is adopted by key, then the hosts connect. A local pane comes back as a shell in its directory.
+- `server kill --keep-remote` saves, then releases every remote program. A plain kill ends them, and the ends of programs on hosts out of reach stay in the file as pending kills.
+
+## Mirrors
+
+`session attach --host H -t S` shows the tmux session `S` with tmux's own structure, over a control client of its own (`attach-session -t =S`).
+
+- tmux owns the structure.
+- A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
+- A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
+
+## tmux facts the code relies on
+
+Checked on tmux 3.2a and 3.4.
+
+- One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
+- A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
+- `refresh-client -A '%P:off'` crashes the tmux server. Use `pause` and `continue`.
+- `-t =name` fails for `set-option`: use the session id `$N`.
+- `capture-pane -a` returns the saved primary screen while the alternate screen is on.
+- `resize-window` sets `window-size manual` on that window.
+- `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
+- A pause of your own sends `%pause` inside its own reply block.
+- tmux 3.2 stops reading a pane that a control client is behind on. tmux 3.4 checks `pause-after` only when new output arrives.
+
+## Tests
+
+- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a for it.
+- `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test.
