@@ -54,6 +54,8 @@ type host struct {
 	byPane  map[int]*remote
 	// kills are the keys of programs to end at the next connect.
 	kills []string
+	// orphans are the windows of this server on the connection there is now that no program holds, by key.
+	orphans map[string]found
 
 	wake chan struct{}
 	stop chan struct{}
@@ -229,12 +231,7 @@ func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
 		}
 		fresh = append(fresh, r)
 	}
-	for key := range owned {
-		h.logf("%s: a window of this server has no pane here: %s", h.cfg.Name, key)
-	}
-	h.mu.Lock()
-	h.ready = h.client == c
-	h.mu.Unlock()
+	h.settle(c, owned)
 	h.poke()
 	for _, r := range fresh {
 		r.start(c, session)
@@ -311,7 +308,7 @@ func (h *host) dropped(c *tmuxctl.Client) {
 		h.mu.Unlock()
 		return
 	}
-	h.client, h.ready, h.end = nil, false, nil
+	h.client, h.ready, h.end, h.orphans = nil, false, nil, nil
 	h.byPane = map[int]*remote{}
 	remotes := append([]*remote(nil), h.remotes...)
 	h.mu.Unlock()

@@ -312,6 +312,13 @@ tests:
 			- " · disconnected · 1 program"
 			- "1\n"
 
+	- desc: a server killed with --keep-remote leaves its programs on their host, and the next server takes them back
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux server kill --keep-remote && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server start && shows r ready >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "kept 1\n1\n"
+
 	- desc: killing the server ends the programs it started on a host
 	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
 	  exit: 0

@@ -34,6 +34,8 @@ type Options struct {
 	Logf func(format string, args ...any)
 	// SSHConfig is the ssh config file whose hosts a user can pick from. Empty reads none.
 	SSHConfig string
+	// Orphans hears of the programs of this server on a host that no pane holds. It runs on a goroutine of its own.
+	Orphans func(host string, orphans []mux.Orphan)
 }
 
 // defaultScrollback is the history a host keeps for each program when Options.Scrollback is zero.
@@ -46,6 +48,9 @@ type Manager struct {
 	mu     sync.Mutex
 	hosts  map[string]*host
 	closed bool
+	// holding keeps new hosts from connecting, and held is the hosts it kept back.
+	holding bool
+	held    []*host
 }
 
 // New makes a manager. It reaches no host until a program asks for one.
@@ -110,7 +115,11 @@ func (m *Manager) host(name string) (*host, error) {
 	}
 	h := newHost(m, cfg)
 	m.hosts[name] = h
-	h.link.Connect()
+	if m.holding {
+		m.held = append(m.held, h)
+	} else {
+		h.link.Connect()
+	}
 	return h, nil
 }
 

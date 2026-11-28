@@ -96,7 +96,9 @@ type RemoteSpawn struct {
 	Cols, Rows int
 }
 
-// Hosts starts programs on other hosts.
+// Hosts starts programs on other hosts. Spawn and Adopt run under the multiplexer's lock and never block.
 type Hosts interface {
 	Spawn(host string, spawn RemoteSpawn, sink Sink) (Backend, error)
+	// Adopt takes back a program that a server started earlier on a host, by its key.
+	Adopt(host, key string, spawn RemoteSpawn, sink Sink) (Backend, error)
 }

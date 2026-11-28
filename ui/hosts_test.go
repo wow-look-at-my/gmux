@@ -30,6 +30,10 @@ func (f *fakeHosts) Spawn(host string, _ mux.RemoteSpawn, sink mux.Sink) (mux.Ba
 	return r, nil
 }
 
+func (f *fakeHosts) Adopt(host, _ string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
+	return f.Spawn(host, spawn, sink)
+}
+
 func (f *fakeHosts) Names() []string { return []string{"web", "db"} }
 
 func (f *fakeHosts) Describe(name string) string { return name + " · ssh " + name + " · tmux 3.2a" }

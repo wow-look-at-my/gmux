@@ -53,6 +53,8 @@ type Request struct {
 	Literal bool     `json:"literal,omitempty"`
 	// Light says the client's terminal has a light background.
 	Light bool `json:"light,omitempty"`
+	// Keep makes a kill of the server leave the programs on other hosts running, for the next server to take back.
+	Keep bool `json:"keep,omitempty"`
 }
 
 // SessionLine is one session in a listing.
