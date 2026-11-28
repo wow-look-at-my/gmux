@@ -1,5 +1,7 @@
 package tmuxctl
 
+import _ "embed"
+
 import (
 	"context"
 	"fmt"
@@ -255,12 +257,7 @@ func splitLines(text string) []string {
 func TestResyncDrawsThePaneAgain(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		_, pane := l.window(`printf '\033[31mred line\033[0m\n'
-i=0; while [ $i -lt 40 ]; do echo "history $i"; i=$((i+1)); done
-printf 'a long line that wraps: %s\n' "$(printf 'x%.0s' $(seq 1 120))"
-printf '\033[1;32mgreen bold\033[0m\n'
-printf '\033[?1h\033=\033[?1002h\033[?1006h\033[4h\033[5;20r\033[8;3Hcursor here'
-exec sleep 600`)
+		_, pane := l.window(testResyncDrawsThePaneAgainSh)
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "cursor here") },
 			wait, 10*time.Millisecond)
 
@@ -309,9 +306,7 @@ exec sleep 600`)
 func TestResyncReadsTheAlternateScreen(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		_, pane := l.window(`printf 'primary one\nprimary two\n'
-printf '\033[?1049h\033[2J\033[3;5Halternate text\033[10;1Hbottom'
-exec sleep 600`)
+		_, pane := l.window(testResyncReadsTheAlternateScreenSh)
 		require.Eventually(t, func() bool { return l.state(pane, "#{alternate_on}") == "1" }, wait, 10*time.Millisecond)
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "bottom") },
 			wait, 10*time.Millisecond)
@@ -523,3 +518,9 @@ func TestTheKeeperCommandsOfAWindow(t *testing.T) {
 		}, wait, 10*time.Millisecond, "tmux reports the window closed")
 	})
 }
+
+//go:embed testdata/test-resync-draws-the-pane-again.sh
+var testResyncDrawsThePaneAgainSh string
+
+//go:embed testdata/test-resync-reads-the-alternate-screen.sh
+var testResyncReadsTheAlternateScreenSh string
