@@ -63,7 +63,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 A host with `Gmux` set keeps the programs with a gmux of its own. The keeper runs `gmux server control` there instead of tmux.
 
-- `server/control.go` speaks the part of control mode the keeper sends. Each kept program is a session of that server, so a user there sees it with `gmux session list`.
+- `server/control.go` speaks the part of control mode the keeper sends. Each kept program is a session of that server, so a user there sees it with `gmux session list`. That session is `Kept`: no pane moves into or out of it.
 - The version is `gmux`, and the keeper then resyncs with `capture-pane -p -X`: the size, then `vt.Screen.Replay` in base64. The answer goes out under the pane's lock. The same lock its output tap takes, so output after it joins it exactly and needs no pause.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.

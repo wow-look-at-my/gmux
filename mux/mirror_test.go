@@ -146,6 +146,7 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30), one}}))
 	assert.False(t, m.CanFloat(s))
 	require.ErrorContains(t, m.FloatPane(s, Spawn{}), "tmux has no floating pane")
+	require.ErrorContains(t, m.MovePane(m.ActivePane(s), s, -1), "tmux owns the panes")
 
 	require.NoError(t, m.Split(s, layout.Rows, Spawn{}))
 	assert.Len(t, m.View(s).Panes, 2, "a split waits for tmux to report the new pane")

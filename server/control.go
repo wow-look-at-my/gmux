@@ -344,7 +344,7 @@ func (c *control) newWindow(flags map[string]string, argv []string) ([]string, e
 		}
 	}
 	s, err := c.s.mux.NewSession(mux.SessionOptions{
-		Env: env, Cols: size[0], Rows: size[1], Exact: true,
+		Env: env, Cols: size[0], Rows: size[1], Kept: true,
 		Spawn: mux.Spawn{Command: argv, Dir: expand(flags["c"], nil)},
 	})
 	if err != nil {

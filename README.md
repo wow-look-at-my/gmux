@@ -28,6 +28,7 @@ The commands are in groups. A group with no command after it lists its commands.
 | arrows | focus the pane on that side |
 | `z` `x` | zoom the pane, close the pane |
 | `f` `F` | float a new pane, float or tile the pane in focus |
+| `!` `m` | move the pane to a new window, or to any window of any session |
 | `[` | scroll back |
 | `d` | detach |
 
@@ -49,7 +50,8 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - Right-click a tab, the session or a pane for a menu.
 - Click the working directory to copy it. Click the clock for the date. Click a reading of the host for a box of graphs over the window. The box takes no key, and a click on it or on a reading closes it.
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
-- A floating pane sits over the tiled panes, in a frame with round corners. Drag its frame to move it, and its right or bottom edge to size it. It runs on any host, and comes back on a restore.
+- A floating pane sits over the tiled panes, in a frame with round corners. Drag its frame to move it, and its right or bottom edge to size it. Let it go on a tab to move it into that window. It runs on any host, and comes back on a restore.
+- A pane moves to another window or session from the keys, its menu or `gmux pane move`. Its program keeps running, on whatever host it runs.
 - Drag in a pane to select text. The selection is copied when the button comes up, and the middle button pastes it.
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.
@@ -62,6 +64,7 @@ gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
 gmux pane float -t build -- htop    # htop in a pane over the window
+gmux pane move -t build --to work   # move the pane in focus to a new window of work
 ```
 
 ## Remote hosts

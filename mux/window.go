@@ -282,11 +282,23 @@ func (m *Mux) paneExited(p *Pane) {
 		m.mu.Unlock()
 		return
 	}
-	delete(w.panes, id)
-	if n := s.number(p); n >= 0 {
-		delete(s.mirror.panes, n)
+	ended := m.takeOut(p)
+	m.mu.Unlock()
+	if ended {
+		m.emit(Event{Kind: Ended, Session: s})
+		return
 	}
-	ended := false
+	m.emit(Event{Kind: Changed, Session: s})
+}
+
+// takeOut takes a pane out of its window. A window left empty goes too, and so does a session left with no window:
+// takeOut reports whether the session ended. The caller holds the lock.
+func (m *Mux) takeOut(p *Pane) (ended bool) {
+	w, id := p.window, layout.ID(p.ID)
+	delete(w.panes, id)
+	if n := w.session.number(p); n >= 0 {
+		delete(w.session.mirror.panes, n)
+	}
 	if len(w.panes) == 0 {
 		ended = m.removeWindow(w)
 	} else if w.dropFloat(id) {
@@ -324,10 +336,5 @@ func (m *Mux) paneExited(p *Pane) {
 		}
 		w.arrange()
 	}
-	m.mu.Unlock()
-	if ended {
-		m.emit(Event{Kind: Ended, Session: s})
-		return
-	}
-	m.emit(Event{Kind: Changed, Session: s})
+	return ended
 }

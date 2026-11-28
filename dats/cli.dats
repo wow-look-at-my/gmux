@@ -341,6 +341,28 @@ tests:
 		stdout:
 			- "1\n"
 
+	- desc: pane move takes a pane to another session, and a session whose last pane left ends
+	  cmd: dats/with-socket.sh 'gmux session new -d -s a -- sh -c "stty -echo; echo from-a; exec cat" && gmux session new -d -s b && gmux pane move -t a --to b -w 1 && gmux session list && gmux pane send -t b -l still-running && gmux pane send -t b Enter && shows b still-running | grep -c "^still-running"; gmux pane move -t b -w 7'
+	  exit: 1
+	  outputs:
+		stdout:
+			- "b: 1 windows"
+			- "\n1\n"
+		"!stdout":
+			- "a: "
+		stderr:
+			- "no such window"
+
+	- desc: a pane on a host moves into a session here, and its program keeps running there
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s remote --host t -- sh -c "stty -echo; echo on-the-host; exec cat" && shows remote on-the-host >/dev/null && gmux session new -d -s here && gmux pane move -t remote --to here && gmux session list && gmux pane send -t here -l came-along && gmux pane send -t here Enter && shows here came-along | grep -c "^came-along" && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "here: 2 windows"
+			- "\n1\nkept 1\n"
+		"!stdout":
+			- "remote: "
+
 	- desc: a floating pane of a session on a gmux host floats here too, and takes keys from here
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo tiled; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" tiled >/dev/null && inner pane float -t work -- sh -c "stty -echo; echo in-a-float; exec cat" && shows "$name" in-a-float >/dev/null && gmux pane send -t "$name" -l to-the-float && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q to-the-float; do sleep 0.1; done && echo "the float got it"'
 	  exit: 0

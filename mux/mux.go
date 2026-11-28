@@ -135,8 +135,8 @@ type SessionOptions struct {
 	Env []string
 	// Cols and Rows are the size of the window area before a client attaches.
 	Cols, Rows int
-	// Exact gives the programs the whole area, with no gutter: another host shows them at the size it asked for.
-	Exact bool
+	// Kept marks a session that a gmux on another host keeps one program in.
+	Kept bool
 	Spawn
 }
 
@@ -168,9 +168,9 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	s := &Session{
 		ID: m.nextID.session, Name: name, Created: time.Now(),
 		env: opts.Env, dir: dir, cols: cols, rows: rows,
-		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter,
+		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter, kept: opts.Kept,
 	}
-	if opts.Exact {
+	if opts.Kept {
 		s.gutter = 0
 	}
 	if _, err := m.addWindow(s, opts.Spawn); err != nil {

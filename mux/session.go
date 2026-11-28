@@ -31,6 +31,8 @@ type Session struct {
 	gutter int
 	// mirror is set while tmux on a host owns the session's structure.
 	mirror *mirror
+	// kept is set on a session a gmux on another host keeps a program in.
+	kept bool
 }
 
 // Window is one screenful of panes.

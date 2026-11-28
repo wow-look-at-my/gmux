@@ -188,6 +188,13 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 	case dragTab:
 		return c.movingTab(event)
 	case dragFloat:
+		// A floating pane let go on the tab of another window moves to that window.
+		if release && event.Y < 0 {
+			if index, ok := tabIndex(c.hit(event.X, event.Y+topRows)); ok && index != c.activeWindow() {
+				c.report(p, c.mux.MovePane(d.pane, c.session, index))
+				break
+			}
+		}
 		r := d.rect
 		r.X += event.X - d.startX
 		r.Y += event.Y - d.startY

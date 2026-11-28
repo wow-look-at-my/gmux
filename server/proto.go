@@ -27,6 +27,8 @@ const (
 	OpRename      = "rename"
 	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
 	OpFloat = "float"
+	// OpMove moves the pane in focus of the session Target names to window. Window of the session To names.
+	OpMove = "move"
 	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
 	OpHosts      = "hosts"
 	OpConnect    = "connect"
@@ -64,6 +66,9 @@ type Request struct {
 	Light bool `json:"light,omitempty"`
 	// Keep makes a kill of the server leave the programs on other hosts running, for the next server to take back.
 	Keep bool `json:"keep,omitempty"`
+	// To and Window are where a moved pane goes. An empty To is the session the pane is in.
+	To     string `json:"to,omitempty"`
+	Window int    `json:"window,omitempty"`
 }
 
 // SessionLine is one session in a listing.

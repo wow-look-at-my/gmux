@@ -356,10 +356,28 @@ func (s *Server) answer(req Request) (Response, error) {
 		err = s.sendKeys(session, req)
 	case OpFloat:
 		err = s.mux.FloatPane(session, mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host})
+	case OpMove:
+		err = s.move(session, req)
 	default:
 		err = fmt.Errorf("unknown request %q", req.Op)
 	}
 	return resp, err
+}
+
+// move moves the pane in focus of a session where a request says.
+func (s *Server) move(from *mux.Session, req Request) error {
+	to := from
+	if req.To != "" {
+		var err error
+		if to, err = s.mux.Find(req.To); err != nil {
+			return err
+		}
+	}
+	pane := s.mux.ActivePane(from)
+	if pane == nil {
+		return fmt.Errorf("session %s has ended", from.Name)
+	}
+	return s.mux.MovePane(pane, to, req.Window-1)
 }
 
 // create starts a session for a request.

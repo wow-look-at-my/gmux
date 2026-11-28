@@ -138,6 +138,7 @@ func (c *Client) mainMenu(x, y int) {
 	}
 	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
 	items = append(items, c.floatItems()...)
+	items = append(items, c.moveItems()...)
 	items = append(items, []menuItem{
 		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
@@ -180,6 +181,14 @@ func (c *Client) floatItems() []menuItem {
 	return items
 }
 
+// moveItems move the pane in focus. tmux owns the panes of a mirror, and a mirror's pane stays where tmux has it.
+func (c *Client) moveItems() []menuItem {
+	if c.mux.Mirrored(c.session) {
+		return nil
+	}
+	return []menuItem{{"Move to a new window", "move-pane"}, {"Move to…", "move-menu"}}
+}
+
 // paneMenu is the actions on the active pane, opened in the window.
 func (c *Client) paneMenu(x, y int) {
 	items := []menuItem{
@@ -188,6 +197,7 @@ func (c *Client) paneMenu(x, y int) {
 	}
 	items = append(items, c.hostItems("split-right", "split-down")...)
 	items = append(items, c.floatItems()...)
+	items = append(items, c.moveItems()...)
 	items = append(items, []menuItem{
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
