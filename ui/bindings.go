@@ -211,6 +211,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		c.statsOpen = !c.statsOpen
 	case "clock":
 		c.longClock = !c.longClock
+	default:
+		c.actHost(p, name, arg, x, y)
 	}
 }
 

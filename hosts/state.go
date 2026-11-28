@@ -71,6 +71,7 @@ func (h *host) info() mux.LinkInfo {
 	s := h.state
 	info := mux.LinkInfo{Host: h.cfg.Name, Since: s.Since, Message: s.Message, Console: h.link.Console()}
 	prompting := s.Prompt && !h.promptAt.IsZero() && time.Since(h.promptAt) >= promptGrace
+	info.Prompt = prompting
 	switch {
 	case s.Phase == link.Up && h.ready:
 		info.State = mux.LinkUp

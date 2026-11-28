@@ -135,9 +135,12 @@ func tabMark(w mux.WindowInfo) string {
 	return ""
 }
 
-// tabLabel is what a window's tab says: its number and its name.
+// tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
 	label := strconv.Itoa(windowNumber(w.Index)) + ":" + w.Name
+	if len(w.Hosts) > 0 {
+		label += "@" + strings.Join(w.Hosts, ",")
+	}
 	if w.Zoomed {
 		label += " Z"
 	}
@@ -160,6 +163,8 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 			style = "tab.alert"
 		case w.Activity:
 			style = "tab.busy"
+		case w.Stale:
+			style = "tab.stale"
 		}
 		n, number := strconv.Itoa(i), strconv.Itoa(windowNumber(w.Index))
 		id, closeID := tabPrefix+n, closePrefix+n
@@ -259,8 +264,9 @@ func (c *Client) Props() tml.Props {
 		props["dir"] = sema.StringValue(dir)
 		// The directory's column takes room ahead of the gap beside it, up to what the directory needs.
 		need := cell.Width(dir) + 2
-		props["infoColumns"] = sema.StringValue("auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
+		props["infoColumns"] = sema.StringValue("auto,auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
 			strconv.Itoa(need) + "],auto,auto,auto,*,auto,auto,auto,auto,auto")
+		c.hostProps(props, p)
 		props["command"] = sema.StringValue(p.Command)
 		props["size"] = sema.StringValue(strconv.Itoa(p.Cols) + "×" + strconv.Itoa(p.Rows))
 	}

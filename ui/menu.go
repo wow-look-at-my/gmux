@@ -113,13 +113,15 @@ func (c *Client) overlayProps(props tml.Props) {
 // windowMenu is the actions on one window, opened from its tab.
 func (c *Client) windowMenu(index, x, y int) {
 	n := strconv.Itoa(index)
-	c.openMenu("window "+strconv.Itoa(windowNumber(index)), x, y, []menuItem{
+	items := []menuItem{
 		{"Rename…", "rename-window:" + n},
 		{"Move left", "move-window:" + n + ":-1"},
 		{"Move right", "move-window:" + n + ":1"},
 		{"New window", "new-window"},
-		{"Close", "kill-window:" + n},
-	})
+	}
+	items = append(items, c.hostItems("new-window")...)
+	items = append(items, menuItem{"Close", "kill-window:" + n})
+	c.openMenu("window "+strconv.Itoa(windowNumber(index)), x, y, items)
 }
 
 // mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
@@ -133,11 +135,14 @@ func (c *Client) mainMenu(x, y int) {
 		{"New window", "new-window"},
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
+	}
+	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
+	items = append(items, []menuItem{
 		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
 		{"Close pane", "kill-pane"},
 		{"Scroll back", "scroll"},
-	}
+	}...)
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
 	}
@@ -155,10 +160,13 @@ func (c *Client) paneMenu(x, y int) {
 	items := []menuItem{
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
+	}
+	items = append(items, c.hostItems("split-right", "split-down")...)
+	items = append(items, []menuItem{
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
-	}
+	}...)
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
 	}

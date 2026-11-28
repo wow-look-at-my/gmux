@@ -41,6 +41,8 @@ type Options struct {
 	ID int
 	// Stats is nil on a host that offers none.
 	Stats Stats
+	// Hosts is nil on a server that reaches no other host.
+	Hosts Hosts
 	// Light draws the bars for a terminal with a light background.
 	Light bool
 	// Now is the clock, replaced in a test.
@@ -65,6 +67,7 @@ type Client struct {
 	session *mux.Session
 	id      int
 	stats   Stats
+	hosts   Hosts
 	now     func() time.Time
 	view    *tml.View
 
@@ -102,7 +105,7 @@ type Client struct {
 
 // New loads the view for a client of a session.
 func New(opts Options) (*Client, error) {
-	c := &Client{mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, now: opts.Now}
+	c := &Client{mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, hosts: opts.Hosts, now: opts.Now}
 	if c.now == nil {
 		c.now = time.Now
 	}

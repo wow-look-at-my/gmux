@@ -30,7 +30,7 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 	id := s.nextID
 	s.mu.Unlock()
 
-	options := ui.Options{Mux: s.mux, Session: session, ID: id, Light: req.Light}
+	options := ui.Options{Mux: s.mux, Session: session, ID: id, Light: req.Light, Hosts: s.hosts}
 	if s.stats != nil {
 		options.Stats = s.stats
 	}

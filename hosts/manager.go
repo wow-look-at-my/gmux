@@ -9,6 +9,8 @@ import (
 	"errors"
 	"os"
 	"sort"
+	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -29,6 +31,8 @@ type Options struct {
 	Retry, Patience time.Duration
 	// Logf receives what the manager has to say. Nil discards it.
 	Logf func(format string, args ...any)
+	// SSHConfig is the ssh config file whose hosts a user can pick from. Empty reads none.
+	SSHConfig string
 }
 
 // defaultScrollback is the history a host keeps for each program when Options.Scrollback is zero.
@@ -144,6 +148,77 @@ func (m *Manager) Status() []Status {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// Names are the hosts a user can pick from: those this server reached. This also covers the registered hosts, and
+// the hosts of the ssh config, each name once, in that order.
+func (m *Manager) Names() []string {
+	var names []string
+	seen := map[string]bool{}
+	add := func(name string) {
+		if name != "" && name != mux.LocalHost && !seen[name] {
+			seen[name] = true
+			names = append(names, name)
+		}
+	}
+	for _, s := range m.Status() {
+		add(s.Name)
+	}
+	if reg, err := m.o.Registry(); err == nil {
+		for _, h := range reg.Hosts {
+			add(h.Name)
+		}
+	}
+	if m.o.SSHConfig != "" {
+		for _, name := range SSHConfigHosts(m.o.SSHConfig) {
+			add(name)
+		}
+	}
+	return names
+}
+
+// Describe is one line about a host: how it is reached, its tmux, and the state of its link.
+func (m *Manager) Describe(name string) string {
+	m.mu.Lock()
+	h := m.hosts[name]
+	m.mu.Unlock()
+	if h == nil {
+		// A host nobody reached is read from the registry. A pane's own host never is: a frame reads this.
+		cfg := Host{Name: name}
+		if reg, err := m.o.Registry(); err == nil {
+			cfg = reg.Find(name)
+		}
+		return name + " · " + reachedBy(cfg) + " · not reached yet"
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	parts := []string{name, reachedBy(h.cfg)}
+	if h.version != "" {
+		parts = append(parts, "tmux "+h.version)
+	}
+	if h.state.Message != "" {
+		parts = append(parts, h.state.Message)
+	}
+	return strings.Join(append(parts, programs(len(h.remotes))), " · ")
+}
+
+// reachedBy says how a host is reached.
+func reachedBy(cfg Host) string {
+	switch t := cfg.Transport(); t.Kind {
+	case "command":
+		return strings.Join(t.Argv, " ")
+	case "local":
+		return "tmux on this machine"
+	default:
+		return "ssh " + t.Dest
+	}
+}
+
+func programs(n int) string {
+	if n == 1 {
+		return "1 program"
+	}
+	return strconv.Itoa(n) + " programs"
 }
 
 // Connect reaches a host now, or tries again at once.

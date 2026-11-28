@@ -70,6 +70,8 @@ type LinkInfo struct {
 	State   LinkState
 	Since   time.Time
 	Message string
+	// Prompt is set while the connection asks the user something on its console, such as a password.
+	Prompt bool
 	// Console is the terminal of the connection, where its prompts and errors show. Nil for a local pane.
 	Console Console
 }

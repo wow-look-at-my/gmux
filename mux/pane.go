@@ -301,6 +301,11 @@ func (p *Pane) keyModes() keys.Modes {
 // what the pane shows: a view that was scrolled back, or a selection that was on.
 func (p *Pane) Key(key input.Key) (changed bool) {
 	p.mu.Lock()
+	if console := p.console(); console != nil {
+		p.mu.Unlock()
+		console.Input(keys.Encode(key, keys.Modes{}))
+		return false
+	}
 	modes := p.keyModes()
 	changed = p.offset != 0 || p.sel.on
 	p.offset = 0
@@ -313,10 +318,24 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 // Paste sends pasted text to the program.
 func (p *Pane) Paste(text string) {
 	p.mu.Lock()
+	if console := p.console(); console != nil {
+		p.mu.Unlock()
+		console.Input([]byte(text))
+		return
+	}
 	modes := p.keyModes()
 	p.offset = 0
 	p.mu.Unlock()
 	p.Input(keys.Paste(text, modes))
+}
+
+// console is the connection's terminal while the connection waits for the
+// user, else nil. Keys and pastes go there then.
+func (p *Pane) console() Console {
+	if p.link.State != LinkWaiting {
+		return nil
+	}
+	return p.link.Console
 }
 
 // Modes is the terminal modes the program has set.
@@ -332,8 +351,9 @@ func (p *Pane) Mouse(event input.Mouse, x, y int) bool {
 	p.mu.Lock()
 	modes := p.screen.Modes()
 	encoding := p.keyModes()
+	waiting := p.console() != nil
 	p.mu.Unlock()
-	if modes.Mouse == vt.MouseOff {
+	if modes.Mouse == vt.MouseOff || waiting {
 		return false
 	}
 	wanted := false

@@ -1,0 +1,225 @@
+package ui
+
+import (
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/vt"
+	"github.com/wow-look-at-my/tml/cell"
+)
+
+// fakeHosts is the hosts of a server, as the multiplexer and a client see them. Its programs run nowhere.
+type fakeHosts struct {
+	mu        sync.Mutex
+	spawned   []string
+	remotes   []*fakeRemote
+	connected []string
+}
+
+func (f *fakeHosts) Spawn(host string, _ mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	r := &fakeRemote{host: host, sink: sink, done: make(chan struct{})}
+	f.spawned = append(f.spawned, host)
+	f.remotes = append(f.remotes, r)
+	return r, nil
+}
+
+func (f *fakeHosts) Names() []string { return []string{"web", "db"} }
+
+func (f *fakeHosts) Describe(name string) string { return name + " · ssh " + name + " · tmux 3.2a" }
+
+func (f *fakeHosts) Connect(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.connected = append(f.connected, name)
+	return nil
+}
+
+func (f *fakeHosts) Disconnect(string) error { return nil }
+
+func (f *fakeHosts) last() *fakeRemote {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.remotes[len(f.remotes)-1]
+}
+
+// fakeRemote is a program on a host. The test says what its link does.
+type fakeRemote struct {
+	host string
+	sink mux.Sink
+	done chan struct{}
+	once sync.Once
+
+	mu    sync.Mutex
+	typed []byte
+}
+
+func (r *fakeRemote) Write(b []byte) error {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.typed = append(r.typed, b...)
+	return nil
+}
+
+func (r *fakeRemote) Resize(int, int)          {}
+func (r *fakeRemote) Close()                   { r.once.Do(func() { close(r.done) }) }
+func (r *fakeRemote) Release()                 { r.Close() }
+func (r *fakeRemote) Done() <-chan struct{}    { return r.done }
+func (r *fakeRemote) Exit() (int, string)      { return 0, "" }
+func (r *fakeRemote) Process() mux.Process     { return mux.Process{Name: "sh"} }
+func (r *fakeRemote) Host() string             { return r.host }
+func (r *fakeRemote) Key() string              { return "k" }
+func (r *fakeRemote) Answers() bool            { return false }
+func (r *fakeRemote) received() string         { r.mu.Lock(); defer r.mu.Unlock(); return string(r.typed) }
+
+// fakeConsole is the terminal of a connection.
+type fakeConsole struct {
+	mu     sync.Mutex
+	screen *vt.Screen
+	typed  []byte
+}
+
+func newConsole(text string) *fakeConsole {
+	c := &fakeConsole{screen: vt.New(80, 12, vt.Options{})}
+	c.screen.Write([]byte(text))
+	return c
+}
+
+func (c *fakeConsole) Draw(fn func(mux.Frame)) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	fn(mux.Frame{Screen: c.screen})
+}
+
+func (c *fakeConsole) Input(b []byte) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.typed = append(c.typed, b...)
+}
+
+func (c *fakeConsole) received() string { c.mu.Lock(); defer c.mu.Unlock(); return string(c.typed) }
+
+// remoteRig is a rig whose active window holds one pane on host web, with the remote program's screen given.
+func remoteRig(t *testing.T) (*rig, *fakeHosts, *fakeRemote) {
+	t.Helper()
+	hosts := &fakeHosts{}
+	r := newRigOn(t, 80, 12, mux.Config{}, hosts)
+	require.NoError(t, r.mux.NewWindow(r.session, mux.Spawn{Host: "web"}))
+	remote := hosts.last()
+	remote.sink.Output([]byte("remote$ "))
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkUp, Since: r.now})
+	r.shows("remote$")
+	return r, hosts, remote
+}
+
+func TestAPaneOnAHostShowsTheHostOnTheBars(t *testing.T) {
+	r, _, _ := remoteRig(t)
+	windows, info := r.bars()
+	assert.Contains(t, windows, "2:sh@web")
+	assert.Contains(t, info, "@web")
+	tip, _ := r.tooltip(idHost)
+	assert.Equal(t, "web · ssh web · tmux 3.2a. Click for what you can do with it", tip)
+}
+
+func TestAPaneOutOfReachKeepsItsScreenUnderANote(t *testing.T) {
+	r, _, remote := remoteRig(t)
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkStale, Since: r.now.Add(-42 * time.Second), Message: "retrying"})
+	window := strings.Join(r.window(), "\n")
+	assert.Contains(t, window, "web · out of reach 0:42 · retrying")
+	assert.Contains(t, window, "remote$", "the last screen stays")
+	_, info := r.bars()
+	assert.Contains(t, info, "@web down 0:42")
+
+	assert.True(t, r.frame().At(0, topRows).Style.Has(cell.Faint), "the program's screen draws faint")
+
+	r.now = r.now.Add(time.Hour)
+	assert.Contains(t, strings.Join(r.window(), "\n"), "out of reach 1:00:42")
+}
+
+func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
+	r, _, remote := remoteRig(t)
+	console := newConsole("user@web's password: ")
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkWaiting, Prompt: true, Since: r.now, Console: console})
+	window := strings.Join(r.window(), "\n")
+	assert.Contains(t, window, "web · sign in")
+	assert.Contains(t, window, "user@web's password:")
+	assert.Contains(t, window, "what you type goes to the connection")
+	assert.NotContains(t, window, "remote$", "the console takes the pane's place")
+	_, info := r.bars()
+	assert.Contains(t, info, "@web waits for you")
+
+	r.keys("h", "u", "n", "t", "e", "r", "2", "enter")
+	assert.Equal(t, "hunter2\r", console.received())
+	assert.Empty(t, remote.received(), "keys for the console never reach the program")
+
+	// A failed sign-in waits for enter.
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkWaiting, Since: r.now, Console: console, Message: "Permission denied"})
+	window = strings.Join(r.window(), "\n")
+	assert.Contains(t, window, "web · Permission denied")
+	assert.Contains(t, window, "enter connects again")
+
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkUp, Since: r.now})
+	r.keys("x")
+	r.eventually(func() bool { return remote.received() == "x" }, "keys go to the program again once the link is up")
+}
+
+func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
+	hosts := &fakeHosts{}
+	r := newRigOn(t, 80, 20, mux.Config{}, hosts)
+	r.clickOn(idMainMenu)
+	labels := r.menuLabels()
+	require.Contains(t, labels, "New window on…")
+	require.Contains(t, labels, "Split right on…")
+	r.clickItem(indexOf(labels, "Split right on…"))
+
+	labels = r.menuLabels()
+	assert.Equal(t, []string{"This machine", "web", "db", "Other…"}, labels)
+	r.clickItem(indexOf(labels, "db"))
+	assert.Equal(t, []string{"db"}, hosts.spawned)
+	assert.Len(t, r.mux.View(r.session).Panes, 2)
+
+	// Other asks for a name.
+	r.clickOn(idMainMenu)
+	r.clickItem(indexOf(r.menuLabels(), "New window on…"))
+	r.clickItem(indexOf(r.menuLabels(), "Other…"))
+	for _, k := range "box" {
+		r.keys(string(k))
+	}
+	r.keys("enter")
+	assert.Equal(t, []string{"db", "box"}, hosts.spawned)
+}
+
+func TestTheHostMenuConnectsAgain(t *testing.T) {
+	r, hosts, _ := remoteRig(t)
+	r.clickOn(idHost)
+	labels := r.menuLabels()
+	require.Contains(t, labels, "Connect again")
+	r.clickItem(indexOf(labels, "Connect again"))
+	assert.Equal(t, []string{"web"}, hosts.connected)
+}
+
+// menuLabels is the items of the open menu.
+func (r *rig) menuLabels() []string {
+	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
+	var labels []string
+	for _, item := range r.client.menu.items {
+		labels = append(labels, item.label)
+	}
+	return labels
+}
+
+func indexOf(items []string, want string) int {
+	for i, item := range items {
+		if item == want {
+			return i
+		}
+	}
+	return -1
+}

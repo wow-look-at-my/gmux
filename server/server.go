@@ -36,6 +36,8 @@ type Options struct {
 	NoStats bool
 	// HostsFile is the file of the hosts the user named. Empty names none, and a host is then an ssh destination.
 	HostsFile string
+	// SSHConfig is the ssh config file whose hosts a user can pick a new pane's host from. Empty reads none.
+	SSHConfig string
 	// Logf receives what the server has to say. Nil discards it.
 	Logf func(format string, args ...any)
 }
@@ -83,7 +85,7 @@ func New(opts Options) *Server {
 			}
 			return hosts.Load(file)
 		},
-		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf,
+		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf, SSHConfig: opts.SSHConfig,
 	})
 	opts.Mux.Hosts = reach
 	return &Server{

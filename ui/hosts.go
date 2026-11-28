@@ -1,0 +1,142 @@
+// hosts.go holds what a client shows and does about the hosts that run its programs: the host cell of the
+// information row. The menu of a host, and the list a new pane's host is picked from.
+
+package ui
+
+import (
+	"strings"
+
+	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml"
+	"github.com/wow-look-at-my/tml/sema"
+)
+
+// Hosts is what a client asks of the hosts that run programs for its server.
+type Hosts interface {
+	// Names are the hosts a user can pick from.
+	Names() []string
+	// Describe is one line about a host, for its tooltip.
+	Describe(name string) string
+	Connect(name string) error
+	Disconnect(name string) error
+}
+
+// idHost is the id of the host cell on the information row.
+const idHost = "host"
+
+// The verbs that make a pane on a host the user picks.
+var spawnVerbs = map[string]string{
+	"new-window":  "New window on",
+	"split-right": "Split right on",
+	"split-down":  "Split down on",
+}
+
+// hostProps adds the host cell of the pane in focus. A pane on this machine has none.
+func (c *Client) hostProps(props tml.Props, p mux.PaneInfo) {
+	if p.Host == "" {
+		return
+	}
+	label, look := "@"+p.Host, c.look(idHost, "chip")
+	switch p.Link {
+	case mux.LinkStarting:
+		label, look = label+" connecting", "chip.linkDown"
+	case mux.LinkStale:
+		label, look = label+" down "+elapsed(c.now().Sub(p.Since)), "chip.linkDown"
+	case mux.LinkWaiting:
+		label, look = label+" waits for you", "chip.linkAsk"
+	}
+	tip := "The host the pane's program runs on"
+	if c.hosts != nil {
+		tip = c.hosts.Describe(p.Host)
+	}
+	props["host"] = sema.StringValue(label)
+	props["hostLook"] = sema.StringValue(look)
+	props["hostTip"] = sema.StringValue(tip + ". Click for what you can do with it")
+}
+
+// hostMenu is what can be done with a host, opened from the host cell.
+func (c *Client) hostMenu(name string, x, y int) {
+	if name == "" {
+		return
+	}
+	items := []menuItem{
+		{"New window on " + name, "new-window-on:" + name},
+		{"Split right on " + name, "split-right-on:" + name},
+		{"Split down on " + name, "split-down-on:" + name},
+	}
+	if c.hosts != nil {
+		items = append(items, menuItem{"Connect again", "host-connect:" + name}, menuItem{"Disconnect", "host-disconnect:" + name})
+	}
+	c.openMenu("@"+name, x, y, items)
+}
+
+// hostItems are the items of a menu that make a pane on a host the user picks. A server with no hosts offers none.
+func (c *Client) hostItems(verbs ...string) []menuItem {
+	if c.hosts == nil {
+		return nil
+	}
+	items := make([]menuItem, 0, len(verbs))
+	for _, verb := range verbs {
+		items = append(items, menuItem{spawnVerbs[verb] + "…", "choose-host:" + verb})
+	}
+	return items
+}
+
+// hostChooser lists the hosts a new pane can run on: this machine, the hosts the server knows, and any other.
+func (c *Client) hostChooser(verb string, x, y int) {
+	if _, ok := spawnVerbs[verb]; !ok || c.hosts == nil {
+		return
+	}
+	items := []menuItem{{"This machine", verb + "-on:" + mux.LocalHost}}
+	for _, name := range c.hosts.Names() {
+		items = append(items, menuItem{name, verb + "-on:" + name})
+	}
+	items = append(items, menuItem{"Other…", "host-prompt:" + verb})
+	c.openMenu(strings.ToLower(spawnVerbs[verb]), x, y, items)
+}
+
+// spawnOn makes a pane on a host: a new window or a split of the pane in focus.
+func (c *Client) spawnOn(p *tml.Program, verb, host string) {
+	spawn := mux.Spawn{Host: host}
+	switch verb {
+	case "new-window":
+		c.report(p, c.mux.NewWindow(c.session, spawn))
+	case "split-right":
+		c.report(p, c.mux.Split(c.session, layout.Columns, spawn))
+	case "split-down":
+		c.report(p, c.mux.Split(c.session, layout.Rows, spawn))
+	}
+}
+
+// actHost runs an action about hosts. It reports whether the action was one.
+func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
+	switch name {
+	case "host-menu":
+		if pane := c.mux.ActivePane(c.session); pane != nil {
+			c.hostMenu(pane.Info().Host, x, y)
+		}
+	case "choose-host":
+		c.hostChooser(arg, x, y)
+	case "host-prompt":
+		verb := arg
+		c.openPrompt(strings.ToLower(spawnVerbs[verb])+": a host or an ssh destination", "", func(p *tml.Program, value string) {
+			if value != "" {
+				c.spawnOn(p, verb, value)
+			}
+		})
+	case "new-window-on", "split-right-on", "split-down-on":
+		c.spawnOn(p, name[:len(name)-len("-on")], arg)
+	case "host-connect":
+		if c.hosts != nil {
+			c.report(p, c.hosts.Connect(arg))
+		}
+	case "host-disconnect":
+		if c.hosts != nil {
+			c.report(p, c.hosts.Disconnect(arg))
+		}
+	default:
+		return false
+	}
+	return true
+}

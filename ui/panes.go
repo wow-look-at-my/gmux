@@ -3,7 +3,9 @@
 package ui
 
 import (
+	"fmt"
 	"strconv"
+	"time"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
@@ -37,11 +39,16 @@ func (w *panes) Measure(maxW, maxH int) (int, int) { return max(0, maxW), max(0,
 // paneStyles are the styles the window's own marks are drawn in. The theme holds their colours.
 type paneStyles struct {
 	border, active, fill, note cell.Style
+	// down is the note on a pane whose host is out of reach, and ask the note on one whose host waits for the user.
+	down, ask cell.Style
 }
 
 // setTheme takes the colours of the window's marks from the view's theme.
 func (w *panes) setTheme(theme cell.Palette) error {
-	names := []string{"paneLine", "paneLineActive", "paneBeyond", "scrollNoteText", "scrollNote"}
+	names := []string{
+		"paneLine", "paneLineActive", "paneBeyond", "scrollNoteText", "scrollNote",
+		"linkNoteText", "linkNote", "linkAskText", "linkAsk",
+	}
 	colors := make([]cell.Color, len(names))
 	for i, name := range names {
 		color, err := theme.Named(name)
@@ -55,6 +62,8 @@ func (w *panes) setTheme(theme cell.Palette) error {
 		active: cell.Style{Fg: colors[1]},
 		fill:   cell.Style{Fg: colors[2]},
 		note:   cell.Style{Fg: colors[3], Bg: colors[4]},
+		down:   cell.Style{Fg: colors[5], Bg: colors[6]}.Bold(true),
+		ask:    cell.Style{Fg: colors[7], Bg: colors[8]}.Bold(true),
 	}
 	return nil
 }
@@ -172,30 +181,98 @@ func (w *panes) pane(c cell.Canvas, pane mux.PaneView, gutter int) {
 	gutter = min(gutter, max(0, width-1))
 	width -= gutter
 	pane.Pane.Draw(func(f mux.Frame) {
+		if f.Link.State == mux.LinkWaiting && f.Link.Console != nil {
+			w.console(c, f.Link, pane.Active, width, height)
+			return
+		}
 		for y := range height {
-			w.row(c, f, y, width)
+			w.row(c, f, y, y, width)
 		}
 		if gutter > 0 {
 			w.scrollbar(c, f, pane.Active, width, height)
 		}
+		// A program out of reach keeps its last screen. The screen is faint, with a note in the top right corner.
+		down := f.Link.State == mux.LinkStale || f.Link.State == mux.LinkStarting
+		counterRow := 0
+		if down {
+			c.Restyle(0, 0, width, height, func(drawn cell.Cell) cell.Style { return drawn.Style.Faint(true) })
+			note := w.linkNote(f.Link)
+			c.Text(max(0, width-cell.Width(note)), 0, note, w.look.down)
+			counterRow = 1
+		}
 		if f.Offset > 0 {
 			note := "[" + strconv.Itoa(f.Offset) + "/" + strconv.Itoa(f.Screen.HistoryLen()) + "]"
-			c.Text(max(0, width-len(note)), 0, note, w.look.note)
+			c.Text(max(0, width-len(note)), counterRow, note, w.look.note)
 			return
 		}
-		cursor := f.Screen.Cursor()
-		if pane.Active && cursor.Visible && w.client.overlay() == "" {
-			c.Restyle(cursor.X, cursor.Y, 1, 1, func(drawn cell.Cell) cell.Style {
-				return drawn.Style.Reverse(!drawn.Style.Has(cell.Reverse))
-			})
+		if !down {
+			w.cursor(c, f.Screen.Cursor(), pane.Active, 0)
 		}
 	})
 }
 
-// row draws one row of a pane's view.
-func (w *panes) row(c cell.Canvas, f mux.Frame, y, width int) {
-	cells := f.Row(y)
-	textLine := f.Line(y)
+// cursor marks the cursor of the pane in focus, moved down by some rows.
+func (w *panes) cursor(c cell.Canvas, cursor vt.Cursor, active bool, top int) {
+	if !active || !cursor.Visible || w.client.overlay() != "" {
+		return
+	}
+	c.Restyle(cursor.X, top+cursor.Y, 1, 1, func(drawn cell.Cell) cell.Style {
+		return drawn.Style.Reverse(!drawn.Style.Has(cell.Reverse))
+	})
+}
+
+// linkNote says which host a pane's program is on, and how long it has been out of reach.
+func (w *panes) linkNote(link mux.LinkInfo) string {
+	if link.State == mux.LinkStarting {
+		return " " + link.Host + " · connecting "
+	}
+	note := " " + link.Host + " · out of reach " + elapsed(w.client.now().Sub(link.Since))
+	if link.Message != "" {
+		note += " · " + link.Message
+	}
+	return note + " "
+}
+
+// elapsed writes a duration the way a stopwatch does.
+func elapsed(d time.Duration) string {
+	s := max(0, int(d/time.Second))
+	if h := s / 3600; h > 0 {
+		return fmt.Sprintf("%d:%02d:%02d", h, s/60%60, s%60)
+	}
+	return fmt.Sprintf("%d:%02d", s/60, s%60)
+}
+
+// console draws the terminal of a host's connection in place of the pane: where ssh asks for a password or a key.
+// Prints why it failed. Keys typed in the pane go there.
+func (w *panes) console(c cell.Canvas, link mux.LinkInfo, active bool, width, height int) {
+	title := " " + link.Host + " · " + link.Message + " "
+	hint := "enter connects again"
+	if link.Prompt {
+		title, hint = " "+link.Host+" · sign in ", "what you type goes to the connection"
+	}
+	c.Text(0, 0, title, w.look.ask)
+	rows := height - 2
+	link.Console.Draw(func(f mux.Frame) {
+		_, total := f.Screen.Size()
+		cursor := f.Screen.Cursor()
+		// The rows up to the cursor show. A pane shorter than the console loses the top ones.
+		start := max(0, cursor.Y+1-rows)
+		for y := 0; y < rows && start+y < total; y++ {
+			w.row(c, f, start+y, 1+y, width)
+		}
+		if link.Prompt {
+			w.cursor(c, cursor, active, 1-start)
+		}
+	})
+	if height > 1 {
+		c.Text(0, height-1, hint, w.look.border)
+	}
+}
+
+// row draws row src of a frame on row dst of the canvas.
+func (w *panes) row(c cell.Canvas, f mux.Frame, src, dst, width int) {
+	cells := f.Row(src)
+	textLine := f.Line(src)
 	line := w.line[:0]
 	for x := 0; x < len(cells) && x < width; x++ {
 		src := cells[x]
@@ -213,7 +290,7 @@ func (w *panes) row(c cell.Canvas, f mux.Frame, y, width int) {
 		line = append(line, cell.Glyph{Text: text, Width: int(src.Width), Style: style})
 	}
 	w.line = line
-	c.Line(0, y, line, cell.Style{})
+	c.Line(0, dst, line, cell.Style{})
 }
 
 // text is a cell's grapheme as a string, without allocating for a rune already seen.

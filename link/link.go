@@ -297,8 +297,8 @@ func (l *Link) isUp(a *attempt) bool {
 	return a.up
 }
 
-// input types into the running transport's terminal, or connects again from Waiting on a carriage return or a
-// line feed.
+// input types into the running transport's terminal. On a link that waits or is stopped, a carriage return or a
+// line feed connects again.
 func (l *Link) input(b []byte) {
 	l.mu.Lock()
 	if l.closed {
@@ -310,7 +310,7 @@ func (l *Link) input(b []byte) {
 		l.mu.Unlock()
 		return
 	}
-	waiting := l.state.Phase == Waiting
+	waiting := l.state.Phase == Waiting || l.state.Phase == Idle
 	l.mu.Unlock()
 	for _, c := range b {
 		if waiting && (c == '\r' || c == '\n') {
