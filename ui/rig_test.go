@@ -44,13 +44,18 @@ type rig struct {
 	now           time.Time
 }
 
-func newRig(t *testing.T, width, height int) *rig { return newRigWith(t, width, height, 0) }
+func newRig(t *testing.T, width, height int) *rig { return newRigOn(t, width, height, 0, "/bin/sh") }
 
-// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do.
+// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do. Its tests count rows, so
+// its shell is the plain one.
 func newRigWith(t *testing.T, width, height, gutter int) *rig {
+	return newRigOn(t, width, height, gutter, plainShell())
+}
+
+func newRigOn(t *testing.T, width, height, gutter int, shell string) *rig {
 	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	r.mux = mux.New(mux.Config{Shell: plainShell(), Scrollback: 500, Gutter: gutter})
+	r.mux = mux.New(mux.Config{Shell: shell, Scrollback: 500, Gutter: gutter})
 	t.Cleanup(r.mux.Close)
 	var err error
 	r.session, err = r.mux.NewSession(mux.SessionOptions{
