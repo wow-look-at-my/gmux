@@ -227,7 +227,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "╭ pane ───────────╮\n│ Even out panes  │"
+			- "╭ pane ────────────────╮\n│ Even out panes       │"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
