@@ -120,6 +120,10 @@ func remoteRig(t *testing.T) (*rig, *fakeHosts, *fakeRemote) {
 
 func TestAPaneOnAHostShowsTheHostOnTheBars(t *testing.T) {
 	r, _, _ := remoteRig(t)
+	windows, _ := r.bars()
+	assert.Contains(t, windows, "2:web ×", "a window named after its host does not name it twice")
+	// The server reads which program runs in each pane every second.
+	r.mux.Refresh()
 	windows, info := r.bars()
 	assert.Contains(t, windows, "2:sh@web")
 	assert.Contains(t, info, "@web")

@@ -138,7 +138,8 @@ func tabMark(w mux.WindowInfo) string {
 // tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
 	label := strconv.Itoa(windowNumber(w.Index)) + ":" + w.Name
-	if len(w.Hosts) > 0 {
+	// A window whose program has not started yet is named after its host, and says it once.
+	if len(w.Hosts) > 0 && (len(w.Hosts) > 1 || w.Hosts[0] != w.Name) {
 		label += "@" + strings.Join(w.Hosts, ",")
 	}
 	if w.Zoomed {
