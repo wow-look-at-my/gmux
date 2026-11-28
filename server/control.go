@@ -449,4 +449,3 @@ func (c *control) pane(target string) (*mux.Pane, error) {
 	}
 	return nil, fmt.Errorf("can't find pane: %s", target)
 }
-
