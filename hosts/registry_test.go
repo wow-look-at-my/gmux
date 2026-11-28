@@ -65,6 +65,7 @@ func TestTheCommandRunsTmuxInControlModeWithAnAnchor(t *testing.T) {
 }
 
 func TestDefaultFile(t *testing.T) {
+	t.Serial("it sets a variable of the process's environment")
 	t.Setenv(FileEnv, "/somewhere/hosts.json")
 	assert.Equal(t, "/somewhere/hosts.json", DefaultFile())
 }
