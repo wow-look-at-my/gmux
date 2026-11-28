@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/internal/tmuxtest"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
 const (
@@ -130,29 +132,41 @@ func TestADroppedLinkComesBackWithTheScreen(t *testing.T) {
 			"the link comes back by itself")
 		shows(t, p, "n59")
 
-		// What ran while the link was down is on the screen, line for line as tmux has it.
-		want := strings.TrimRight(srv.Must("capture-pane", "-p", "-t", windowOf(t, srv, "one")), "\n ")
-		require.Eventually(t, func() bool { return trimmed(p.Capture()) == trimmed(want) }, wait, tick)
+		// What ran while the link was down is in the pane, line for line, history and all.
+		want := make([]string, 60)
+		for i := range want {
+			want[i] = "n" + strconv.Itoa(i)
+		}
+		require.Eventually(t, func() bool { return slices.Equal(lines(p), want) }, wait, tick,
+			"the pane holds every line once")
+		assert.Equal(t, want, lines(p))
 	})
 }
 
-func trimmed(text string) string {
-	lines := strings.Split(text, "\n")
-	for i := range lines {
-		lines[i] = strings.TrimRight(lines[i], " ")
-	}
-	return strings.TrimRight(strings.Join(lines, "\n"), "\n")
-}
-
-// windowOf is the window of the server's programs that an owner tagged.
-func windowOf(t *testing.T, srv *tmuxtest.Server, owner string) string {
-	for _, line := range strings.Split(srv.Must("list-windows", "-a", "-F", "#{window_id} #{@gmux}"), "\n") {
-		if id, tag, ok := strings.Cut(line, " "); ok && strings.HasPrefix(tag, owner+"/") {
-			return id
+// lines is a pane's history and screen, a line each, with blank lines at the end left out.
+func lines(p *mux.Pane) []string {
+	var out []string
+	p.Draw(func(f mux.Frame) {
+		s := f.Screen
+		row := func(cells []vt.Cell) string {
+			var b strings.Builder
+			for _, c := range cells {
+				b.WriteString(s.Text(c))
+			}
+			return strings.TrimRight(b.String(), " ")
 		}
+		for i := range s.HistoryLen() {
+			out = append(out, row(s.HistoryRow(i)))
+		}
+		_, rows := s.Size()
+		for y := range rows {
+			out = append(out, row(s.Row(y)))
+		}
+	})
+	for len(out) > 0 && out[len(out)-1] == "" {
+		out = out[:len(out)-1]
 	}
-	t.Fatalf("no window of %s", owner)
-	return ""
+	return out
 }
 
 func TestServersOnOneHostKeepTheirOwnPrograms(t *testing.T) {
@@ -204,8 +218,9 @@ func showsOr(t *testing.T, p *mux.Pane, text string, state func() string) {
 	t.Helper()
 	deadline := time.Now().Add(wait)
 	for !strings.Contains(p.Capture(), text) {
-		require.False(t, time.Now().After(deadline))
-
+		if time.Now().After(deadline) {
+			require.FailNow(t, "the pane never showed "+text, "It shows:\n%s\n%s", p.Capture(), state())
+		}
 		time.Sleep(tick)
 	}
 }

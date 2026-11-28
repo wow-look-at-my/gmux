@@ -252,16 +252,22 @@ func (r *remote) rebind(c *tmuxctl.Client, window, pane string, cols, rows int) 
 	if want != [2]int{cols, rows} {
 		_ = c.Send(nil, resizeWindow(window, want[0], want[1]))
 	}
-	r.resync()
+	r.resyncOn(c)
 }
 
 // resync reads the program's whole screen from the host and gives the pane a new one built from it.
 func (r *remote) resync() {
+	if c := r.h.connection(); c != nil {
+		r.resyncOn(c)
+	}
+}
+
+// resyncOn reads the program's screen over a connection, which may still be in its handshake.
+func (r *remote) resyncOn(c *tmuxctl.Client) {
 	r.mu.Lock()
 	bound, pane := r.bound, r.pane
 	r.mu.Unlock()
-	c := r.h.connection()
-	if c == nil || !bound {
+	if !bound {
 		return
 	}
 	_ = c.Send(func(results []tmuxctl.Result) {
