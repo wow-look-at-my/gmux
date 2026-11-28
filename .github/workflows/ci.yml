@@ -26,11 +26,11 @@ jobs:
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
 
-  # The Go tests and dats/cli.dats on a Mac, against the APE built there. The go-toolchain CLI publishes nothing, so the test job stays the one release.
+  # The pty tests on a Mac, as the cosmo APE a mac downloads: the darwin ioctls and process readings meet a real kernel here.
   macos:
     if: github.event.repository.visibility == 'public'
     runs-on: macos-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: wow-look-at-my/actions@secret-server#latest
@@ -46,7 +46,10 @@ jobs:
           mkdir -p "$bin"
           mv "${{ steps.download.outputs.path }}" "$bin/go-toolchain"
           chmod +x "$bin/go-toolchain"
+          # Under the name go the toolchain binary acts as the go command, and it builds for the cosmo target.
+          ln -s "$bin/go-toolchain" "$bin/go"
           echo "$bin" >> "$GITHUB_PATH"
-      - run: go-toolchain
+      # -count=1 refuses a cached pass from another host: the test cache keys on the cosmo target, which every host shares.
+      - run: go test -count=1 -v ./pty/...
         env:
           GITHUB_TOKEN: ${{ github.token }}
