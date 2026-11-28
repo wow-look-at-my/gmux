@@ -61,6 +61,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
+gmux pane float -t build -- htop    # htop in a pane over the window
 ```
 
 ## Remote hosts

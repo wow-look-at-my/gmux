@@ -19,6 +19,9 @@ const (
 	// mirrorWindowFormat and mirrorPaneFormat describe a mirrored session's structure, one line for each window or pane.
 	mirrorWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{window_name}"
 	mirrorPaneFormat   = "#{pane_id}\t#{pane_active}\t#{window_id}"
+	// gmuxWindowFormat adds the floating panes, which only a gmux host has, before the name.
+	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
+		tmuxctl.FloatsVar + "}\t#{window_name}"
 	// sessionsWait bounds how long a listing of a host's sessions waits for the host.
 	sessionsWait = 10 * time.Second
 )
@@ -61,9 +64,13 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	h := newHost(m, cfg)
 	h.mirror = &mirrorTarget{target: target, mx: mx}
 	a := authority{h: h}
-	s, err := mx.NewMirror(mux.Mirror{
+	opts := mux.Mirror{
 		Name: target, Host: name, Target: target, Authority: a, NewPane: h.mirrorPane, Waiting: h.waitingPane,
-	})
+	}
+	if cfg.Gmux {
+		opts.Floats = a
+	}
+	s, err := mx.NewMirror(opts)
 	if err != nil {
 		h.close()
 		return nil, err
@@ -143,10 +150,14 @@ func (h *host) refreshStructure(c *tmuxctl.Client) {
 		return
 	}
 	t.refreshing = true
-	session := h.session
+	session, gmux := h.session, h.gmux
 	h.mu.Unlock()
+	format := mirrorWindowFormat
+	if gmux {
+		format = gmuxWindowFormat
+	}
 	err := c.Send(func(r []tmuxctl.Result) {
-		st, numbers, err := structure(r)
+		st, numbers, err := structure(r, gmux)
 		if err == nil {
 			h.rebindMirror(c, numbers)
 			err = t.mx.SetStructure(t.session, st)
@@ -163,7 +174,7 @@ func (h *host) refreshStructure(c *tmuxctl.Client) {
 			h.refreshStructure(c)
 		}
 	},
-		tmuxctl.Cmd{"list-windows", "-t", session, "-F", mirrorWindowFormat},
+		tmuxctl.Cmd{"list-windows", "-t", session, "-F", format},
 		tmuxctl.Cmd{"list-panes", "-s", "-t", session, "-F", mirrorPaneFormat},
 	)
 	if err != nil {
@@ -196,8 +207,9 @@ func (h *host) rebindMirror(c *tmuxctl.Client, numbers []int) {
 	}
 }
 
-// structure reads what tmux said of a session's windows and panes.
-func structure(r []tmuxctl.Result) (mux.Structure, []int, error) {
+// structure reads what tmux said of a session's windows and panes. A gmux host also says where its floating panes
+// are.
+func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 	if len(r) != 2 || r[0].Err || r[1].Err {
 		return mux.Structure{}, nil, fmt.Errorf("tmux did not list the session: %s %s", r[0].Error(), r[1].Error())
 	}
@@ -217,10 +229,14 @@ func structure(r []tmuxctl.Result) (mux.Structure, []int, error) {
 			active[fields[2]] = n
 		}
 	}
+	n := 5
+	if gmux {
+		n = 6
+	}
 	var st mux.Structure
 	for _, line := range r[0].Lines {
-		fields := strings.SplitN(line, "\t", 5)
-		if len(fields) != 5 {
+		fields := strings.SplitN(line, "\t", n)
+		if len(fields) != n {
 			continue
 		}
 		cells, err := tmuxctl.ParseLayout(fields[3])
@@ -230,9 +246,19 @@ func structure(r []tmuxctl.Result) (mux.Structure, []int, error) {
 		if fields[1] == "1" {
 			st.Active = len(st.Windows)
 		}
-		st.Windows = append(st.Windows, mux.MirrorWindow{
-			Key: fields[0], Name: fields[4], Layout: cells, Zoomed: fields[2] == "1", Active: active[fields[0]],
-		})
+		w := mux.MirrorWindow{
+			Key: fields[0], Name: fields[n-1], Layout: cells, Zoomed: fields[2] == "1", Active: active[fields[0]],
+		}
+		if gmux {
+			floats, err := tmuxctl.ParseFloats(fields[4])
+			if err != nil {
+				return mux.Structure{}, nil, fmt.Errorf("window %s: %w", fields[0], err)
+			}
+			for _, f := range floats {
+				w.Floats = append(w.Floats, mux.MirrorFloat{Pane: f.Pane, Rect: f.Rect})
+			}
+		}
+		st.Windows = append(st.Windows, w)
 	}
 	return st, numbers, nil
 }
@@ -318,6 +344,12 @@ func (a authority) RenameWindow(window, name string) {
 func (a authority) Size(cols, rows int) {
 	a.send(tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)})
 }
+
+func (a authority) Float(window string) { a.send(tmuxctl.NewFloat(window)) }
+
+func (a authority) ToggleFloat(pane string) { a.send(tmuxctl.ToggleFloat(pane)) }
+
+func (a authority) MoveFloat(pane string, rect layout.Rect) { a.send(tmuxctl.MoveFloat(pane, rect)) }
 
 // Detach closes the mirror's link: its tmux client leaves, and the session keeps running.
 func (a authority) Detach() {

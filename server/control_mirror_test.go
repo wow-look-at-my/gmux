@@ -78,6 +78,54 @@ func TestAControlSessionMirrorsASessionOfTheServer(t *testing.T) {
 	require.Eventually(t, func() bool { return h.noted("exit ") }, wait, tick)
 }
 
+func TestAControlMirrorReportsAndMovesFloatingPanes(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 90, Rows: 30, Command: []string{"cat"}})
+	require.NoError(t, err)
+	s, err := srv.Mux().Find("shared")
+	require.NoError(t, err)
+	c, _ := controlClientOf(t, path, "shared")
+	ask(t, c, tmuxctl.Cmd{"refresh-client", "-C", "90x30"})
+	floats := func() (string, []tmuxctl.Float) {
+		t.Helper()
+		r := ask(t, c, tmuxctl.Cmd{"list-windows", "-F", "#{window_id}\t#{" + tmuxctl.FloatsVar + "}"})
+		require.Len(t, r[0].Lines, 1)
+		window, text, _ := strings.Cut(r[0].Lines[0], "\t")
+		floats, err := tmuxctl.ParseFloats(text)
+		require.NoError(t, err)
+		return window, floats
+	}
+	window, none := floats()
+	assert.Empty(t, none)
+
+	_, err = Ask(path, Request{Op: OpFloat, Target: "shared", Command: []string{"cat"}})
+	require.NoError(t, err)
+	_, got := floats()
+	require.Len(t, got, 1, "pane float floats a pane, and the far side hears of it")
+	pane := "%" + strconv.Itoa(got[0].Pane)
+	r := ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}"})
+	assert.Contains(t, r[0].Lines, pane, "the far side reads a floating pane like any other")
+
+	r = ask(t, c, tmuxctl.MoveFloat(pane, layout.Rect{X: 1, Y: 2, W: 30, H: 10}))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	require.Len(t, got, 1)
+	assert.Equal(t, layout.Rect{X: 1, Y: 2, W: 30, H: 10}, got[0].Rect)
+
+	r = ask(t, c, tmuxctl.ToggleFloat(pane))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	assert.Empty(t, got)
+	assert.Len(t, srv.Mux().View(s).Panes, 2, "the pane went back among the tiled ones")
+
+	r = ask(t, c, tmuxctl.NewFloat(window))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	assert.Len(t, got, 1)
+	r = ask(t, c, tmuxctl.MoveFloat(pane, layout.Rect{W: 0, H: 4}))
+	assert.True(t, r[0].Err, "a place with no cells is refused")
+}
+
 func TestAMirrorOfASessionThatIsNotThereFails(t *testing.T) {
 	_, path := startServer(t)
 	conn, err := Dial(path)

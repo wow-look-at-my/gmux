@@ -354,6 +354,8 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 	case OpSendKeys:
 		err = s.sendKeys(session, req)
+	case OpFloat:
+		err = s.mux.FloatPane(session, mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host})
 	default:
 		err = fmt.Errorf("unknown request %q", req.Op)
 	}

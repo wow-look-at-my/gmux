@@ -13,6 +13,9 @@ import (
 // floatBorder is the cells a floating pane's frame takes on each side.
 const floatBorder = 1
 
+// errNoFloats is why a mirror of a tmux session refuses a floating pane.
+var errNoFloats = errors.New("tmux owns the panes of a mirrored session, and tmux has no floating pane")
+
 // floating is one floating pane and the cells it takes, its frame included.
 type floating struct {
 	id   layout.ID
@@ -53,7 +56,11 @@ func (m *Mux) FloatPane(s *Session, spawn Spawn) error {
 		return errors.New("the session has ended")
 	}
 	if s.mirror != nil {
-		return errors.New("tmux owns the panes of a mirrored session, and tmux has no floating pane")
+		if s.mirror.Floats == nil {
+			return errNoFloats
+		}
+		s.mirror.Floats.Float(w.key)
+		return nil
 	}
 	rect := clampFloat(floatRect(w.frame.Area), w.frame.Area)
 	spawn = m.place(s, spawn)
@@ -81,17 +88,24 @@ func (m *Mux) ToggleFloat(s *Session) error {
 	if w == nil {
 		return errors.New("the session has ended")
 	}
-	if s.mirror != nil {
-		return errors.New("tmux owns the panes of a mirrored session, and tmux has no floating pane")
-	}
 	id := w.active
-	if i := w.floatAt(id); i >= 0 {
+	i := w.floatAt(id)
+	if i < 0 && w.tree.Len() < 2 {
+		return errors.New("a window keeps one tiled pane")
+	}
+	if s.mirror != nil {
+		if s.mirror.Floats == nil {
+			return errNoFloats
+		}
+		if n := s.number(w.panes[id]); n >= 0 {
+			s.mirror.Floats.ToggleFloat(paneKey(n))
+		}
+		return nil
+	}
+	if i >= 0 {
 		w.floats = append(w.floats[:i], w.floats[i+1:]...)
 		w.tree.Split(w.tiled(), layout.Columns, id, false)
 	} else {
-		if w.tree.Len() < 2 {
-			return errors.New("a window keeps one tiled pane")
-		}
 		w.tree.Remove(id)
 		w.floats = append(w.floats, floating{id: id, rect: clampFloat(floatRect(w.frame.Area), w.frame.Area)})
 	}
@@ -117,6 +131,7 @@ func (m *Mux) MoveFloat(s *Session, p *Pane, rect layout.Rect) {
 		f.rect = next
 		w.floats = append(append(w.floats[:i], w.floats[i+1:]...), f)
 		w.arrange()
+		m.tellFloat(w, f.id)
 		return true
 	})
 }

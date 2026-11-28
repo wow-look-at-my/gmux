@@ -25,6 +25,8 @@ const (
 	OpSendKeys    = "send-keys"
 	OpCapture     = "capture"
 	OpRename      = "rename"
+	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
+	OpFloat = "float"
 	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
 	OpHosts      = "hosts"
 	OpConnect    = "connect"

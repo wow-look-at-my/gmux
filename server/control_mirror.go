@@ -91,9 +91,14 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		st, _ := c.s.mux.Structure(s)
 		var lines []string
 		for i, w := range st.Windows {
+			floats := make([]tmuxctl.Float, len(w.Floats))
+			for j, f := range w.Floats {
+				floats[j] = tmuxctl.Float{Pane: f.Pane, Rect: f.Rect}
+			}
 			lines = append(lines, expand(flags["F"], map[string]string{
 				"window_id": w.Key, "window_active": flag(i == st.Active), "window_zoomed_flag": flag(w.Zoomed),
 				"window_layout": tmuxctl.FormatLayout(w.Layout), "window_name": w.Name,
+				tmuxctl.FloatsVar: tmuxctl.FormatFloats(floats),
 			}))
 		}
 		return lines, nil
@@ -101,7 +106,11 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		st, _ := c.s.mux.Structure(s)
 		var lines []string
 		for _, w := range st.Windows {
-			for _, id := range leaves(w.Layout) {
+			ids := leaves(w.Layout)
+			for _, f := range w.Floats {
+				ids = append(ids, f.Pane)
+			}
+			for _, id := range ids {
 				lines = append(lines, expand(flags["F"], map[string]string{
 					"pane_id": "%" + strconv.Itoa(id), "pane_active": flag(id == w.Active), "window_id": w.Key,
 				}))
@@ -109,6 +118,36 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		}
 		c.tapMirror()
 		return lines, nil
+	case "new-float":
+		index, err := c.mirrorWindow(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		c.s.mux.SelectWindow(s, index)
+		return nil, c.s.mux.FloatPane(s, mux.Spawn{})
+	case "toggle-float":
+		p, err := c.mirrorPane(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		c.s.mux.FocusPane(s, p)
+		return nil, c.s.mux.ToggleFloat(s)
+	case "move-float":
+		p, err := c.mirrorPane(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		if len(args) == 0 {
+			return nil, errors.New("move-float needs a place")
+		}
+		rect, err := tmuxctl.ParseRect(args[0])
+		if err != nil {
+			return nil, err
+		}
+		// A floating pane moves in the window on screen, so its window comes on screen.
+		c.s.mux.FocusPane(s, p)
+		c.s.mux.MoveFloat(s, p, rect)
+		return nil, nil
 	case "send-keys":
 		return nil, c.sendKeysTo(c.mirrorPane(flags["t"]))(flags, args)
 	case "split-window":

@@ -210,6 +210,7 @@ func (m *Mux) ToggleZoom(s *Session) {
 func (m *Mux) ResizePane(s *Session, side layout.Side, cells int) {
 	m.change(s, func(w *Window) bool {
 		if w.sizeFloat(w.active, side, cells) {
+			m.tellFloat(w, w.active)
 			return true
 		}
 		if w.zoomed || !w.tree.Resize(w.active, side, cells, w.frame.Area) {

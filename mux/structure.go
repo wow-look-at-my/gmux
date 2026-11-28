@@ -12,8 +12,8 @@ import (
 )
 
 // Structure reports a session's windows the way tmux reports a session: each window's id and name. This also
-// covers zoom and the cells of its panes, whose ids are the panes' ids. ok is false once the session has
-// ended.
+// covers zoom, the cells of its panes and its floating panes, whose ids are the panes' ids. ok is false once the
+// session has ended.
 func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -26,10 +26,14 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 		if area.Empty() {
 			area = s.area()
 		}
-		st.Windows = append(st.Windows, MirrorWindow{
+		mw := MirrorWindow{
 			Key: "@" + strconv.Itoa(w.ID), Name: w.Name, Layout: w.tree.Cells(area), Zoomed: w.zoomed,
 			Active: int(w.active),
-		})
+		}
+		for _, f := range w.floats {
+			mw.Floats = append(mw.Floats, MirrorFloat{Pane: int(f.id), Rect: f.rect})
+		}
+		st.Windows = append(st.Windows, mw)
 	}
 	return st, true
 }
@@ -40,7 +44,7 @@ func (m *Mux) Panes(s *Session) []*Pane {
 	defer m.mu.Unlock()
 	var out []*Pane
 	for _, w := range s.windows {
-		for _, id := range w.tree.Panes() {
+		for _, id := range w.order() {
 			if p := w.panes[id]; p != nil {
 				out = append(out, p)
 			}

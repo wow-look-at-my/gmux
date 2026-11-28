@@ -30,6 +30,17 @@ type Authority interface {
 	Detach()
 }
 
+// FloatAuthority floats the panes of a mirrored session whose host has
+// floating panes. A gmux has them, and tmux has none.
+type FloatAuthority interface {
+	// Float starts a program in a new floating pane of a window.
+	Float(window string)
+	// ToggleFloat floats a pane, or tiles a floating one.
+	ToggleFloat(pane string)
+	// MoveFloat puts a floating pane at cells of its window, frame included.
+	MoveFloat(pane string, rect layout.Rect)
+}
+
 // Mirror describes a mirrored session.
 type Mirror struct {
 	Name string
@@ -41,6 +52,8 @@ type Mirror struct {
 	NewPane func(number int, sink Sink) (Backend, error)
 	// Waiting makes the backend of the pane a mirror shows before tmux reports its structure: the link's state.
 	Waiting func(sink Sink) Backend
+	// Floats floats panes on a host that has floating panes. It is nil for tmux.
+	Floats FloatAuthority
 }
 
 // Structure is what tmux reports of a session: its windows in order, and the one on screen.
@@ -56,6 +69,14 @@ type MirrorWindow struct {
 	Layout layout.Cell
 	Zoomed bool
 	Active int
+	// Floats are the floating panes over the layout, the front one last. Only a gmux host has them.
+	Floats []MirrorFloat
+}
+
+// MirrorFloat is a floating pane a host reports: its number there, and the cells it takes with its frame.
+type MirrorFloat struct {
+	Pane int
+	Rect layout.Rect
 }
 
 // mirror is what a session keeps of the tmux session it shows.
@@ -188,7 +209,15 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 	if err != nil {
 		return nil, err
 	}
-	w.tree, w.panes = tree, panes
+	var floats []floating
+	for _, f := range mw.Floats {
+		p, err := m.mirrorLeaf(s, w, f.Pane, f.Rect.W-2*floatBorder, f.Rect.H-2*floatBorder, panes, used)
+		if err != nil {
+			return nil, err
+		}
+		floats = append(floats, floating{id: layout.ID(p.ID), rect: f.Rect})
+	}
+	w.tree, w.panes, w.floats = tree, panes, floats
 	for _, p := range panes {
 		p.visible.Store(false)
 	}
@@ -209,27 +238,10 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 // panes that are new. The caller holds the lock.
 func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int]bool) (layout.Cell, error) {
 	if len(c.Kids) == 0 {
-		n := int(c.ID)
-		if used[n] {
-			return c, fmt.Errorf("tmux reported the pane %s twice", paneKey(n))
+		p, err := m.mirrorLeaf(s, w, int(c.ID), c.W, c.H, panes, used)
+		if err != nil {
+			return c, err
 		}
-		used[n] = true
-		p := s.mirror.panes[n]
-		if p == nil {
-			var err error
-			if p, err = m.mirrorPane(s, w, n, c.W, c.H); err != nil {
-				return c, err
-			}
-			s.mirror.panes[n] = p
-		}
-		// A pane tmux moved to another window moves with it.
-		if p.window != w {
-			if p.window != nil {
-				delete(p.window.panes, layout.ID(p.ID))
-			}
-			p.window = w
-		}
-		panes[layout.ID(p.ID)] = p
 		c.ID = layout.ID(p.ID)
 		return c, nil
 	}
@@ -242,6 +254,32 @@ func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout
 	}
 	c.Kids = kids
 	return c, nil
+}
+
+// mirrorLeaf is the pane that shows the pane numbered n in tmux, made when it is new, and counted in a window's
+// panes. The caller holds the lock.
+func (m *Mux) mirrorLeaf(s *Session, w *Window, n, cols, rows int, panes map[layout.ID]*Pane, used map[int]bool) (*Pane, error) {
+	if used[n] {
+		return nil, fmt.Errorf("tmux reported the pane %s twice", paneKey(n))
+	}
+	used[n] = true
+	p := s.mirror.panes[n]
+	if p == nil {
+		var err error
+		if p, err = m.mirrorPane(s, w, n, cols, rows); err != nil {
+			return nil, err
+		}
+		s.mirror.panes[n] = p
+	}
+	// A pane tmux moved to another window moves with it.
+	if p.window != w {
+		if p.window != nil {
+			delete(p.window.panes, layout.ID(p.ID))
+		}
+		p.window = w
+	}
+	panes[layout.ID(p.ID)] = p
+	return p, nil
 }
 
 // mirrorPane makes the pane that shows a pane of tmux. The caller holds the lock.
@@ -265,6 +303,25 @@ func (m *Mux) Mirrored(s *Session) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return s.mirror != nil
+}
+
+// CanFloat reports whether the session can have floating panes: a mirror only when its host has them.
+func (m *Mux) CanFloat(s *Session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.mirror == nil || s.mirror.Floats != nil
+}
+
+// tellFloat passes the place of a floating pane of a mirrored session on to its host. The caller holds the lock.
+func (m *Mux) tellFloat(w *Window, id layout.ID) {
+	s := w.session
+	if s.mirror == nil || s.mirror.Floats == nil {
+		return
+	}
+	i, n := w.floatAt(id), s.number(w.panes[id])
+	if i >= 0 && n >= 0 {
+		s.mirror.Floats.MoveFloat(paneKey(n), w.floats[i].rect)
+	}
 }
 
 // tell passes a change the user made to the active window of a mirrored session on to tmux. The caller holds the

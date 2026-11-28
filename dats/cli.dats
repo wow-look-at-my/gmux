@@ -39,6 +39,7 @@ tests:
 			- "  list "
 			- "  send "
 			- "  capture "
+			- "  float "
 		"!stdout":
 			- "  run "
 
@@ -332,6 +333,20 @@ tests:
 	  outputs:
 		stdout:
 			- "work\ninner got it\n1\n"
+
+	- desc: pane float starts a program over a session's window and gives it the keys
+	  cmd: dats/with-socket.sh 'gmux session new -d -s f && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && gmux pane send -t f -l typed && gmux pane send -t f Enter && shows f typed | grep -c "^typed"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "1\n"
+
+	- desc: a floating pane of a session on a gmux host floats here too, and takes keys from here
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo tiled; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" tiled >/dev/null && inner pane float -t work -- sh -c "stty -echo; echo in-a-float; exec cat" && shows "$name" in-a-float >/dev/null && gmux pane send -t "$name" -l to-the-float && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q to-the-float; do sleep 0.1; done && echo "the float got it"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "the float got it\n"
 
 	- desc: killing the server ends the programs it started on a host
 	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'

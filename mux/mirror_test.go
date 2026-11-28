@@ -55,14 +55,29 @@ type tmuxPane struct {
 	number int
 }
 
+// gmuxSide is the authority of a mirror of a gmux host, which has floating panes.
+type gmuxSide struct{ tmuxSide }
+
+func (a *gmuxSide) Float(w string)       { a.say("float %s", w) }
+func (a *gmuxSide) ToggleFloat(p string) { a.say("toggle-float %s", p) }
+func (a *gmuxSide) MoveFloat(p string, r layout.Rect) {
+	a.say("move-float %s %d,%d,%d,%d", p, r.X, r.Y, r.W, r.H)
+}
+
 func newMirror(t *testing.T) (*Mux, *Session, *tmuxSide, map[int]*tmuxPane) {
+	auth := &tmuxSide{}
+	m, s, panes := newMirrorWith(t, auth, nil)
+	return m, s, auth, panes
+}
+
+// newMirrorWith is a mirror whose host takes the changes through an authority, and floats panes when floats is set.
+func newMirrorWith(t *testing.T, auth Authority, floats FloatAuthority) (*Mux, *Session, map[int]*tmuxPane) {
 	m := New(Config{Shell: "/bin/sh"})
 	t.Cleanup(m.Close)
-	auth := &tmuxSide{}
 	panes := map[int]*tmuxPane{}
 	var mu sync.Mutex
 	s, err := m.NewMirror(Mirror{
-		Name: "work", Host: "web", Target: "work", Authority: auth,
+		Name: "work", Host: "web", Target: "work", Authority: auth, Floats: floats,
 		NewPane: func(n int, _ Sink) (Backend, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -73,7 +88,7 @@ func newMirror(t *testing.T) (*Mux, *Session, *tmuxSide, map[int]*tmuxPane) {
 		Waiting: func(Sink) Backend { return &keyed{host: "web", done: make(chan struct{})} },
 	})
 	require.NoError(t, err)
-	return m, s, auth, panes
+	return m, s, panes
 }
 
 func twoPanes(key string, cols, rows int) MirrorWindow {
@@ -129,6 +144,8 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	m, s, auth, _ := newMirror(t)
 	one := MirrorWindow{Key: "@1", Name: "logs", Active: 9, Layout: layout.Cell{W: 101, H: 30, ID: 9}}
 	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30), one}}))
+	assert.False(t, m.CanFloat(s))
+	require.ErrorContains(t, m.FloatPane(s, Spawn{}), "tmux has no floating pane")
 
 	require.NoError(t, m.Split(s, layout.Rows, Spawn{}))
 	assert.Len(t, m.View(s).Panes, 2, "a split waits for tmux to report the new pane")
@@ -155,4 +172,37 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	m.KillSession(s)
 	assert.Contains(t, auth.heard(), "detach", "closing a mirror detaches from the tmux session")
 	assert.True(t, m.Empty())
+}
+
+func TestAMirrorOfAGmuxHostShowsAndMovesItsFloatingPanes(t *testing.T) {
+	auth := &gmuxSide{}
+	m, s, panes := newMirrorWith(t, auth, auth)
+	assert.True(t, m.CanFloat(s))
+	w := twoPanes("@0", 101, 30)
+	place := layout.Rect{X: 20, Y: 5, W: 40, H: 12}
+	w.Floats, w.Active = []MirrorFloat{{Pane: 9, Rect: place}}, 9
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{w}}))
+
+	view := m.View(s)
+	require.Len(t, view.Panes, 2)
+	require.Len(t, view.Floats, 1)
+	assert.Equal(t, place, view.Floats[0].Rect)
+	assert.True(t, view.Floats[0].Active, "the floating pane the host has in focus has it here")
+	assert.Len(t, panes, 3)
+	float := view.Floats[0].Pane
+	assert.Equal(t, 38, float.Info().Cols, "the frame takes a cell on each side")
+
+	// A change here goes to the host. The place shows here at once, and the host reports it back.
+	m.MoveFloat(s, float, layout.Rect{X: 2, Y: 1, W: 40, H: 12})
+	assert.Equal(t, layout.Rect{X: 2, Y: 1, W: 40, H: 12}, m.View(s).Floats[0].Rect)
+	m.ResizePane(s, layout.Right, 2)
+	require.NoError(t, m.ToggleFloat(s))
+	require.NoError(t, m.FloatPane(s, Spawn{}))
+	assert.Equal(t, []string{"move-float %9 2,1,40,12", "move-float %9 2,1,42,12", "toggle-float %9", "float @0"}, auth.heard())
+
+	// A structure with no floating pane takes it away, and its backend lets go.
+	w.Floats, w.Active = nil, 7
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{w}}))
+	assert.Empty(t, m.View(s).Floats)
+	assert.Eventually(t, func() bool { return panes[9].released }, wait, 5*time.Millisecond)
 }

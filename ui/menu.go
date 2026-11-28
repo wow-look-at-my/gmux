@@ -156,15 +156,18 @@ func (c *Client) mainMenu(x, y int) {
 	c.openMenu("gmux", x, y, items)
 }
 
-// floatItems float a new pane, or float or tile the active one. tmux owns the panes of a mirrored session, and tmux
-// has no floating pane.
+// floatItems float a new pane, or float or tile the active one. A mirror of a tmux session has none: tmux has no
+// floating pane.
 func (c *Client) floatItems() []menuItem {
-	if c.mux.Mirrored(c.session) {
+	if !c.mux.CanFloat(c.session) {
 		return nil
 	}
 	view := c.mux.View(c.session)
 	items := []menuItem{{"Float a new pane", "float"}}
-	items = append(items, c.hostItems("float")...)
+	if !c.mux.Mirrored(c.session) {
+		// The host of a mirror starts its own programs.
+		items = append(items, c.hostItems("float")...)
+	}
 	for _, f := range view.Floats {
 		if f.Active {
 			return append(items, menuItem{"Tile this pane", "toggle-float"})
