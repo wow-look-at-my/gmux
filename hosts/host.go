@@ -417,4 +417,3 @@ func (h *host) close() {
 	h.once.Do(func() { close(h.stop) })
 	h.link.Close()
 }
-

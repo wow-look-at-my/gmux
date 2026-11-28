@@ -204,9 +204,8 @@ func showsOr(t *testing.T, p *mux.Pane, text string, state func() string) {
 	t.Helper()
 	deadline := time.Now().Add(wait)
 	for !strings.Contains(p.Capture(), text) {
-		if time.Now().After(deadline) {
-			t.Fatalf("the pane never showed %q. It shows:\n%s\n%s", text, p.Capture(), state())
-		}
+		require.False(t, time.Now().After(deadline))
+
 		time.Sleep(tick)
 	}
 }
