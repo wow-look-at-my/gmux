@@ -8,14 +8,12 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
 	"net"
 	"os"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -449,3 +447,4 @@ func (c *control) pane(target string) (*mux.Pane, error) {
 	}
 	return nil, fmt.Errorf("can't find pane: %s", target)
 }
+
