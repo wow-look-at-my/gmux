@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // sshd is where the OpenSSH server is.
@@ -103,11 +104,11 @@ func (s *Server) Config(lines ...string) string {
 	me, err := user.Current()
 	require.NoError(s.t, err)
 	block := []string{"Host t"}
-	given := map[string]bool{}
+	given := set.New[string]()
 	for _, line := range lines {
 		block = append(block, "\t"+line)
 		keyword, _, _ := strings.Cut(line, " ")
-		given[strings.ToLower(keyword)] = true
+		given.Add(strings.ToLower(keyword))
 	}
 	for _, line := range []string{
 		"HostName 127.0.0.1", "Port " + strconv.Itoa(s.Port), "User " + me.Username, "IdentityFile " + s.Key,
@@ -115,7 +116,7 @@ func (s *Server) Config(lines ...string) string {
 		"LogLevel ERROR", "ControlMaster no",
 	} {
 		keyword, _, _ := strings.Cut(line, " ")
-		if !given[strings.ToLower(keyword)] {
+		if !given.Contains(strings.ToLower(keyword)) {
 			block = append(block, "\t"+line)
 		}
 	}
