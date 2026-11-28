@@ -170,7 +170,7 @@ func TestNotificationsAndExtendedOutput(t *testing.T) {
 	case err := <-s.done:
 		require.NoError(t, err)
 	case <-time.After(wait):
-		t.Fatal("the client did not end at %exit")
+		t.Fatal("the client did not end when tmux said it exits")
 	}
 	assert.Equal(t, "\x1b[31mred\\", s.rec.out(5))
 	assert.Equal(t, []string{"window-add @4", "pause %5", "exit"}, s.rec.noted())
