@@ -14,6 +14,8 @@ type PaneView struct {
 	Pane   *Pane
 	Rect   layout.Rect
 	Active bool
+	// Typing is set while the pane takes the keys typed into the others of its set.
+	Typing bool
 }
 
 // WindowView is the active window of a session as a client draws it.
@@ -42,13 +44,13 @@ func (m *Mux) View(s *Session) WindowView {
 	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active})
+			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p]})
 		}
 	}
 	if !w.zoomed {
 		for _, f := range w.floats {
 			if p := w.panes[f.id]; p != nil {
-				view.Floats = append(view.Floats, PaneView{Pane: p, Rect: f.rect, Active: f.id == w.active})
+				view.Floats = append(view.Floats, PaneView{Pane: p, Rect: f.rect, Active: f.id == w.active, Typing: m.typing[p]})
 			}
 		}
 	}
@@ -283,6 +285,10 @@ func (m *Mux) paneExited(p *Pane) {
 		return
 	}
 	ended := m.takeOut(p)
+	if m.typing[p] {
+		delete(m.typing, p)
+		m.typingChanged()
+	}
 	m.mu.Unlock()
 	if ended {
 		m.emit(Event{Kind: Ended, Session: s})

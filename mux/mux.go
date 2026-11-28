@@ -69,6 +69,8 @@ type Mux struct {
 	mu       sync.Mutex
 	sessions []*Session
 	nextID   struct{ session, window, pane int }
+	// typing is the panes that take the keys typed into any of them.
+	typing map[*Pane]bool
 
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)

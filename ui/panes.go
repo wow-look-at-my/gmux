@@ -41,13 +41,15 @@ type paneStyles struct {
 	border, active, fill, note cell.Style
 	// down is the note on a pane whose host is out of reach, and ask the note on one whose host waits for the user.
 	down, ask cell.Style
+	// typing is the mark on a pane that takes the keys typed into the others of its set.
+	typing cell.Style
 }
 
 // setTheme takes the colours of the window's marks from the view's theme.
 func (w *panes) setTheme(theme cell.Palette) error {
 	names := []string{
 		"paneLine", "paneLineActive", "paneBeyond", "scrollNoteText", "scrollNote",
-		"linkNoteText", "linkNote", "linkAskText", "linkAsk",
+		"linkNoteText", "linkNote", "linkAskText", "linkAsk", "typingNoteText", "typingNote",
 	}
 	colors := make([]cell.Color, len(names))
 	for i, name := range names {
@@ -64,6 +66,7 @@ func (w *panes) setTheme(theme cell.Palette) error {
 		note:   cell.Style{Fg: colors[3], Bg: colors[4]},
 		down:   cell.Style{Fg: colors[5], Bg: colors[6]}.Bold(true),
 		ask:    cell.Style{Fg: colors[7], Bg: colors[8]}.Bold(true),
+		typing: cell.Style{Fg: colors[9], Bg: colors[10]}.Bold(true),
 	}
 	return nil
 }
@@ -186,6 +189,9 @@ func (w *panes) dividers(c cell.Canvas, view mux.WindowView) {
 	}
 }
 
+// typingMark marks a pane that takes the keys typed into the others of its set.
+const typingMark = " ⇉ "
+
 // Gutter is the columns a pane keeps free at its right edge, for its scrollbar.
 const Gutter = 1
 
@@ -223,6 +229,10 @@ func (w *panes) pane(c cell.Canvas, pane mux.PaneView, gutter int) {
 		}
 		if gutter > 0 {
 			w.scrollbar(c, f, pane.Active, width, height)
+		}
+		if pane.Typing {
+			// The top right corner holds the notes on the link and the history, so this mark takes the left.
+			c.Text(0, 0, typingMark, w.look.typing)
 		}
 		// A program out of reach keeps its last screen. The screen is faint, with a note in the top right corner.
 		down := f.Link.State == mux.LinkStale || f.Link.State == mux.LinkStarting

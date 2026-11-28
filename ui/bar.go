@@ -84,6 +84,9 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
+	if typing, ok := c.typingChip(); ok {
+		cells = append(cells, typing)
+	}
 	for _, w := range info.Windows {
 		if !w.Active || w.Panes < 2 {
 			continue

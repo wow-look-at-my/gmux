@@ -139,6 +139,7 @@ func (c *Client) mainMenu(x, y int) {
 	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
 	items = append(items, c.floatItems()...)
 	items = append(items, c.moveItems()...)
+	items = append(items, c.typingItems()...)
 	items = append(items, []menuItem{
 		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
@@ -198,6 +199,7 @@ func (c *Client) paneMenu(x, y int) {
 	items = append(items, c.hostItems("split-right", "split-down")...)
 	items = append(items, c.floatItems()...)
 	items = append(items, c.moveItems()...)
+	items = append(items, c.typingItems()...)
 	items = append(items, []menuItem{
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},

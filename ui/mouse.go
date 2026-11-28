@@ -447,7 +447,7 @@ func (c *Client) press(p *tml.Program, pane *mux.Pane, rect layout.Rect, event t
 		c.drag = drag{kind: dragSelect, pane: pane, rect: rect}
 	case input.ButtonMiddle:
 		if c.clip != "" {
-			pane.Paste(c.clip)
+			c.paste(pane, c.clip)
 		}
 	case input.ButtonRight:
 		c.paneMenu(event.X, event.Y+topRows)

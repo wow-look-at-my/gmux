@@ -29,6 +29,7 @@ The commands are in groups. A group with no command after it lists its commands.
 | `z` `x` | zoom the pane, close the pane |
 | `f` `F` | float a new pane, float or tile the pane in focus |
 | `!` `m` | move the pane to a new window, or to any window of any session |
+| `b` `B` | type into this pane with the others you add, stop typing into many |
 | `[` | scroll back |
 | `d` | detach |
 
@@ -52,6 +53,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
 - A floating pane sits over the tiled panes, in a frame with round corners. Drag its frame to move it, and its right or bottom edge to size it. Let it go on a tab to move it into that window. It runs on any host, and comes back on a restore.
 - A pane moves to another window or session from the keys, its menu or `gmux pane move`. Its program keeps running, on whatever host it runs.
+- Panes you add with `ctrl+b b` take each other's keys and pastes, in any window or session, on any host. Each shows `⇉`, and `⇉N` on the window row counts them: click it to stop.
 - Drag in a pane to select text. The selection is copied when the button comes up, and the middle button pastes it.
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.

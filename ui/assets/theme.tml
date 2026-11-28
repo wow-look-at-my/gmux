@@ -19,6 +19,8 @@
 	<Color name="linkNoteText" for="the text of the note on a pane whose host is out of reach" light="#eff1f5" dark="#15161e"/>
 	<Color name="linkAsk" for="the surface of the note on a pane whose host waits for the user" light="#d20f39" dark="#f7768e"/>
 	<Color name="linkAskText" for="the text of the note on a pane whose host waits for the user" light="#eff1f5" dark="#15161e"/>
+	<Color name="typingNote" for="the surface of the mark on a pane that takes the keys typed into the others of its set" light="#1e66f5" dark="#7aa2f7"/>
+	<Color name="typingNoteText" for="the text of the mark on a pane that takes the keys typed into the others of its set" light="#eff1f5" dark="#15161e"/>
 
 	<Style name="bar" bg="{theme.bar}" fg="{theme.barText}"/>
 	<Style name="dim" fg="{theme.dim}"/>

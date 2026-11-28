@@ -68,6 +68,8 @@ var bindings = []binding{
 	{key: "F", action: "toggle-float", help: "float or tile the pane"},
 	{key: "!", action: "move-pane", help: "move the pane to a new window"},
 	{key: "m", action: "move-menu", help: "move the pane to another window or session"},
+	{key: "b", action: "typing", help: "type into this pane with the others you add"},
+	{key: "B", action: "typing-off", help: "stop typing into many panes"},
 	{key: "x", action: "kill-pane", help: "close pane"},
 	{key: "[", action: "scroll", help: "scroll back (pgup too)"},
 	{key: "pgup", action: "scroll"},
@@ -183,12 +185,16 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		}
 	case "paste":
 		if pane != nil && c.clip != "" {
-			pane.Paste(c.clip)
+			c.paste(pane, c.clip)
 		}
 	case "send-prefix":
 		if pane != nil {
-			pane.Key(input.ParseKey(prefixKey))
+			c.typeKey(pane, input.ParseKey(prefixKey))
 		}
+	case "typing":
+		c.toggleTyping(p)
+	case "typing-off":
+		c.mux.StopTyping()
 	case "copy-dir":
 		if pane != nil {
 			dir := pane.Info().Dir
