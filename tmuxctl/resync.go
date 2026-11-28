@@ -43,9 +43,9 @@ func Resync(pane string) []Cmd {
 		{"refresh-client", "-A", pane + ":pause"},
 		{"display-message", "-p", "-t", pane, stateFormat},
 		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "-", "-E", "-1"},
-		{"capture-pane", "-p", "-e", "-N", "-t", pane, "-S", "0", "-E", "-"},
+		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "0", "-E", "-"},
 		{"refresh-client", "-A", pane + ":continue"},
-		{"capture-pane", "-p", "-e", "-N", "-a", "-t", pane, "-S", "0", "-E", "-"},
+		{"capture-pane", "-p", "-e", "-J", "-a", "-t", pane, "-S", "0", "-E", "-"},
 	}
 }
 
@@ -139,13 +139,13 @@ func ParseResync(results []Result) (Screen, error) {
 			b.WriteString("\x1b[0m\r\n")
 		}
 	}
-	rows(&b, primary, s.rows)
+	rows(&b, primary)
 	if s.alternate {
 		if s.savedX >= 0 && s.savedY >= 0 {
 			fmt.Fprintf(&b, "\x1b[%d;%dH", s.savedY+1, s.savedX+1)
 		}
 		b.WriteString("\x1b[?1049h\x1b[H")
-		rows(&b, alternate, s.rows)
+		rows(&b, alternate)
 	}
 	if s.top >= 0 && s.bottom >= 0 && (s.top != 0 || s.bottom != s.rows-1) {
 		fmt.Fprintf(&b, "\x1b[%d;%dr", s.top+1, s.bottom+1)
@@ -163,9 +163,10 @@ func ParseResync(results []Result) (Screen, error) {
 		{s.insert, "\x1b[4h"},
 		{s.appCursor, "\x1b[?1h"},
 		{s.keypad, "\x1b="},
-		{s.mouseStandard, "\x1b[?1000h"},
-		{s.mouseButton, "\x1b[?1002h"},
+		// The widest mouse mode goes first: tmux also sets the narrower flag, and the last write wins.
 		{s.mouseAny, "\x1b[?1003h"},
+		{s.mouseButton, "\x1b[?1002h"},
+		{s.mouseStandard, "\x1b[?1000h"},
 		{s.mouseSGR, "\x1b[?1006h"},
 		{!s.wrap, "\x1b[?7l"},
 		{!s.cursor, "\x1b[?25l"},
@@ -180,16 +181,13 @@ func ParseResync(results []Result) (Screen, error) {
 	return Screen{Cols: s.cols, Rows: s.rows, Bytes: b.Bytes()}, nil
 }
 
-// rows writes the rows of a screen where the cursor is, a line break between each, so the last row scrolls
-// nothing. After the history, they push the history off the screen.
-func rows(b *bytes.Buffer, lines []string, n int) {
-	for i := range n {
+// rows writes whole lines where the cursor is, a line break between each, so a wrapped line stays one line.
+func rows(b *bytes.Buffer, screen []string) {
+	for i, line := range screen {
 		if i > 0 {
 			b.WriteString("\r\n")
 		}
-		if i < len(lines) {
-			b.WriteString(lines[i])
-		}
+		b.WriteString(line)
 		b.WriteString("\x1b[0m")
 	}
 }
