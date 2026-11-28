@@ -28,7 +28,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
 - `stats/` — the host readings as the bar writes them.
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
-- `server/` — the socket protocol, the requests, the attach.
+- `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.

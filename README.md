@@ -69,6 +69,7 @@ A pane can run its program on another host. gmux connects, keeps the connection.
 gmux session new --host web               # a session whose programs run on web, over ssh
 gmux host add db --dest admin@db.example  # name a host; an unnamed one is an ssh destination
 gmux host add box -- docker exec -i box   # a host reached by a command
+gmux host add lab --gmux                  # a host that keeps the programs with a gmux of its own
 gmux host list                            # how each host is reached, and its link
 gmux session list --host web              # the tmux sessions already on web
 gmux session attach --host web -t work    # show one with tmux's own windows and splits
