@@ -13,6 +13,8 @@ require (
 	golang.org/x/sys v0.49.0
 )
 
+replace github.com/wow-look-at-my/tml => ../tml
+
 require (
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
