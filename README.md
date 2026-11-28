@@ -65,7 +65,13 @@ gmux works with the terminal that shows it. [Ghostty](https://ghostty.org) (MIT)
 - A program that asks for the terminal's colours gets the real ones.
 - A link a program prints stays a link, and an underline keeps its shape and colour.
 
-A shell that marks its prompts gets more.
+A shell that marks its prompts gets more. The information row shows how the last command ended.
+
+| Key | Does |
+| --- | --- |
+| `ctrl+b shift+up` | go to the prompt before |
+| `ctrl+b shift+down` | go to the prompt after |
+| `ctrl+b y` | copy the last command's output |
 
 ```bash
 gmux ghostty config >> ~/.config/ghostty/config

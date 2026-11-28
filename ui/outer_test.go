@@ -265,7 +265,8 @@ func TestPromptsAndOutputFromTheKeysAndTheMenu(t *testing.T) {
 	_, info := r.bars()
 	assert.Contains(t, info, "no command output to copy")
 
-	r.typeLine(`clear; printf '\033]133;A\007'; echo prompt-one; printf '\033]133;C\007'; seq 1 30; printf '\033]133;D;0\007\033]133;A\007'; echo prompt-two`)
+	// The quotes keep the words out of the line as the terminal echoes it, so the wait is for the output.
+	r.typeLine(`clear; printf '\033]133;A\007'; echo prompt-"one"; printf '\033]133;C\007'; seq 1 30; printf '\033]133;D;0\007\033]133;A\007'; echo prompt-"two"`)
 	r.shows("prompt-two")
 	r.keys("ctrl+b", "y")
 	lines := strings.Split(r.client.clip, "\n")

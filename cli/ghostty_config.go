@@ -10,8 +10,14 @@ import (
 	"github.com/wow-look-at-my/go-tmux/ui"
 )
 
-// ghosttyKeys maps the names gmux gives a key to the names Ghostty gives it.
-var ghosttyKeys = strings.NewReplacer("meta+", "super+", "+=", "+equal")
+// ghosttyKey maps the names gmux gives a key to the names Ghostty gives it.
+func ghosttyKey(key string) string {
+	key = strings.ReplaceAll(key, "meta+", "super+")
+	if sign, found := strings.CutSuffix(key, "+="); found {
+		return sign + "+equal"
+	}
+	return key
+}
 
 var ghosttyConfigCmd = &cobra.Command{
 	Use:   "config",
@@ -23,7 +29,7 @@ var ghosttyConfigCmd = &cobra.Command{
 		out := cmd.OutOrStdout()
 		fmt.Fprintln(out, "# gmux: the super key acts on gmux's windows and panes. Made by `gmux ghostty config`.")
 		for _, key := range ui.DirectKeys() {
-			fmt.Fprintf(out, "# %s\nkeybind = %s=csi:%s\n", key.Help, ghosttyKeys.Replace(key.Key),
+			fmt.Fprintf(out, "# %s\nkeybind = %s=csi:%s\n", key.Help, ghosttyKey(key.Key),
 				strings.TrimPrefix(key.Sequence, "\x1b["))
 		}
 		return nil
