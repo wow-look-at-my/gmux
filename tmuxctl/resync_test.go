@@ -140,6 +140,9 @@ type follow struct {
 	pane   int
 	block  chan struct{}
 	resync int
+	// slow keeps the reader behind for a while after the block lets it go.
+	slow      time.Duration
+	slowUntil time.Time
 }
 
 func (f *follow) output(pane int, data []byte) {
@@ -155,6 +158,15 @@ func (f *follow) output(pane int, data []byte) {
 	if block != nil {
 		// The first output waits, so the reader falls behind.
 		<-block
+		f.mu.Lock()
+		f.slowUntil = time.Now().Add(f.slow)
+		f.mu.Unlock()
+	}
+	f.mu.Lock()
+	slow := time.Now().Before(f.slowUntil)
+	f.mu.Unlock()
+	if slow {
+		time.Sleep(time.Millisecond)
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -254,7 +266,7 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		let := func() { once.Do(func() { close(release) }) }
 		// A failed wait must still let the reader go, or the test's end waits on it for ever.
 		t.Cleanup(let)
-		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
+		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release, slow: 5 * time.Second}
 		pane := floodPane(t, l, f, slowFlood)
 
 		// The reader holds still, so tmux keeps the pane's output, which grows old.
