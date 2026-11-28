@@ -36,13 +36,14 @@ func (a *tmuxSide) Split(pane string, dir layout.Dir) {
 	}
 	a.say("split %s %s", pane, side)
 }
-func (a *tmuxSide) NewWindow()                        { a.say("new-window") }
-func (a *tmuxSide) SelectWindow(w string)             { a.say("select-window %s", w) }
-func (a *tmuxSide) SelectPane(p string)               { a.say("select-pane %s", p) }
-func (a *tmuxSide) Zoom(p string)                     { a.say("zoom %s", p) }
-func (a *tmuxSide) Swap(x, y string)                  { a.say("swap %s %s", x, y) }
+func (a *tmuxSide) NewWindow()            { a.say("new-window") }
+func (a *tmuxSide) SelectWindow(w string) { a.say("select-window %s", w) }
+func (a *tmuxSide) SelectPane(p string)   { a.say("select-pane %s", p) }
+func (a *tmuxSide) Zoom(p string)         { a.say("zoom %s", p) }
+func (a *tmuxSide) Swap(x, y string)      { a.say("swap %s %s", x, y) }
 func (a *tmuxSide) Layout(w string, c layout.Cell) {
-	a.say("layout %s %dx%d %d", w, c.W, c.H, len(c.Kids)) }
+	a.say("layout %s %dx%d %d", w, c.W, c.H, len(c.Kids))
+}
 func (a *tmuxSide) SwapWindows(x, y string)     { a.say("swap-window %s %s", x, y) }
 func (a *tmuxSide) RenameWindow(w, name string) { a.say("rename %s %s", w, name) }
 func (a *tmuxSide) Size(cols, rows int)         { a.say("size %dx%d", cols, rows) }

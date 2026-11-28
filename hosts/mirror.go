@@ -306,7 +306,8 @@ func (a authority) Layout(window string, cells layout.Cell) {
 }
 
 func (a authority) SwapWindows(x, y string) {
-	a.send(tmuxctl.Cmd{"swap-window", "-d", "-s", x, "-t", y}) }
+	a.send(tmuxctl.Cmd{"swap-window", "-d", "-s", x, "-t", y})
+}
 
 func (a authority) RenameWindow(window, name string) {
 	a.send(tmuxctl.Cmd{"rename-window", "-t", window, "--", name})
