@@ -413,6 +413,12 @@ type PaneInfo struct {
 	// Offset is how far back the view is scrolled, and History how far it could be.
 	Offset  int
 	History int
+	// Host is where the program runs. Empty is this machine.
+	Host string
+	// Link is the state of the connection to the host, since a time, with the last thing it said.
+	Link    LinkState
+	Since   time.Time
+	Message string
 }
 
 // Info describes the pane from what the last Refresh read.

@@ -61,6 +61,10 @@ type WindowInfo struct {
 	Bell     bool
 	Zoomed   bool
 	Panes    int
+	// Hosts are the other hosts the window's programs run on, in order.
+	Hosts []string
+	// Stale is set while a pane of the window has lost the connection to its host.
+	Stale bool
 }
 
 // SessionInfo describes a session for a status bar or a listing.
@@ -80,12 +84,37 @@ func (s *Session) info() SessionInfo {
 		ID: s.ID, Name: s.Name, Created: s.Created, Attached: len(s.sizes), Cols: s.cols, Rows: s.rows,
 	}
 	for i, w := range s.windows {
-		info.Windows = append(info.Windows, WindowInfo{
+		window := WindowInfo{
 			ID: w.ID, Index: i, Name: w.Name, Active: i == s.active,
 			Activity: w.activity.Load(), Bell: w.bell.Load(), Zoomed: w.zoomed, Panes: len(w.panes),
-		})
+		}
+		window.Hosts, window.Stale = w.hosts()
+		info.Windows = append(info.Windows, window)
 	}
 	return info
+}
+
+// hosts lists the other hosts the window's programs run on, and whether a link to one is down. The caller holds
+// the multiplexer's lock.
+func (w *Window) hosts() (hosts []string, stale bool) {
+	for _, id := range w.tree.Panes() {
+		p := w.panes[id]
+		if p == nil {
+			continue
+		}
+		host := p.backend.Host()
+		if host == "" {
+			continue
+		}
+		if !slices.Contains(hosts, host) {
+			hosts = append(hosts, host)
+		}
+		p.mu.Lock()
+		state := p.link.State
+		p.mu.Unlock()
+		stale = stale || state == LinkStale || state == LinkWaiting
+	}
+	return hosts, stale
 }
 
 // window is the session's active window. The caller holds the lock.
