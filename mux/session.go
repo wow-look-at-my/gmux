@@ -4,6 +4,7 @@ package mux
 
 import (
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 

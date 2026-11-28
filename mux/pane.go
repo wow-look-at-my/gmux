@@ -3,6 +3,7 @@
 package mux
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
