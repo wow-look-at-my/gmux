@@ -64,6 +64,8 @@ var bindings = []binding{
 	{key: "{", action: "swap:-1", help: "swap pane with previous", repeat: true},
 	{key: "}", action: "swap:1", help: "swap pane with next", repeat: true},
 	{key: "z", action: "zoom", help: "zoom pane"},
+	{key: "f", action: "float", help: "new floating pane"},
+	{key: "F", action: "toggle-float", help: "float or tile the pane"},
 	{key: "x", action: "kill-pane", help: "close pane"},
 	{key: "[", action: "scroll", help: "scroll back (pgup too)"},
 	{key: "pgup", action: "scroll"},
@@ -154,6 +156,10 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.SwapPane(s, number(arg))
 	case "zoom":
 		c.mux.ToggleZoom(s)
+	case "float":
+		c.report(p, c.mux.FloatPane(s, mux.Spawn{}))
+	case "toggle-float":
+		c.report(p, c.mux.ToggleFloat(s))
 	case "kill-pane":
 		c.mux.KillPane(s)
 	default:

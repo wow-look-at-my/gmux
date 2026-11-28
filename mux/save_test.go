@@ -157,6 +157,54 @@ func TestARestoreLeavesOutWhatDoesNotComeBack(t *testing.T) {
 	assert.Error(t, err)
 }
 
+func TestFloatingPanesAreSavedAndComeBack(t *testing.T) {
+	m := newKeyedMux(t, &keyedHosts{})
+	s, err := m.NewSession(SessionOptions{Name: "web", Cols: 80, Rows: 24, Spawn: Spawn{Host: "web"}})
+	require.NoError(t, err)
+	require.NoError(t, m.FloatPane(s, Spawn{Host: "db"}))
+	place := layout.Rect{X: 2, Y: 3, W: 30, H: 10}
+	m.MoveFloat(s, m.ActivePane(s), place)
+
+	state := m.Save()
+	require.Len(t, state.Sessions, 1)
+	window := state.Sessions[0].Windows[0]
+	require.Len(t, window.Panes, 2)
+	require.Len(t, window.Floats, 1)
+	assert.Equal(t, place, window.Floats[0].Rect)
+	assert.Equal(t, window.Floats[0].ID, window.Active)
+
+	other := newKeyedMux(t, &keyedHosts{})
+	n, err := other.Restore(state, nil)
+	require.NoError(t, err)
+	assert.Equal(t, 1, n)
+	restored, err := other.Find("web")
+	require.NoError(t, err)
+	view := other.View(restored)
+	require.Len(t, view.Panes, 1)
+	require.Len(t, view.Floats, 1)
+	assert.Equal(t, place, view.Floats[0].Rect)
+	assert.Equal(t, "db", view.Floats[0].Pane.Info().Host)
+	assert.True(t, view.Floats[0].Active, "the floating pane that had the focus has it again")
+}
+
+func TestAFloatingPaneTakesTheWindowWhenNoTiledPaneComesBack(t *testing.T) {
+	m := newKeyedMux(t, &keyedHosts{refuse: "gone"})
+	state := State{Sessions: []SavedSession{{Name: "web", Cols: 80, Rows: 24, Windows: []SavedWindow{{
+		Active: 1, Layout: layout.Node{ID: 1},
+		Panes:  []SavedPane{{ID: 1, Host: "web", Key: "gone"}, {ID: 2, Host: "web", Key: "here"}},
+		Floats: []SavedFloat{{ID: 2, Rect: layout.Rect{X: 1, Y: 1, W: 20, H: 8}}},
+	}}}}}
+	n, err := m.Restore(state, nil)
+	require.ErrorContains(t, err, "web refuses gone")
+	assert.Equal(t, 1, n)
+	s, err := m.Find("web")
+	require.NoError(t, err)
+	view := m.View(s)
+	require.Len(t, view.Panes, 1)
+	assert.Equal(t, "here", view.Panes[0].Pane.backend.Key())
+	assert.Empty(t, view.Floats)
+}
+
 func TestOrphansComeBackInASessionNamedAfterTheirHost(t *testing.T) {
 	hosts := &keyedHosts{}
 	m := newKeyedMux(t, hosts)

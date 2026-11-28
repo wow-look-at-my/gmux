@@ -4,6 +4,7 @@ package mux
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
@@ -78,7 +79,9 @@ func (m *Mux) Split(s *Session, dir layout.Dir, spawn Spawn) error {
 		}
 		return nil
 	}
-	rect, _ := w.frame.Pane(w.active)
+	// A floating pane in focus splits the tiled pane that had the focus before it.
+	target := w.tiled()
+	rect, _ := w.tree.Layout(w.frame.Area).Pane(target)
 	if (dir == layout.Columns && rect.W < minSplit) || (dir == layout.Rows && rect.H < minSplit) {
 		return fmt.Errorf("the pane is too small to split")
 	}
@@ -89,7 +92,7 @@ func (m *Mux) Split(s *Session, dir layout.Dir, spawn Spawn) error {
 	}
 	id := layout.ID(p.ID)
 	w.zoomed = false
-	w.tree.Split(w.active, dir, id, false)
+	w.tree.Split(target, dir, id, false)
 	w.panes[id] = p
 	p.visible.Store(true)
 	w.focus(id)
@@ -144,6 +147,10 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 			return false
 		}
 		id, ok := w.tree.Neighbor(w.active, side, w.frame.Area)
+		if w.floatAt(w.active) >= 0 {
+			// A floating pane has no neighbour. The focus goes back to the tiled panes.
+			id, ok = w.tiled(), true
+		}
 		if !ok {
 			return false
 		}
@@ -156,10 +163,13 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 // StepPane moves the focus step panes on, in layout order.
 func (m *Mux) StepPane(s *Session, step int) {
 	m.change(s, func(w *Window) bool {
-		if w.tree.Len() < 2 {
+		order := w.order()
+		n := len(order)
+		if n < 2 {
 			return false
 		}
-		w.focus(w.tree.Next(w.active, step))
+		at := slices.Index(order, w.active)
+		w.focus(order[((at+step%n)%n+n)%n])
 		if w.zoomed {
 			w.arrange()
 		}
@@ -199,6 +209,9 @@ func (m *Mux) ToggleZoom(s *Session) {
 // ResizePane moves the edge of the active pane on the given side by a number of cells.
 func (m *Mux) ResizePane(s *Session, side layout.Side, cells int) {
 	m.change(s, func(w *Window) bool {
+		if w.sizeFloat(w.active, side, cells) {
+			return true
+		}
 		if w.zoomed || !w.tree.Resize(w.active, side, cells, w.frame.Area) {
 			return false
 		}

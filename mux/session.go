@@ -106,7 +106,7 @@ func (s *Session) info() SessionInfo {
 // the multiplexer's lock.
 func (w *Window) hosts() (hosts []string, stale bool) {
 	seen := set.New[string]()
-	for _, id := range w.tree.Panes() {
+	for _, id := range w.order() {
 		p := w.panes[id]
 		if p == nil {
 			continue

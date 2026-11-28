@@ -41,6 +41,7 @@ var spawnVerbs = map[string]string{
 	"new-window":  "New window on",
 	"split-right": "Split right on",
 	"split-down":  "Split down on",
+	"float":       "Float a new pane on",
 }
 
 // hostProps adds the host cell of the pane in focus. A pane on this machine has none.
@@ -75,6 +76,7 @@ func (c *Client) hostMenu(name string, x, y int) {
 		{"New window on " + name, "new-window-on:" + name},
 		{"Split right on " + name, "split-right-on:" + name},
 		{"Split down on " + name, "split-down-on:" + name},
+		{"Float a new pane on " + name, "float-on:" + name},
 	}
 	if c.hosts != nil {
 		items = append(items,
@@ -137,6 +139,8 @@ func (c *Client) spawnOn(p *tml.Program, verb, host string) {
 		c.report(p, c.mux.Split(c.session, layout.Columns, spawn))
 	case "split-down":
 		c.report(p, c.mux.Split(c.session, layout.Rows, spawn))
+	case "float":
+		c.report(p, c.mux.FloatPane(c.session, spawn))
 	}
 }
 
@@ -156,7 +160,7 @@ func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
 				c.spawnOn(p, verb, value)
 			}
 		})
-	case "new-window-on", "split-right-on", "split-down-on":
+	case "new-window-on", "split-right-on", "split-down-on", "float-on":
 		c.spawnOn(p, name[:len(name)-len("-on")], arg)
 	case "host-sessions":
 		if c.hosts != nil {

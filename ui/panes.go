@@ -81,6 +81,39 @@ func (w *panes) Draw(c cell.Canvas) {
 	for _, pane := range view.Panes {
 		w.pane(c.Sub(pane.Rect.X, pane.Rect.Y, pane.Rect.W, pane.Rect.H), pane, view.Gutter)
 	}
+	for _, pane := range view.Floats {
+		w.float(c, pane, view.Gutter)
+	}
+}
+
+// floatEdge is the frame of a floating pane. Its round corners tell it from the lines between tiled panes.
+var floatEdge = func() cell.Border {
+	border, ok := cell.BorderNamed("rounded")
+	if !ok {
+		panic("tml has no rounded border")
+	}
+	return border
+}()
+
+// float draws a floating pane over what is beneath it. The program's name and host are in the top edge of the
+// frame, and the pane's screen is inside it.
+func (w *panes) float(c cell.Canvas, pane mux.PaneView, gutter int) {
+	r, b := pane.Rect, mux.FloatBorder
+	c.Erase(r.X, r.Y, r.W, r.H)
+	style := w.look.border
+	if pane.Active {
+		style = w.look.active
+	}
+	c.Box(r.X, r.Y, r.W, r.H, floatEdge, style)
+	info := pane.Pane.Info()
+	title := " " + info.Command
+	if info.Host != "" {
+		title += " @" + info.Host
+	}
+	if r.W > 4 {
+		c.Sub(r.X+2, r.Y, r.W-4, 1).Text(0, 0, title+" ", style)
+	}
+	w.pane(c.Sub(r.X+b, r.Y+b, r.W-2*b, r.H-2*b), pane, gutter)
 }
 
 // junctions are the line glyphs by which neighbours hold a line: up, down, left, right, as bits in that order.

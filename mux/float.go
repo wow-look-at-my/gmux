@@ -5,6 +5,7 @@ package mux
 
 import (
 	"errors"
+	"slices"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
@@ -86,11 +87,7 @@ func (m *Mux) ToggleFloat(s *Session) error {
 	id := w.active
 	if i := w.floatAt(id); i >= 0 {
 		w.floats = append(w.floats[:i], w.floats[i+1:]...)
-		beside := w.previous
-		if !w.tree.Has(beside) {
-			beside = w.tree.Panes()[0]
-		}
-		w.tree.Split(beside, layout.Columns, id, false)
+		w.tree.Split(w.tiled(), layout.Columns, id, false)
 	} else {
 		if w.tree.Len() < 2 {
 			return errors.New("a window keeps one tiled pane")
@@ -113,11 +110,66 @@ func (m *Mux) MoveFloat(s *Session, p *Pane, rect layout.Rect) {
 			return false
 		}
 		f := w.floats[i]
-		f.rect = clampFloat(rect, w.frame.Area)
+		next := clampFloat(rect, w.frame.Area)
+		if next == f.rect && i == len(w.floats)-1 {
+			return false
+		}
+		f.rect = next
 		w.floats = append(append(w.floats[:i], w.floats[i+1:]...), f)
 		w.arrange()
 		return true
 	})
+}
+
+// order is every pane of the window: the tiled ones in layout order, then the
+// floating ones by id.
+func (w *Window) order() []layout.ID {
+	ids := w.tree.Panes()
+	tiled := len(ids)
+	for _, f := range w.floats {
+		ids = append(ids, f.id)
+	}
+	slices.Sort(ids[tiled:])
+	return ids
+}
+
+// tiled is the pane a change to the tiled layout acts on: the active pane,
+// else the tiled pane. That pane had the focus before a floating one took it.
+func (w *Window) tiled() layout.ID {
+	if w.tree.Has(w.active) {
+		return w.active
+	}
+	if w.tree.Has(w.previous) {
+		return w.previous
+	}
+	return w.tree.Panes()[0]
+}
+
+// sizeFloat moves the right or bottom edge of a floating pane by some cells. It reports false for a pane that does
+// not float. The caller holds the lock.
+func (w *Window) sizeFloat(id layout.ID, side layout.Side, cells int) bool {
+	i := w.floatAt(id)
+	if i < 0 {
+		return false
+	}
+	r := w.floats[i].rect
+	switch side {
+	case layout.Left:
+		r.W -= cells
+	case layout.Right:
+		r.W += cells
+	case layout.Up:
+		r.H -= cells
+	case layout.Down:
+		r.H += cells
+	}
+	r = clampFloat(r, w.frame.Area)
+	if r == w.floats[i].rect {
+		return false
+	}
+	w.floats[i].rect = r
+	w.arrange()
+	return true
 }
 
 // raise puts a floating pane in front of the others. The caller holds the lock.

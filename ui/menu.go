@@ -137,6 +137,7 @@ func (c *Client) mainMenu(x, y int) {
 		{"Split down", "split-down"},
 	}
 	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
+	items = append(items, c.floatItems()...)
 	items = append(items, []menuItem{
 		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
@@ -155,6 +156,27 @@ func (c *Client) mainMenu(x, y int) {
 	c.openMenu("gmux", x, y, items)
 }
 
+// floatItems float a new pane, or float or tile the active one. tmux owns the panes of a mirrored session, and tmux
+// has no floating pane.
+func (c *Client) floatItems() []menuItem {
+	if c.mux.Mirrored(c.session) {
+		return nil
+	}
+	view := c.mux.View(c.session)
+	items := []menuItem{{"Float a new pane", "float"}}
+	items = append(items, c.hostItems("float")...)
+	for _, f := range view.Floats {
+		if f.Active {
+			return append(items, menuItem{"Tile this pane", "toggle-float"})
+		}
+	}
+	// A zoomed window has more than one tiled pane, and a window keeps one.
+	if len(view.Panes) > 1 || view.Zoomed {
+		items = append(items, menuItem{"Float this pane", "toggle-float"})
+	}
+	return items
+}
+
 // paneMenu is the actions on the active pane, opened in the window.
 func (c *Client) paneMenu(x, y int) {
 	items := []menuItem{
@@ -162,6 +184,7 @@ func (c *Client) paneMenu(x, y int) {
 		{"Split down", "split-down"},
 	}
 	items = append(items, c.hostItems("split-right", "split-down")...)
+	items = append(items, c.floatItems()...)
 	items = append(items, []menuItem{
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
