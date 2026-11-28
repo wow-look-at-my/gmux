@@ -290,7 +290,7 @@ func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 	if event.Action == input.Press && !under.Active {
 		c.mux.SelectPane(c.session, pane)
 	}
-	if gutter := c.mux.Gutter(); gutter > 0 && x >= rect.W-gutter {
+	if gutter := view.Gutter; gutter > 0 && x >= rect.W-gutter {
 		c.scrollbarMouse(pane, rect, event, y)
 		return
 	}

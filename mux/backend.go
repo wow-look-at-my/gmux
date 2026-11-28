@@ -1,0 +1,81 @@
+// backend.go holds the seam between a pane and the thing that runs its program.
+
+package mux
+
+import "time"
+
+// Process is what a pane runs in its foreground.
+type Process struct{ Name, Dir string }
+
+// Backend is where a pane's program runs. Resize, Close, Release, Process, Host, Key and Answers never wait for
+// long: the multiplexer calls them while it holds its lock.
+type Backend interface {
+	// Write sends input to the program. Only the pane's writer goroutine calls it, with no lock held.
+	Write(b []byte) error
+	Resize(cols, rows int)
+	// Close ends the program.
+	Close()
+	// Release lets go of the program without ending it, where the backend can. A local program ends.
+	Release()
+	// Done is closed once the program has ended and all of its output has reached the sink.
+	Done() <-chan struct{}
+	// Exit is how the program ended. It is valid once Done is closed.
+	Exit() (status int, why string)
+	Process() Process
+	// Host names the machine the program runs on. Empty is this machine.
+	Host() string
+	// Key names the program on its host, so that a later server can find it again. Empty for a local program.
+	Key() string
+	// Answers reports whether the pane's screen answers the program's terminal queries.
+	Answers() bool
+}
+
+// Sink is what a backend tells its pane. A backend calls it while it holds none of its own locks.
+type Sink interface {
+	// Output is output of the program, in order.
+	Output(b []byte)
+	// Replace gives the pane a whole new screen, built from a snapshot.
+	Replace(snap Snapshot)
+	// Link says the state of the connection to the program's host changed.
+	Link(info LinkInfo)
+	// Wake asks for a frame: the console of the link drew something.
+	Wake()
+}
+
+// Snapshot is a screen as its host holds it: bytes that a fresh screen of this size reads.
+type Snapshot struct {
+	Cols, Rows int
+	Bytes      []byte
+}
+
+// LinkState is the state of the connection between a pane and the host its program runs on.
+type LinkState uint8
+
+const (
+	// LinkNone is a program on this machine.
+	LinkNone LinkState = iota
+	// LinkStarting is a host that has not answered yet.
+	LinkStarting
+	// LinkUp is a host that answers.
+	LinkUp
+	// LinkStale is a host that answered once and is out of reach now. The link tries again by itself.
+	LinkStale
+	// LinkWaiting is a link that waits for the user.
+	LinkWaiting
+)
+
+// LinkInfo is what a pane knows about its connection.
+type LinkInfo struct {
+	Host    string
+	State   LinkState
+	Since   time.Time
+	Message string
+	// Console is the terminal of the connection, where its prompts and errors show. Nil for a local pane.
+	Console Console
+}
+
+// Console is the terminal of a connection.
+type Console interface {
+	Draw(fn func(Frame))
+	Input(b []byte)
+}

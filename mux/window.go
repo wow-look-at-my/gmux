@@ -21,6 +21,8 @@ type WindowView struct {
 	Panes    []PaneView
 	Dividers []layout.Divider
 	Zoomed   bool
+	// Gutter is the columns at the right edge of each pane that its terminal does not use.
+	Gutter int
 }
 
 // View is the session's active window. A session that has ended gives an empty view.
@@ -31,7 +33,7 @@ func (m *Mux) View(s *Session) WindowView {
 	if w == nil {
 		return WindowView{}
 	}
-	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed}
+	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
 			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active})

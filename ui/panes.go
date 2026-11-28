@@ -70,7 +70,7 @@ func (w *panes) Draw(c cell.Canvas) {
 	c.Erase(0, 0, min(width, view.Area.W), min(height, view.Area.H))
 	w.dividers(c, view)
 	for _, pane := range view.Panes {
-		w.pane(c.Sub(pane.Rect.X, pane.Rect.Y, pane.Rect.W, pane.Rect.H), pane)
+		w.pane(c.Sub(pane.Rect.X, pane.Rect.Y, pane.Rect.W, pane.Rect.H), pane, view.Gutter)
 	}
 }
 
@@ -167,9 +167,9 @@ func (w *panes) scrollbar(c cell.Canvas, f mux.Frame, active bool, x, height int
 }
 
 // pane draws one pane's screen on a canvas of the pane's size. The terminal is narrower than the pane by the gutter.
-func (w *panes) pane(c cell.Canvas, pane mux.PaneView) {
+func (w *panes) pane(c cell.Canvas, pane mux.PaneView, gutter int) {
 	width, height := c.Size()
-	gutter := min(w.client.mux.Gutter(), max(0, width-1))
+	gutter = min(gutter, max(0, width-1))
 	width -= gutter
 	pane.Pane.Draw(func(f mux.Frame) {
 		for y := range height {

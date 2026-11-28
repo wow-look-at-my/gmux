@@ -25,10 +25,10 @@ const drainGrace = 50 * time.Millisecond
 
 // Pane is one program on a terminal.
 type Pane struct {
-	ID     int
-	mux    *Mux
-	window *Window
-	pty    *pty.Pty
+	ID      int
+	mux     *Mux
+	window  *Window
+	backend Backend
 
 	// visible is set while the pane's window is the one its session shows.
 	visible atomic.Bool
@@ -39,10 +39,11 @@ type Pane struct {
 	// offset is how many lines back in history the view starts. Zero is the live screen.
 	offset    int
 	sel       selection
-	process   pty.Process
+	process   Process
 	command   string
 	startDir  string
 	syncSince time.Time
+	link      LinkInfo
 
 	inMu     sync.Mutex
 	in       []byte
@@ -51,41 +52,74 @@ type Pane struct {
 
 // startPane starts a program on a new terminal of the given size. The caller holds the multiplexer's lock.
 func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
-	m.nextID.pane++
-	p := &Pane{
-		ID: m.nextID.pane, mux: m, window: w, cols: cols, rows: rows,
-		startDir: spawn.Dir, inSignal: make(chan struct{}, 1),
-	}
-	cmd := pty.Command{Env: m.environ(w.session, p), Dir: spawn.Dir, Cols: cols, Rows: rows}
+	cmd := pty.Command{Dir: spawn.Dir, Cols: cols, Rows: rows}
 	if len(spawn.Command) > 0 {
 		cmd.Path, cmd.Args = spawn.Command[0], spawn.Command[1:]
-		p.command = filepath.Base(cmd.Path)
 	} else {
 		// A leading dash in the name is how a shell is told it is a login shell.
 		cmd.Path = m.cfg.Shell
-		p.command = filepath.Base(cmd.Path)
-		cmd.Argv0 = "-" + p.command
+		cmd.Argv0 = "-" + filepath.Base(cmd.Path)
 	}
 	if cmd.Dir != "" {
 		if info, err := os.Stat(cmd.Dir); err != nil || !info.IsDir() {
 			cmd.Dir = ""
 		}
 	}
-	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback})
-	p.screen.OnReply(p.Input)
-	p.screen.OnBell(p.bell)
-	p.screen.OnTitle(func(string) { m.emit(Event{Kind: Changed, Session: w.session}) })
-	p.screen.OnClipboard(func(data []byte) {
-		m.emit(Event{Kind: Clipboard, Session: w.session, Text: string(data)})
-	})
-	started, err := pty.Start(cmd)
+	p := m.newPane(w, cols, rows, spawn.Dir, filepath.Base(cmd.Path))
+	cmd.Env = m.environ(w.session, p)
+	// The pane holds its lock while the program starts, so no output reaches a screen before its callbacks are set.
+	p.mu.Lock()
+	backend, err := startLocal(cmd, p)
 	if err != nil {
+		p.mu.Unlock()
 		return nil, err
 	}
-	p.pty = started
-	go p.read()
-	go p.write()
+	p.attach(backend)
+	p.mu.Unlock()
+	p.run()
 	return p, nil
+}
+
+// newPane makes a pane with a blank screen and no program yet. The caller holds the multiplexer's lock.
+func (m *Mux) newPane(w *Window, cols, rows int, startDir, command string) *Pane {
+	m.nextID.pane++
+	p := &Pane{
+		ID: m.nextID.pane, mux: m, window: w, cols: cols, rows: rows,
+		startDir: startDir, command: command, inSignal: make(chan struct{}, 1),
+	}
+	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback})
+	p.bind(p.screen)
+	return p
+}
+
+// attach gives the pane the backend its program runs on. The caller holds the pane's lock.
+func (p *Pane) attach(b Backend) {
+	p.backend = b
+	p.bind(p.screen)
+}
+
+// bind points a screen's callbacks at the pane. A screen answers the program's queries only when its backend
+// does not answer them itself. The caller holds the pane's lock, or has the screen to itself.
+func (p *Pane) bind(screen *vt.Screen) {
+	session := p.window.session
+	screen.OnBell(p.bell)
+	screen.OnTitle(func(string) { p.mux.emit(Event{Kind: Changed, Session: session}) })
+	screen.OnClipboard(func(data []byte) {
+		p.mux.emit(Event{Kind: Clipboard, Session: session, Text: string(data)})
+	})
+	screen.OnReply(nil)
+	if p.backend != nil && p.backend.Answers() {
+		screen.OnReply(p.Input)
+	}
+}
+
+// run starts the goroutines that feed the program its input and take the pane away once the program ends.
+func (p *Pane) run() {
+	go p.write()
+	go func() {
+		<-p.backend.Done()
+		p.mux.paneExited(p)
+	}()
 }
 
 // environ is the environment of a pane's program: the session's, with the terminal's own variables set.
@@ -109,34 +143,52 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 	return env
 }
 
-// read feeds the program's output to the screen until the terminal closes, then removes the pane.
-func (p *Pane) read() {
-	go func() {
-		<-p.pty.Done()
-		// Output written before the exit is still in the terminal. Closing ends the read below.
-		time.Sleep(drainGrace)
-		p.pty.Close()
-	}()
-	buf := make([]byte, 64<<10)
-	for {
-		n, err := p.pty.Read(buf)
-		if n > 0 {
-			p.mu.Lock()
-			p.screen.Write(buf[:n])
-			held := p.holdsFrame()
-			p.mu.Unlock()
-			if !held {
-				p.mux.output(p)
-			}
-		}
-		if err != nil {
-			break
-		}
+// Output feeds output of the program to the screen.
+func (p *Pane) Output(b []byte) {
+	p.mu.Lock()
+	p.screen.Write(b)
+	held := p.holdsFrame()
+	p.mu.Unlock()
+	if !held {
+		p.mux.output(p)
 	}
-	<-p.pty.Done()
-	p.pty.Close()
-	p.mux.paneExited(p)
 }
+
+// Replace gives the pane a new screen built from a snapshot. Bracketed paste and focus reports carry over, because
+// a snapshot cannot say whether the program asked for them.
+func (p *Pane) Replace(snap Snapshot) {
+	screen := vt.New(max(1, snap.Cols), max(1, snap.Rows), vt.Options{Scrollback: p.mux.cfg.Scrollback})
+	_, _ = screen.Write(snap.Bytes)
+	p.mu.Lock()
+	old := p.screen.Modes()
+	if old.BracketedPaste {
+		_, _ = screen.Write([]byte("\x1b[?2004h"))
+	}
+	if old.FocusEvents {
+		_, _ = screen.Write([]byte("\x1b[?1004h"))
+	}
+	if cols, rows := screen.Size(); cols != p.cols || rows != p.rows {
+		screen.Resize(p.cols, p.rows)
+	}
+	p.bind(screen)
+	p.screen = screen
+	p.offset = min(p.offset, screen.HistoryLen())
+	p.sel = selection{}
+	p.syncSince = time.Time{}
+	p.mu.Unlock()
+	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+}
+
+// Link keeps what the backend says about the connection to the program's host.
+func (p *Pane) Link(info LinkInfo) {
+	p.mu.Lock()
+	p.link = info
+	p.mu.Unlock()
+	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+}
+
+// Wake asks for a frame of the pane.
+func (p *Pane) Wake() { p.mux.output(p) }
 
 // holdsFrame reports whether the program asked for its output to be shown as one frame, and that frame is still
 // open. The caller holds the pane's lock.
@@ -175,7 +227,7 @@ func (p *Pane) write() {
 	for {
 		select {
 		case <-p.inSignal:
-		case <-p.pty.Done():
+		case <-p.backend.Done():
 			return
 		}
 		for {
@@ -186,7 +238,7 @@ func (p *Pane) write() {
 			if len(pending) == 0 {
 				break
 			}
-			if _, err := p.pty.Write(pending); err != nil {
+			if err := p.backend.Write(pending); err != nil {
 				return
 			}
 		}
@@ -280,28 +332,15 @@ func (p *Pane) resize(cols, rows int) {
 	p.screen.Resize(cols, rows)
 	p.offset = min(p.offset, p.screen.HistoryLen())
 	p.sel = selection{}
-	_ = p.pty.Resize(cols, rows)
+	p.backend.Resize(cols, rows)
 }
 
 // close ends the pane's program. The pane leaves its window once the program is gone.
-func (p *Pane) close() {
-	p.pty.Close()
-	// A program that ignores the hangup is not allowed to keep a pane the user closed.
-	time.AfterFunc(time.Second, func() {
-		select {
-		case <-p.pty.Done():
-		default:
-			p.pty.Kill()
-		}
-	})
-}
+func (p *Pane) close() { p.backend.Close() }
 
 // Refresh reads what the pane's terminal runs in the foreground. It reports whether that changed.
 func (p *Pane) Refresh() bool {
-	process := pty.Process{}
-	if pgrp, err := p.pty.Foreground(); err == nil {
-		process, _ = pty.Describe(pgrp)
-	}
+	process := p.backend.Process()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	changed := process != p.process
@@ -322,10 +361,8 @@ func (p *Pane) commandName() string {
 // Dir is the working directory of the program in the foreground. A host that cannot say falls back to what the
 // program reported about itself, then to where the pane started.
 func (p *Pane) Dir() string {
-	if pgrp, err := p.pty.Foreground(); err == nil {
-		if process, err := pty.Describe(pgrp); err == nil && process.Dir != "" {
-			return process.Dir
-		}
+	if dir := p.backend.Process().Dir; dir != "" {
+		return dir
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()

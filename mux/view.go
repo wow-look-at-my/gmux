@@ -43,6 +43,8 @@ type Frame struct {
 	// Start and End bound the selection, both included. Selected is false when there is none.
 	Start, End Point
 	Selected   bool
+	// Link is the state of the connection to the program's host.
+	Link LinkInfo
 }
 
 // Row is row y of the view: a line of history while the view is scrolled back that far, else a row of the screen.
@@ -71,7 +73,7 @@ func (f Frame) InSelection(x, line int) bool {
 func (p *Pane) Draw(fn func(Frame)) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	frame := Frame{Screen: p.screen, Offset: p.offset}
+	frame := Frame{Screen: p.screen, Offset: p.offset, Link: p.link}
 	frame.Start, frame.End, frame.Selected = p.selected()
 	fn(frame)
 }

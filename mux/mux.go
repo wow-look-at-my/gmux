@@ -30,8 +30,6 @@ type Config struct {
 	Gutter int
 }
 
-// Gutter is the columns a pane keeps free at its right edge.
-func (m *Mux) Gutter() int { return m.cfg.Gutter }
 
 // DefaultTerm is the terminal type a pane's program is told it runs on.
 const DefaultTerm = "xterm-256color"
