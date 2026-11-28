@@ -165,7 +165,7 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 		l := start(t, bin)
 		for _, word := range []string{
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
-			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--",
+			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%1:pause",
 		} {
 			// An option stores the word as tmux read it, and a format reads it back with nothing escaped.
 			got := l.do(

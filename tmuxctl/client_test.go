@@ -217,6 +217,7 @@ func TestQuote(t *testing.T) {
 	for word, want := range map[string]string{
 		"list-panes": "list-panes",
 		"%3":         "%3",
+		"%3:pause":   "'%3:pause'",
 		"@3":         "@3",
 		"$3":         "'$3'",
 		"":           "''",

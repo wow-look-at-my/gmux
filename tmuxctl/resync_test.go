@@ -165,7 +165,12 @@ func TestTheLinesAResyncSendsAreOnesTmuxTakes(t *testing.T) {
 		} {
 			refuse(cmd)
 		}
-		require.Empty(t, refused, "lines tmux refused")
+		// The flags this tmux gives refresh-client, so the one that pauses a pane is named either way.
+		usage := "no usage"
+		if r := l.do(Cmd{"list-commands", "refresh-client"})[0]; !r.Err {
+			usage = strings.Join(r.Lines, " ")
+		}
+		require.Empty(t, refused, "lines tmux refused; refresh-client takes %s", usage)
 	})
 }
 
