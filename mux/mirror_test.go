@@ -131,7 +131,10 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30), one}}))
 
 	require.NoError(t, m.Split(s, layout.Rows, Spawn{}))
+	assert.Len(t, m.View(s).Panes, 2, "a split waits for tmux to report the new pane")
 	require.NoError(t, m.NewWindow(s, Spawn{}))
+	info, _ := m.Info(s)
+	assert.Len(t, info.Windows, 2, "a new window waits for tmux to report it")
 	m.StepPane(s, 1)
 	m.Equalize(s)
 	m.ToggleZoom(s)
@@ -145,7 +148,6 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 		"split %7 rows", "new-window", "select-pane %4", "layout @0 101x30 2", "zoom %4", "zoom %4", "swap %4 %7",
 		"select-window @1", "swap-window @1 @0", "rename @1 renamed", "size 120x40",
 	}, auth.heard())
-	assert.Equal(t, 2, len(m.View(s).Panes), "a split waits for tmux to report the new pane")
 
 	m.KillSession(s)
 	assert.Contains(t, auth.heard(), "detach", "closing a mirror detaches from the tmux session")

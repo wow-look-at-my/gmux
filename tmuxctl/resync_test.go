@@ -250,16 +250,24 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		l := start(t, bin)
 		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=1"})
 		release := make(chan struct{})
+		var once sync.Once
+		let := func() { once.Do(func() { close(release) }) }
+		// A failed wait must still let the reader go, or the test's end waits on it for ever.
+		t.Cleanup(let)
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
 		pane := floodPane(t, l, f, slowFlood)
 
-		// The reader holds still, so tmux keeps the pane's output.
-		held := time.Now()
+		// The reader holds still, so tmux keeps the pane's output, which grows old.
+		held, last, grew := time.Now(), -1, time.Now()
 		require.Eventually(t, func() bool {
 			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))
-			return lines >= floodLines/2 && time.Since(held) > 2500*time.Millisecond
-		}, wait, 50*time.Millisecond, "the flood never made enough output to fill the reader's pipe")
-		close(release)
+			if lines != last {
+				last, grew = lines, time.Now()
+			}
+			full := lines >= floodLines/2 || (lines > 0 && time.Since(grew) > time.Second)
+			return full && time.Since(held) > 2500*time.Millisecond
+		}, wait, 50*time.Millisecond, "the flood never filled the reader's pipe")
+		let()
 		paused := "pause " + pane
 		require.Eventually(t, func() bool {
 			for _, note := range l.rec.noted() {
