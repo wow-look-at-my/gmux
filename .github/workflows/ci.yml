@@ -49,6 +49,7 @@ jobs:
           # Under the name go the toolchain binary acts as the go command, and it builds for the cosmo target.
           ln -s "$bin/go-toolchain" "$bin/go"
           echo "$bin" >> "$GITHUB_PATH"
-      - run: go test ./...
+      # -count=1 refuses a cached pass from another host: the test cache keys on the cosmo target, which every host shares.
+      - run: go test -count=1 ./...
         env:
           GITHUB_TOKEN: ${{ github.token }}
