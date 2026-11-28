@@ -59,6 +59,9 @@ const (
 	answerAside
 )
 
+// steps names each answer of a resync, by place, so an error says which tmux refused.
+var steps = []string{"the pause", "the state", "the history", "the screen", "the continue", "the primary screen"}
+
 // paneState is what display-message reported.
 type paneState struct {
 	cols, rows, history int
@@ -107,12 +110,12 @@ func parseState(lines []string) (paneState, error) {
 
 // ParseResync turns the answers to Resync into a screen.
 func ParseResync(results []Result) (Screen, error) {
-	if len(results) != len(Resync("")) {
+	if len(results) != len(steps) {
 		return Screen{}, errors.New("a resync has the wrong number of answers")
 	}
 	for _, i := range []int{answerPause, answerState, answerHistory, answerScreen, answerContinue} {
 		if results[i].Err {
-			return Screen{}, fmt.Errorf("tmux could not read the pane: %s", results[i].Error())
+			return Screen{}, fmt.Errorf("tmux refused %s: %s", steps[i], results[i].Error())
 		}
 	}
 	s, err := parseState(results[answerState].Lines)
@@ -123,7 +126,7 @@ func ParseResync(results []Result) (Screen, error) {
 	if s.alternate {
 		// While a program uses the alternate screen, -a reads the primary screen tmux keeps aside.
 		if results[answerAside].Err {
-			return Screen{}, fmt.Errorf("tmux could not read the primary screen: %s", results[answerAside].Error())
+			return Screen{}, fmt.Errorf("tmux refused %s: %s", steps[answerAside], results[answerAside].Error())
 		}
 		primary, alternate = results[answerAside].Lines, results[answerScreen].Lines
 	}
