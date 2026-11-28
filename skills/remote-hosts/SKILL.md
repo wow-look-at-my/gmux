@@ -67,11 +67,13 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 - The version is `gmux`, and the keeper then resyncs with `capture-pane -p -X`: the size, then `vt.Screen.Replay` in base64. The answer goes out under the pane's lock. The same lock its output tap takes, so output after it joins it exactly and needs no pause.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
-- A gmux host's own sessions cannot be mirrored.
+- `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
+- The server answers a control request before the protocol starts, so a session that is not there fails on the far side with its reason.
+- A mirror is saved in the state file as its host and its session there, and the next server shows it again.
 
 ## tmux facts the code relies on
 
-Checked on tmux 3.2a and 3.4.
+Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
 
 - One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
 - A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
