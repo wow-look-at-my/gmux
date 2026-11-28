@@ -183,6 +183,12 @@ const floodLines = 20000
 
 var flood = fmt.Sprintf(`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); done; exec sleep 600`, floodLines)
 
+// slowFlood prints the same lines over a few seconds. tmux checks how old the
+// output it holds is when more arrives.
+var slowFlood = fmt.Sprintf(
+	`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); [ $((i %% 2000)) -eq 0 ] && sleep 0.5; done; exec sleep 600`,
+	floodLines)
+
 // checkFlood waits for the whole flood, then compares the terminal with every line the program printed.
 func checkFlood(t *testing.T, f *follow) {
 	last := fmt.Sprintf("L%d", floodLines-1)
@@ -199,8 +205,8 @@ func checkFlood(t *testing.T, f *follow) {
 	assert.Equal(t, want, lines)
 }
 
-// floodPane starts the flood in a pane whose output feeds f.
-func floodPane(t *testing.T, l *live, f *follow) string {
+// floodPane starts a flood in a pane whose output feeds f.
+func floodPane(t *testing.T, l *live, f *follow, flood string) string {
 	l.one(Cmd{"set-option", "-t", l.session, "history-limit", "100000"})
 	l.rec.mu.Lock()
 	l.rec.onOut = f.output
@@ -231,7 +237,7 @@ func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 		l := start(t, bin)
 		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
-		pane := floodPane(t, l, f)
+		pane := floodPane(t, l, f, flood)
 		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
 		resync(t, l, f, pane)
 		assert.Equal(t, 1, f.resync)
@@ -245,7 +251,7 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=1"})
 		release := make(chan struct{})
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
-		pane := floodPane(t, l, f)
+		pane := floodPane(t, l, f, slowFlood)
 
 		// The reader holds still for longer than pause-after, so tmux stops sending the pane's output.
 		time.Sleep(2500 * time.Millisecond)
