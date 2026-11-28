@@ -23,7 +23,12 @@ type WindowView struct {
 	Zoomed   bool
 	// Gutter is the columns at the right edge of each pane that its terminal does not use.
 	Gutter int
+	// Floats are the panes over the tiled ones, the front one last. Each rect takes in the pane's frame.
+	Floats []PaneView
 }
+
+// FloatBorder is the cells a floating pane's frame takes on each side of its terminal.
+const FloatBorder = floatBorder
 
 // View is the session's active window. A session that has ended gives an empty view.
 func (m *Mux) View(s *Session) WindowView {
@@ -37,6 +42,13 @@ func (m *Mux) View(s *Session) WindowView {
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
 			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active})
+		}
+	}
+	if !w.zoomed {
+		for _, f := range w.floats {
+			if p := w.panes[f.id]; p != nil {
+				view.Floats = append(view.Floats, PaneView{Pane: p, Rect: f.rect, Active: f.id == w.active})
+			}
 		}
 	}
 	return view
@@ -95,6 +107,7 @@ func (w *Window) focus(id layout.ID) {
 		return
 	}
 	w.previous, w.active = w.active, id
+	w.raise(id)
 }
 
 // change runs fn on the session's active window and tells the watchers. fn reports whether anything changed.
@@ -262,6 +275,24 @@ func (m *Mux) paneExited(p *Pane) {
 	ended := false
 	if len(w.panes) == 0 {
 		ended = m.removeWindow(w)
+	} else if w.dropFloat(id) {
+		if w.active == id {
+			w.active = w.previous
+			if w.panes[w.active] == nil {
+				w.active = w.tree.Panes()[0]
+			}
+		}
+		if w.panes[w.previous] == nil {
+			w.previous = w.active
+		}
+		w.arrange()
+	} else if w.tree.Len() == 1 {
+		// The last tiled pane went, and floating ones are left: the front one takes the window.
+		front := w.floats[len(w.floats)-1].id
+		w.floats = w.floats[:len(w.floats)-1]
+		w.tree = layout.New(front)
+		w.active, w.previous, w.zoomed = front, front, false
+		w.arrange()
 	} else {
 		next := w.previous
 		if next == id || w.panes[next] == nil {

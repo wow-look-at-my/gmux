@@ -51,6 +51,8 @@ type Window struct {
 	// key is tmux's id of a mirrored window, and size the size tmux gives it.
 	key  string
 	size layout.Rect
+	// floats are the panes over the tiled ones, the front one last.
+	floats []floating
 
 	// activity is set by output in a window nobody looks at.
 	activity atomic.Bool
@@ -397,4 +399,5 @@ func (w *Window) arrange() {
 			p.resize(max(1, placed.Rect.W-w.session.gutter), placed.Rect.H)
 		}
 	}
+	w.arrangeFloats(area)
 }

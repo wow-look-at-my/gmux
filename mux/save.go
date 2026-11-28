@@ -43,6 +43,14 @@ type SavedWindow struct {
 	Layout layout.Node `json:"layout"`
 	Active layout.ID   `json:"active"`
 	Panes  []SavedPane `json:"panes"`
+	// Floats are the panes over the tiled ones, the front one last, at the cells each takes.
+	Floats []SavedFloat `json:"floats,omitempty"`
+}
+
+// SavedFloat is where a floating pane stood.
+type SavedFloat struct {
+	ID   layout.ID   `json:"id"`
+	Rect layout.Rect `json:"rect"`
 }
 
 // SavedPane is one pane written out. A pane on another host has its host and its key. A pane on this machine
@@ -82,10 +90,10 @@ func (s *Session) save() (SavedSession, bool) {
 	remote := false
 	for _, w := range s.windows {
 		window := SavedWindow{Name: w.Name, Named: w.named, Layout: w.tree.Export(), Active: w.active}
-		for _, id := range w.tree.Panes() {
+		add := func(id layout.ID) bool {
 			p := w.panes[id]
 			if p == nil {
-				continue
+				return false
 			}
 			pane := SavedPane{ID: id, Dir: p.Dir()}
 			if host := p.backend.Host(); host != "" {
@@ -94,6 +102,15 @@ func (s *Session) save() (SavedSession, bool) {
 				pane.Dir = p.backend.Process().Dir
 			}
 			window.Panes = append(window.Panes, pane)
+			return true
+		}
+		for _, id := range w.tree.Panes() {
+			add(id)
+		}
+		for _, f := range w.floats {
+			if add(f.id) {
+				window.Floats = append(window.Floats, SavedFloat{ID: f.id, Rect: f.rect})
+			}
 		}
 		saved.Windows = append(saved.Windows, window)
 	}
@@ -196,12 +213,27 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow) (*Window, error) {
 			}
 		}
 	}
-	if tree == nil || tree.Len() != len(w.panes) {
-		// A layout that does not hold the panes lines them up instead.
+	floated := map[layout.ID]bool{}
+	for _, sf := range saved.Floats {
+		if id, ok := ids[sf.ID]; ok && (tree == nil || !tree.Has(id)) {
+			w.floats = append(w.floats, floating{id: id, rect: sf.Rect})
+			floated[id] = true
+		}
+	}
+	if tree == nil || tree.Len() != len(w.panes)-len(w.floats) {
+		// A layout that does not hold the tiled panes lines them up instead.
 		tree = nil
 		order := make([]layout.ID, 0, len(w.panes))
 		for id := range w.panes {
-			order = append(order, id)
+			if !floated[id] {
+				order = append(order, id)
+			}
+		}
+		if len(order) == 0 {
+			// Only floating panes came back: the front one takes the window.
+			front := w.floats[len(w.floats)-1].id
+			w.floats = w.floats[:len(w.floats)-1]
+			order = append(order, front)
 		}
 		slices.Sort(order)
 		for _, id := range order {
