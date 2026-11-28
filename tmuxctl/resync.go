@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+
+	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
 // Screen is a pane's screen as bytes that a fresh terminal of its size reads.
