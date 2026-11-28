@@ -148,6 +148,20 @@ func TestAFailedCommandCarriesItsMessage(t *testing.T) {
 	assert.Equal(t, "can't find window: @9", r[0].Error())
 }
 
+func TestAFailedCommandEndsItsLine(t *testing.T) {
+	s := newScripted(t)
+	ch := answers(t, s.client, Cmd{"kill-window", "-t", "@9"}, Cmd{"display-message", "-p", "b"})
+	next := answers(t, s.client, Cmd{"display-message", "-p", "c"})
+	s.line(t)
+	s.line(t)
+	s.say(t, "%begin 2 5 1", "can't find window: @9", "%error 2 5 1", "%begin 2 6 1", "c", "%end 2 6 1")
+	r := got(t, ch)
+	require.Len(t, r, 2)
+	assert.True(t, r[0].Err)
+	assert.Equal(t, skipped, r[1])
+	assert.Equal(t, []string{"c"}, got(t, next)[0].Lines)
+}
+
 func TestAnEndWithAnotherGuardIsData(t *testing.T) {
 	s := newScripted(t)
 	ch := answers(t, s.client, Cmd{"capture-pane", "-p"})
