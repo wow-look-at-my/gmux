@@ -83,6 +83,9 @@ func (a *attempt) connect() (Failure, string) {
 		}
 		return Unknown, cut(err.Error())
 	}
+	l.mu.Lock()
+	a.running, a.pid = true, p.cmd.Process.Pid
+	l.mu.Unlock()
 
 	readDone := make(chan struct{})
 	go a.read(p.master, readDone)
@@ -95,10 +98,6 @@ func (a *attempt) connect() (Failure, string) {
 	defer dcancel()
 	runDone := make(chan error, 1)
 	go func() { runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() { l.up(a) }) }()
-
-	l.mu.Lock()
-	a.running, a.pid = true, p.cmd.Process.Pid
-	l.mu.Unlock()
 
 	patience := time.NewTimer(l.o.Patience)
 	defer patience.Stop()
@@ -156,11 +155,13 @@ wait:
 	}
 	l.mu.Lock()
 	a.running = false
-	tail := append([]byte(nil), a.tail...)
 	l.mu.Unlock()
 	p.master.Close()
 	<-readDone
 	<-writeDone
+	l.mu.Lock()
+	tail := append([]byte(nil), a.tail...)
+	l.mu.Unlock()
 	p.stdin.Close()
 	p.stdout.Close()
 	if !runEnded {
