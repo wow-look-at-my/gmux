@@ -63,7 +63,7 @@ gmux pane capture -t build
 
 ## Platforms
 
-The binary is one portable executable. It is tested on Linux. The macOS side has not been run, and the host readings need `/proc`, so the bars leave them out there. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
+The binary is one portable executable. The tests run on Linux and on a Mac. The host readings need `/proc`, so the bars leave them out on a Mac. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
 
 `GMUX_THEME=light` draws the bars for a terminal with a light background.
 
