@@ -317,7 +317,9 @@ func TestANarrowerThenWiderSessionKeepsItsText(t *testing.T) {
 
 func TestRefreshFollowsTheRunningProgram(t *testing.T) {
 	m := newMux(t)
-	dir := t.TempDir()
+	// macOS keeps the temporary directory behind a symbolic link, and a process reports the real path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	s := newSession(t, m, SessionOptions{Spawn: Spawn{Dir: dir}})
 	pane := m.ActivePane(s)
 	assert.Equal(t, dir, pane.Dir())

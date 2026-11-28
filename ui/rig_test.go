@@ -50,7 +50,7 @@ func newRig(t *testing.T, width, height int) *rig { return newRigWith(t, width, 
 func newRigWith(t *testing.T, width, height, gutter int) *rig {
 	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	r.mux = mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 500, Gutter: gutter})
+	r.mux = mux.New(mux.Config{Shell: plainShell(), Scrollback: 500, Gutter: gutter})
 	t.Cleanup(r.mux.Close)
 	var err error
 	r.session, err = r.mux.NewSession(mux.SessionOptions{
@@ -202,6 +202,26 @@ func (r *rig) windows() string {
 		}
 	}
 	return strings.Join(names, " ")
+}
+
+// plainShell is a shell that leaves the line to the terminal.
+func plainShell() string {
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		return "/bin/dash"
+	}
+	return "/bin/sh"
+}
+
+// historyFills waits until a pane keeps so many lines above its screen.
+func (r *rig) historyFills(pane *mux.Pane, lines int) {
+	r.t.Helper()
+	deadline := time.Now().Add(wait)
+	for pane.Info().History != lines {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("the pane keeps %d lines of history, want %d:\n%s", pane.Info().History, lines, pane.Capture())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (r *rig) eventually(cond func() bool, msg string) {

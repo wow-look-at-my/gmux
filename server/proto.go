@@ -116,7 +116,14 @@ func WriteMessage(conn *net.UnixConn, value any, files ...*os.File) error {
 		}
 		rights = syscall.UnixRights(fds...)
 	}
-	_, _, err = conn.WriteMsgUnix(line, rights, nil)
+	// A socket takes as much of a message as its buffer has room for.
+	sent, _, err := conn.WriteMsgUnix(line, rights, nil)
+	if err != nil {
+		return err
+	}
+	if sent < len(line) {
+		_, err = conn.Write(line[sent:])
+	}
 	return err
 }
 
