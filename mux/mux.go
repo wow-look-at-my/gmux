@@ -30,7 +30,6 @@ type Config struct {
 	Gutter int
 }
 
-
 // DefaultTerm is the terminal type a pane's program is told it runs on.
 const DefaultTerm = "xterm-256color"
 

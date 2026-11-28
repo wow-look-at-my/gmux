@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -42,14 +43,14 @@ func (f *fake) Close() {
 	f.closed = true
 }
 
-func (f *fake) Release()                { f.Close() }
-func (f *fake) Done() <-chan struct{}   { return f.done }
-func (f *fake) Exit() (int, string)     { return 0, "" }
-func (f *fake) Process() Process        { return Process{Name: "fake"} }
-func (f *fake) Host() string            { return "box" }
-func (f *fake) Key() string             { return "key" }
-func (f *fake) Answers() bool           { return f.answers }
-func (f *fake) input() string           { f.mu.Lock(); defer f.mu.Unlock(); return string(f.written) }
+func (f *fake) Release()              { f.Close() }
+func (f *fake) Done() <-chan struct{} { return f.done }
+func (f *fake) Exit() (int, string)   { return 0, "" }
+func (f *fake) Process() Process      { return Process{Name: "fake"} }
+func (f *fake) Host() string          { return "box" }
+func (f *fake) Key() string           { return "key" }
+func (f *fake) Answers() bool         { return f.answers }
+func (f *fake) input() string         { f.mu.Lock(); defer f.mu.Unlock(); return string(f.written) }
 func (f *fake) lastSize() (int, int, bool) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
@@ -82,18 +83,18 @@ func fakePane(m *Mux, s *Session, b Backend) *Pane {
 // events collects the events of a multiplexer.
 func events(t *testing.T, m *Mux) func(EventKind) bool {
 	var mu sync.Mutex
-	seen := map[EventKind]bool{}
+	seen := set.New[EventKind]()
 	stop := m.Watch(func(e Event) {
 		mu.Lock()
 		defer mu.Unlock()
-		seen[e.Kind] = true
+		seen.Add(e.Kind)
 	})
 	t.Cleanup(stop)
 	return func(kind EventKind) bool {
 		mu.Lock()
 		defer mu.Unlock()
-		had := seen[kind]
-		delete(seen, kind)
+		had := seen.Contains(kind)
+		seen.Remove(kind)
 		return had
 	}
 }
