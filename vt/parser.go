@@ -24,6 +24,7 @@ const (
 	maxParamVal = 65535
 	maxInter    = 2
 	maxOSC      = 1<<20 + 64
+	maxControl  = 4096
 )
 
 // parser is the state that survives between Write calls.
@@ -38,6 +39,10 @@ type parser struct {
 	interBad bool
 	osc      []byte
 	oscBad   bool
+	// oscBel is set while an OSC that a bell ended is run.
+	oscBel bool
+	// control is whether the string being read is a device control string, which is the kind that is kept.
+	control bool
 	u8       [utf8.UTFMax]byte
 	u8n      int
 	u8need   int
@@ -118,12 +123,18 @@ func (s *Screen) step(b byte) {
 			s.state = stGround
 		}
 	case stString:
+		if s.control && len(s.osc) < maxControl {
+			s.osc = append(s.osc, b)
+		}
 	case stStringEsc:
 		s.enterEscape()
 		if b != '\\' {
 			s.escape(b)
 		} else {
 			s.state = stGround
+			if s.control {
+				s.dispatchDCS()
+			}
 		}
 	}
 }
@@ -230,7 +241,7 @@ func (s *Screen) escape(b byte) {
 	case ']':
 		s.state, s.osc, s.oscBad = stOSC, s.osc[:0], false
 	case 'P', 'X', '^', '_':
-		s.state = stString
+		s.state, s.osc, s.control = stString, s.osc[:0], b == 'P'
 	default:
 		s.dirty = true
 		s.escDispatch(b)

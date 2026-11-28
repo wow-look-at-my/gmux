@@ -47,6 +47,8 @@ type Request struct {
 	Literal bool     `json:"literal,omitempty"`
 	// Light says the client's terminal has a light background.
 	Light bool `json:"light,omitempty"`
+	// FixedTheme keeps the bars as Light says, whatever colour scheme the terminal reports.
+	FixedTheme bool `json:"fixedTheme,omitempty"`
 }
 
 // SessionLine is one session in a listing.

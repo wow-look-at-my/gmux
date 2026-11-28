@@ -202,7 +202,7 @@ func (w *panes) row(c cell.Canvas, f mux.Frame, y, width int) {
 		if src.Width == 0 {
 			continue
 		}
-		style := w.style(src.Style)
+		style := w.style(f.Screen, src.Style)
 		if f.InSelection(x, textLine) {
 			style = style.Reverse(!style.Has(cell.Reverse))
 		}
@@ -244,23 +244,40 @@ const (
 )
 
 // style is a terminal style as a canvas style.
-func (w *panes) style(src vt.Style) cell.Style {
+func (w *panes) style(screen *vt.Screen, src vt.Style) cell.Style {
 	if src == (vt.Style{}) {
 		return cell.Style{}
+	}
+	if src.Extended() {
+		// The colour of an underline and the target of a link belong to one screen, so no other may find them.
+		style := w.plain(src).Hyperlink(screen.Link(src))
+		if src.Attrs&vt.Underline != 0 {
+			style = style.Underlined(cell.Stroke(src.Attrs.Stroke()), colour(screen.StrokeColor(src)))
+		}
+		return style
 	}
 	if known, ok := w.styles[src]; ok {
 		return known
 	}
+	style := w.plain(src)
+	if len(w.styles) > maxStyles {
+		clear(w.styles)
+	}
+	w.styles[src] = style
+	return style
+}
+
+// plain is a terminal style as a canvas style, without what the style keeps in its screen.
+func (w *panes) plain(src vt.Style) cell.Style {
 	style := cell.Style{Fg: colour(src.Fg), Bg: colour(src.Bg)}
 	for _, pair := range attrPairs {
 		if src.Attrs&pair.from != 0 {
 			style = style.With(pair.to, true)
 		}
 	}
-	if len(w.styles) > maxStyles {
-		clear(w.styles)
+	if src.Attrs&vt.Underline != 0 {
+		style = style.Underlined(cell.Stroke(src.Attrs.Stroke()), cell.Color{})
 	}
-	w.styles[src] = style
 	return style
 }
 

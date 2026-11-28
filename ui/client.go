@@ -43,6 +43,8 @@ type Options struct {
 	Stats Stats
 	// Light draws the bars for a terminal with a light background.
 	Light bool
+	// FixedTheme keeps the bars as Light says. Without it they follow the colour scheme the terminal reports.
+	FixedTheme bool
 	// Now is the clock, replaced in a test.
 	Now func() time.Time
 }
@@ -67,6 +69,12 @@ type Client struct {
 	stats   Stats
 	now     func() time.Time
 	view    *tml.View
+	window  *panes
+	// dark is the half of the theme the view was loaded with, and fixed keeps it.
+	dark, fixed bool
+	// focus is whether the terminal's window has the focus.
+	focus bool
+	out   outer
 
 	width, height int
 	outcome       Outcome
@@ -102,21 +110,33 @@ type Client struct {
 
 // New loads the view for a client of a session.
 func New(opts Options) (*Client, error) {
-	c := &Client{mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, now: opts.Now}
+	c := &Client{
+		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, now: opts.Now,
+		fixed: opts.FixedTheme, focus: true,
+	}
 	if c.now == nil {
 		c.now = time.Now
 	}
+	c.window = newPanes(c)
+	return c, c.load(!opts.Light)
+}
+
+// load loads the view with the dark or the light half of the theme.
+func (c *Client) load(dark bool) error {
 	files, err := fs.Sub(assets, "assets")
 	if err != nil {
-		return nil, err
+		return err
 	}
-	window := newPanes(c)
-	registry := widget.NewRegistry().Bind("Panes", window).Bind("Hit", hit{})
-	c.view, err = tml.Load(files, "screen.tml", tml.Options{Dark: !opts.Light, Widgets: registry})
+	registry := widget.NewRegistry().Bind("Panes", c.window).Bind("Hit", hit{})
+	view, err := tml.Load(files, "screen.tml", tml.Options{Dark: dark, Widgets: registry})
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return c, window.setTheme(c.view.Theme())
+	if err := c.window.setTheme(view.Theme()); err != nil {
+		return err
+	}
+	c.view, c.dark = view, dark
+	return nil
 }
 
 // View is the document the client draws.
@@ -142,6 +162,13 @@ type (
 	disarmMsg struct{}
 	// closeMsg is the server ending the client, and why.
 	closeMsg struct{ why Outcome }
+	// bellMsg is a program in a pane of the session on screen ringing the bell.
+	bellMsg struct{}
+	// notifyMsg is a program in a pane asking for a notification.
+	notifyMsg struct {
+		pane        *mux.Pane
+		title, body string
+	}
 )
 
 // Start ties the client to its program: the session's events reach the program from here on. The function it
@@ -161,9 +188,17 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 			if event.Session == c.shown() {
 				p.Send(clipboardMsg{text: event.Text})
 			}
+		case mux.Bell:
+			if event.Session == c.shown() {
+				p.Send(bellMsg{})
+			}
+		case mux.Notify:
+			// A notification is for whoever is not looking, so the session it came from does not matter.
+			p.Send(notifyMsg{pane: event.Pane, title: event.Title, body: event.Text})
 		}
 	})
 	cancelTick := p.Every(time.Second, tickMsg{})
+	p.RequestColors(palette()...)
 	c.stop = func() {
 		unwatch()
 		cancelTick()
@@ -172,8 +207,11 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 	return c.stop
 }
 
-// leave takes this client's size out of its session.
-func (c *Client) leave() { c.mux.Detach(c.shown(), c.id) }
+// leave takes this client's size, and its focus, out of its session.
+func (c *Client) leave() {
+	c.mux.Detach(c.shown(), c.id)
+	c.unfocus()
+}
 
 // Wake asks the program for a frame, which is also when it reads its terminal's size again.
 func (c *Client) Wake(p *tml.Program) { p.Send(frameMsg{}) }

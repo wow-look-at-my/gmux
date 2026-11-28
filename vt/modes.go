@@ -29,6 +29,12 @@ type Modes struct {
 	AutoWrap       bool // on by default
 	Insert         bool // IRM
 	NewLine        bool // LNM
+	// Clusters measures text by grapheme cluster.
+	Clusters bool
+	// SchemeEvents reports a change of the terminal's colour scheme.
+	SchemeEvents bool
+	// Keyboard is the flags of the kitty keyboard protocol the program asked for.
+	Keyboard int
 }
 
 // The private mode numbers DECSET and DECRST take.
@@ -50,6 +56,8 @@ const (
 	modeAltSave        = 1049
 	modeBracketedPaste = 2004
 	modeSync           = 2026
+	modeClusters       = 2027
+	modeScheme         = 2031
 )
 
 // The ANSI mode numbers SM and RM take.
@@ -102,6 +110,10 @@ func (s *Screen) privateMode(n int, on bool) {
 		s.modes.BracketedPaste = on
 	case modeSync:
 		s.modes.Sync = on
+	case modeClusters:
+		s.modes.Clusters = on
+	case modeScheme:
+		s.modes.SchemeEvents = on
 	}
 }
 
@@ -137,6 +149,7 @@ func (s *Screen) switchScreen(alt, clearAlt bool) {
 		return
 	}
 	s.modes.AltScreen = alt
+	s.modes.Keyboard = int(s.keys[s.screenIndex()].flags)
 	s.g = &s.pri
 	if alt {
 		s.g = &s.alt
@@ -198,6 +211,10 @@ func (s *Screen) modeState(n int, private bool) int {
 		v = s.modes.BracketedPaste
 	case n == modeSync:
 		v = s.modes.Sync
+	case n == modeClusters:
+		v = s.modes.Clusters
+	case n == modeScheme:
+		v = s.modes.SchemeEvents
 	default:
 		return unknown
 	}

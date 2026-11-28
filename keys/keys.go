@@ -15,7 +15,30 @@ type Modes struct {
 	BracketedPaste bool
 	// MouseSGR reports the pointer in the extended form, which has no coordinate limit.
 	MouseSGR bool
+	// Keyboard is the flags of the kitty keyboard protocol the program asked for. Zero is the form every program reads.
+	Keyboard int
 }
+
+// The flags of the kitty keyboard protocol.
+const (
+	Disambiguate = 1 << iota
+	Events
+	Alternates
+	AllKeys
+	Text
+)
+
+// Outer is the flags to ask the outer terminal for, so that it reports what a program with the given flags reads.
+func Outer(flags int) int {
+	// A key the terminal reports as a sequence still has to type its text into a field of the bars.
+	if flags&AllKeys != 0 {
+		flags |= Text
+	}
+	return flags | Disambiguate
+}
+
+// private reports whether a code is one the kitty protocol gives a key that has no character.
+func private(code rune) bool { return code >= 0xe000 && code <= 0xf8ff }
 
 const (
 	esc = "\x1b"
@@ -57,6 +80,14 @@ func modifier(mod input.Mod) int {
 
 // Encode is the bytes a key press sends. A key with no encoding sends nothing.
 func Encode(key input.Key, modes Modes) []byte {
+	if modes.Keyboard != 0 {
+		return kitty(key, modes.Keyboard)
+	}
+	// The form has no word for a key that comes up, or for a key with no
+	// character.
+	if key.Action == input.Release || key.Modifier() || private(key.Code) {
+		return nil
+	}
 	if final, ok := finals[key.Code]; ok {
 		return named(key, final, modes)
 	}

@@ -54,6 +54,9 @@ func (s *Screen) printASCII(p []byte) {
 		}
 		c.r = rune(last)
 		row[x+n-1] = c
+		if s.mark != 0 {
+			s.placeMark(&row[x])
+		}
 		p = rest
 		if x+n >= s.cols {
 			s.x = s.cols - 1
@@ -90,11 +93,26 @@ func (s *Screen) printRune(r rune) {
 		s.combine(r)
 		return
 	}
-	if px, ok := s.prevCell(); ok && s.endsWithZWJ(s.g.rows[s.y][px]) {
+	if s.modes.Clusters && s.joins(r) {
 		s.combine(r)
 		return
 	}
 	s.put(r, min(w, 2))
+}
+
+// joins reports whether r continues the grapheme cluster of the glyph before the cursor, for a rune that has a
+// width of its own. This covers the next emoji of a joined sequence, a skin tone, the second half of a flag.
+func (s *Screen) joins(r rune) bool {
+	px, ok := s.prevCell()
+	if !ok {
+		return false
+	}
+	prev := s.g.rows[s.y][px]
+	if prev.r < 0x80 || prev.Width == 0 {
+		return false
+	}
+	clusters := displaywidth.StringGraphemes(s.Text(prev) + string(r))
+	return clusters.Next() && !clusters.Next()
 }
 
 // put writes a glyph of width w at the cursor.
@@ -125,7 +143,8 @@ func (s *Screen) put(r rune, w int) {
 		s.splitWide(row, s.x+1)
 		row[s.x+1] = Cell{Style: s.style}
 	}
-	row[s.x] = Cell{r: r, Width: uint8(w), Style: s.style}
+	row[s.x] = Cell{r: r, Width: uint8(w), Style: s.style, mark: s.mark}
+	s.mark = 0
 	s.x += w
 	if s.x >= s.cols {
 		s.x = s.cols - 1
@@ -174,7 +193,30 @@ func (s *Screen) combine(r rune) {
 	if c.r == 0 {
 		c.r = ' '
 	}
-	if g := s.intern(s.Text(*c) + string(r)); g != 0 {
-		c.g = g
+	g := s.intern(s.Text(*c) + string(r))
+	if g == 0 {
+		return
+	}
+	c.g = g
+	if s.modes.Clusters {
+		s.widen(x)
+	}
+}
+
+// widen gives the glyph at column x a second cell when its cluster became wide, as a variation selector makes a
+// text symbol. It does so only while the cursor is right after the glyph, where the cell is still free.
+func (s *Screen) widen(x int) {
+	row := s.g.rows[s.y]
+	c := &row[x]
+	if c.Width != 1 || s.pendingWrap || s.x != x+1 || x+1 >= s.cols || displaywidth.String(s.Text(*c)) < 2 {
+		return
+	}
+	s.splitWide(row, x+1)
+	c.Width = 2
+	row[x+1] = Cell{Style: c.Style}
+	s.x++
+	if s.x >= s.cols {
+		s.x = s.cols - 1
+		s.pendingWrap = s.modes.AutoWrap
 	}
 }

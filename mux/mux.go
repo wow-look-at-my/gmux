@@ -54,6 +54,10 @@ const (
 	Ended
 	// Clipboard is a program in a pane setting the clipboard. Text carries what it set.
 	Clipboard
+	// Bell is a program in a pane ringing the bell.
+	Bell
+	// Notify is a program in a pane asking for a notification. Title and Text carry it, and Pane is the pane.
+	Notify
 )
 
 // Event is one change, sent to every watcher.
@@ -61,6 +65,8 @@ type Event struct {
 	Kind    EventKind
 	Session *Session
 	Text    string
+	Title   string
+	Pane    *Pane
 }
 
 // Mux holds every session of one server.
@@ -69,7 +75,8 @@ type Mux struct {
 
 	mu       sync.Mutex
 	sessions []*Session
-	nextID   struct{ session, window, pane int }
+	out      outside
+	nextID  struct{ session, window, pane int }
 
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)

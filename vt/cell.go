@@ -54,19 +54,62 @@ const (
 	Strikethrough
 )
 
+// The shape of an underline takes the bits of Attr above the attributes.
+const (
+	strokeShift      = 8
+	strokeMask  Attr = 7 << strokeShift
+)
+
+// Stroke is the shape of an underline. The values are the ones SGR gives the shapes.
+type Stroke uint8
+
+// The underline shapes. StrokeDefault is the plain line of a program that named no shape.
+const (
+	StrokeDefault Stroke = iota
+	StrokeSingle
+	StrokeDouble
+	StrokeCurly
+	StrokeDotted
+	StrokeDashed
+)
+
+// Stroke returns the shape of the underline.
+func (a Attr) Stroke() Stroke { return Stroke(a & strokeMask >> strokeShift) }
+
+func (a Attr) withStroke(s Stroke) Attr { return a&^strokeMask | Attr(s)<<strokeShift }
+
 // Style is the colours and attributes of a cell.
 type Style struct {
 	Fg, Bg Color
 	Attrs  Attr
+	// ext is one plus the index of the style's extras in the screen's table, or zero for a style with none.
+	ext uint16
 }
+
+// Mark is what a shell said about the text that starts at a cell.
+type Mark uint8
+
+// The marks of shell integration.
+const (
+	// MarkPrompt is the first cell of a prompt.
+	MarkPrompt Mark = 1 << iota
+	// MarkOutput is the first cell a command printed.
+	MarkOutput
+	// MarkEnd is the first cell after a command ended.
+	MarkEnd
+)
 
 // Cell is one grid position.
 type Cell struct {
 	r     rune   // the first rune; zero for a blank cell or a wide tail
 	g     uint16 // one plus the grapheme table index, or zero for a single rune
 	Width uint8
+	mark  Mark
 	Style Style
 }
+
+// Mark returns what a shell said starts at the cell.
+func (c Cell) Mark() Mark { return c.mark }
 
 // Rune returns the cell's first rune, or a space for a blank cell.
 func (c Cell) Rune() rune {

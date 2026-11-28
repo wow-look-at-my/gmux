@@ -137,6 +137,8 @@ func (c *Client) mainMenu(x, y int) {
 		{"Even out panes", "equalize"},
 		{"Close pane", "kill-pane"},
 		{"Scroll back", "scroll"},
+		{"Previous prompt", "prompt:-1"},
+		{"Copy last output", "copy-output"},
 	}
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
@@ -158,6 +160,8 @@ func (c *Client) paneMenu(x, y int) {
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
+		{"Previous prompt", "prompt:-1"},
+		{"Copy last output", "copy-output"},
 	}
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})

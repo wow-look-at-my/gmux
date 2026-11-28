@@ -262,6 +262,14 @@ func (c *Client) Props() tml.Props {
 		props["infoColumns"] = sema.StringValue("auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
 			strconv.Itoa(need) + "],auto,auto,auto,*,auto,auto,auto,auto,auto")
 		props["command"] = sema.StringValue(p.Command)
+		if p.Exited {
+			status, look := "✓", "ok"
+			if p.Exit != 0 {
+				status, look = "✗ "+strconv.Itoa(p.Exit), "failed"
+			}
+			props["status"] = sema.StringValue(status)
+			props["statusLook"] = sema.StringValue(look)
+		}
 		props["size"] = sema.StringValue(strconv.Itoa(p.Cols) + "×" + strconv.Itoa(p.Rows))
 	}
 	if c.note != "" && c.now().Before(c.noteUntil) {

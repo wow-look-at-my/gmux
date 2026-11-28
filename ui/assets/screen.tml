@@ -10,6 +10,8 @@
 	<Property name="mode" type="string" default=""/>
 	<Property name="dir" type="string" default=""/>
 	<Property name="command" type="string" default=""/>
+	<Property name="status" type="string" default=""/>
+	<Property name="statusLook" type="string" default="ok"/>
 	<Property name="size" type="string" default=""/>
 	<Property name="note" type="string" default=""/>
 
@@ -127,8 +129,12 @@
 						tooltip="The pane's directory. Click to copy it">
 						<Text overflow="path">{dir}</Text>
 					</Hit>
+					<!-- The mark after the program is how the last command ended, for a shell that says. -->
 					<Box Grid.column="2" style="chip" if="{command}">
-						<Text style="dim" overflow="clip">{command}</Text>
+						<Stack orientation="horizontal" gap="1">
+							<Text style="dim" overflow="clip">{command}</Text>
+							<Text style="{statusLook}" if="{status}">{status}</Text>
+						</Stack>
 					</Box>
 					<Box Grid.column="3" style="chip" if="{size}">
 						<Text style="dim" overflow="clip">{size}</Text>

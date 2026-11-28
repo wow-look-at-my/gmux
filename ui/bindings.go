@@ -67,6 +67,9 @@ var bindings = []binding{
 	{key: "x", action: "kill-pane", help: "close pane"},
 	{key: "[", action: "scroll", help: "scroll back (pgup too)"},
 	{key: "pgup", action: "scroll"},
+	{key: "shift+up", action: "prompt:-1", help: "previous prompt, in a shell that marks them", repeat: true},
+	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
+	{key: "y", action: "copy-output", help: "copy the last command's output"},
 	{key: "s", action: "sessions", help: "sessions"},
 	{key: "$", action: "rename-session", help: "rename session"},
 	{key: "d", action: "detach", help: "detach"},
@@ -172,6 +175,21 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 	case "paste":
 		if pane != nil && c.clip != "" {
 			pane.Paste(c.clip)
+		}
+	case "prompt":
+		if pane != nil && !pane.JumpPrompt(number(arg)) && !pane.Marked() {
+			c.say(p, "the shell marks no prompt")
+		}
+	case "copy-output":
+		if pane == nil {
+			break
+		}
+		if text := pane.LastOutput(); text != "" {
+			c.clip = text
+			p.Copy(text)
+			c.say(p, "copied the last output")
+		} else {
+			c.say(p, "no command output to copy")
 		}
 	case "send-prefix":
 		if pane != nil {
