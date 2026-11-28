@@ -4,10 +4,10 @@ package mux
 
 import (
 	"fmt"
-	"slices"
 	"sync/atomic"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -98,6 +98,7 @@ func (s *Session) info() SessionInfo {
 // hosts lists the other hosts the window's programs run on, and whether a link to one is down. The caller holds
 // the multiplexer's lock.
 func (w *Window) hosts() (hosts []string, stale bool) {
+	seen := set.New[string]()
 	for _, id := range w.tree.Panes() {
 		p := w.panes[id]
 		if p == nil {
@@ -107,7 +108,8 @@ func (w *Window) hosts() (hosts []string, stale bool) {
 		if host == "" {
 			continue
 		}
-		if !slices.Contains(hosts, host) {
+		if !seen.Contains(host) {
+			seen.Add(host)
 			hosts = append(hosts, host)
 		}
 		p.mu.Lock()
