@@ -40,8 +40,17 @@ func Quote(word string) (string, error) {
 	return "'" + strings.ReplaceAll(word, "'", `'"'"'`) + "'", nil
 }
 
-// plain reports whether a word needs no quotes: it holds nothing tmux's parser treats as special.
+// plain reports whether a word needs no quotes: it holds nothing tmux's parser treats as special. A bare word that
+// starts with a percent sign is a directive to tmux unless digits follow it, as in a pane id.
 func plain(word string) bool {
+	if word[0] == '%' {
+		for i := 1; i < len(word); i++ {
+			if word[i] < '0' || word[i] > '9' {
+				return false
+			}
+		}
+		return len(word) > 1
+	}
 	for i := 0; i < len(word); i++ {
 		b := word[i]
 		switch {
