@@ -38,19 +38,26 @@ var stateFormat = func() string {
 // Resync is the commands that read a pane's whole screen. They pause the pane's output, read its state and its
 // text, and let its output go on from that moment. Sent as one line, they run with nothing from the pane between
 // them, so the screen they read and the output after them join exactly.
-//
-// The pane's output is paused rather than switched off: switching it off while the pane prints ends the tmux
-// server.
 func Resync(pane string) []Cmd {
 	return []Cmd{
 		{"refresh-client", "-A", pane + ":pause"},
 		{"display-message", "-p", "-t", pane, stateFormat},
 		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "-", "-E", "-1"},
 		{"capture-pane", "-p", "-e", "-N", "-t", pane, "-S", "0", "-E", "-"},
-		{"capture-pane", "-p", "-e", "-N", "-a", "-t", pane, "-S", "0", "-E", "-"},
 		{"refresh-client", "-A", pane + ":continue"},
+		{"capture-pane", "-p", "-e", "-N", "-a", "-t", pane, "-S", "0", "-E", "-"},
 	}
 }
+
+// The answers of a resync, by place.
+const (
+	answerPause = iota
+	answerState
+	answerHistory
+	answerScreen
+	answerContinue
+	answerAside
+)
 
 // paneState is what display-message reported.
 type paneState struct {
@@ -103,28 +110,28 @@ func ParseResync(results []Result) (Screen, error) {
 	if len(results) != len(Resync("")) {
 		return Screen{}, errors.New("a resync has the wrong number of answers")
 	}
-	for _, i := range []int{1, 3} {
+	for _, i := range []int{answerPause, answerState, answerHistory, answerScreen, answerContinue} {
 		if results[i].Err {
 			return Screen{}, fmt.Errorf("tmux could not read the pane: %s", results[i].Error())
 		}
 	}
-	s, err := parseState(results[1].Lines)
+	s, err := parseState(results[answerState].Lines)
 	if err != nil {
 		return Screen{}, err
 	}
-	primary, alternate := results[3].Lines, []string(nil)
+	primary, alternate := results[answerScreen].Lines, []string(nil)
 	if s.alternate {
 		// While a program uses the alternate screen, -a reads the primary screen tmux keeps aside.
-		if results[4].Err {
-			return Screen{}, fmt.Errorf("tmux could not read the primary screen: %s", results[4].Error())
+		if results[answerAside].Err {
+			return Screen{}, fmt.Errorf("tmux could not read the primary screen: %s", results[answerAside].Error())
 		}
-		primary, alternate = results[4].Lines, results[3].Lines
+		primary, alternate = results[answerAside].Lines, results[answerScreen].Lines
 	}
 
 	var b bytes.Buffer
-	if s.history > 0 && !results[2].Err {
+	if s.history > 0 {
 		// Each line of history is a whole line, joined where it wrapped. The terminal wraps it again at its width.
-		for _, line := range results[2].Lines {
+		for _, line := range results[answerHistory].Lines {
 			b.WriteString(line)
 			b.WriteString("\x1b[0m\r\n")
 		}

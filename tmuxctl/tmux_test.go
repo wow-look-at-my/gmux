@@ -147,6 +147,14 @@ func (l *live) window(script string) (window, pane string) {
 	return ids[0], ids[1]
 }
 
+// script starts a script of testdata in a new window, and returns the window and its pane.
+func (l *live) script(name string) (window, pane string) {
+	l.t.Helper()
+	path, err := filepath.Abs(filepath.Join("testdata", name))
+	require.NoError(l.t, err)
+	return l.window("exec sh " + path)
+}
+
 // state reads one format of a pane.
 func (l *live) state(pane, format string) string {
 	return strings.TrimSpace(l.direct("display-message", "-p", "-t", pane, format))
@@ -157,10 +165,34 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 		l := start(t, bin)
 		for _, word := range []string{
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
-			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash",
+			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--",
 		} {
-			assert.Equal(t, word, l.one(Cmd{"display-message", "-p", Literal(word)}), word)
+			// An option stores the word as tmux read it, and a format reads it back with nothing escaped.
+			got := l.do(
+				Cmd{"set-option", "-t", l.session, "@word", word},
+				Cmd{"display-message", "-p", "#{@word}"},
+			)
+			require.False(t, got[0].Err, got[0].Error())
+			assert.Equal(t, []string{word}, got[1].Lines, word)
 		}
+		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
+		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")
+	})
+}
+
+func TestAFailedCommandSkipsTheRestOfItsLine(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		first := make(chan []Result, 1)
+		require.NoError(t, l.client.Send(func(r []Result) { first <- r },
+			Cmd{"display-message", "-p", "a"}, Cmd{"kill-window", "-t", "@99"}, Cmd{"display-message", "-p", "b"}))
+		second := l.do(Cmd{"display-message", "-p", "c"})
+		r := <-first
+		require.Len(t, r, 3)
+		assert.Equal(t, []string{"a"}, r[0].Lines)
+		assert.True(t, r[1].Err)
+		assert.Equal(t, skipped, r[2], "tmux runs nothing after a failed command on its line")
+		assert.Equal(t, []string{"c"}, second[0].Lines, "the next line's answer is its own")
 	})
 }
 
@@ -200,7 +232,3 @@ func paneNumber(t *testing.T, pane string) int {
 	require.True(t, ok, pane)
 	return n
 }
-
-
-
-

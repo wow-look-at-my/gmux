@@ -261,7 +261,11 @@ func closing(line string) (guard, bool) {
 	return parseGuard(rest)
 }
 
-// answer gives one result to the oldest waiting line of commands.
+// skipped is the result of a command tmux did not run.
+var skipped = Result{Lines: []string{"tmux did not run this command: an earlier one on its line failed"}, Err: true}
+
+// answer gives one result to the oldest waiting line of commands. A failed command ends its line: tmux runs none
+// of the commands after it and answers none of them.
 func (c *Client) answer(r Result) error {
 	c.mu.Lock()
 	if len(c.waiting) == 0 {
@@ -270,6 +274,9 @@ func (c *Client) answer(r Result) error {
 	}
 	cl := c.waiting[0]
 	cl.results = append(cl.results, r)
+	for r.Err && len(cl.results) < cl.want {
+		cl.results = append(cl.results, skipped)
+	}
 	complete := len(cl.results) == cl.want
 	if complete {
 		c.waiting = c.waiting[1:]

@@ -1,7 +1,6 @@
 package tmuxctl
 
 import (
-	_ "embed"
 	"fmt"
 	"strconv"
 	"strings"
@@ -13,12 +12,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
-
-//go:embed testdata/test-resync-draws-the-pane-again.sh
-var testResyncDrawsThePaneAgainSh string
-
-//go:embed testdata/test-resync-reads-the-alternate-screen.sh
-var testResyncReadsTheAlternateScreenSh string
 
 // replay draws a screen on a fresh terminal.
 func replay(t *testing.T, s Screen, scrollback int) *vt.Screen {
@@ -70,7 +63,7 @@ func splitLines(text string) []string {
 func TestResyncDrawsThePaneAgain(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		_, pane := l.window(testResyncDrawsThePaneAgainSh)
+		_, pane := l.script("test-resync-draws-the-pane-again.sh")
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "cursor here") },
 			wait, 10*time.Millisecond)
 
@@ -119,7 +112,7 @@ func TestResyncDrawsThePaneAgain(t *testing.T) {
 func TestResyncReadsTheAlternateScreen(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		_, pane := l.window(testResyncReadsTheAlternateScreenSh)
+		_, pane := l.script("test-resync-reads-the-alternate-screen.sh")
 		require.Eventually(t, func() bool { return l.state(pane, "#{alternate_on}") == "1" }, wait, 10*time.Millisecond)
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "bottom") },
 			wait, 10*time.Millisecond)
