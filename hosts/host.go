@@ -116,6 +116,7 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	switch {
 	case errors.Is(reason, errDrop):
 		// A connection that stopped answering is a network failure: no error, so the link starts it again.
+		h.stopMaster()
 		return nil
 	case reason != nil:
 		return reason
@@ -258,7 +259,7 @@ func (h *host) beat(c *tmuxctl.Client, session string) {
 		mu.Lock()
 		silent := time.Since(answered)
 		mu.Unlock()
-		if silent > beatLimit {
+		if silent > h.m.o.BeatLimit {
 			h.fail(c, errDrop)
 			return
 		}

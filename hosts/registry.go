@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 
 	"github.com/wow-look-at-my/go-tmux/link"
 )
@@ -28,6 +29,13 @@ type Host struct {
 	Tmux []string `json:"tmux,omitempty"`
 	// Session is the tmux session that holds gmux's windows on the host. Empty is gmux.
 	Session string `json:"session,omitempty"`
+	// SSH is the ssh command of an ssh host, with any options of the user's, such as ssh -F file. Empty is ssh.
+	SSH []string `json:"ssh,omitempty"`
+	// OwnMaster makes gmux keep a control master for an ssh host whose ssh config has none.
+	OwnMaster bool `json:"ownMaster,omitempty"`
+
+	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
+	controlDir string
 }
 
 // Transport is how a link reaches the host.
@@ -42,7 +50,27 @@ func (h Host) Transport() link.Transport {
 	if dest == "" {
 		dest = h.Name
 	}
-	return link.Transport{Kind: "ssh", Dest: dest}
+	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH}
+	if h.OwnMaster {
+		dir := h.controlDir
+		if dir == "" {
+			dir = DefaultControlDir()
+		}
+		// ssh fills in %C: a hash of the destination, short enough for a socket path.
+		t.Options = []string{
+			"-o", "ControlMaster=auto", "-o", "ControlPath=" + filepath.Join(dir, "%C"), "-o", "ControlPersist=60",
+		}
+	}
+	return t
+}
+
+// DefaultControlDir is where gmux keeps the sockets of the ssh masters it owns: a directory only the user reads.
+func DefaultControlDir() string {
+	dir := os.Getenv("XDG_RUNTIME_DIR")
+	if dir == "" {
+		dir = filepath.Join(os.TempDir(), "gmux-"+strconv.Itoa(os.Getuid()))
+	}
+	return filepath.Join(dir, "gmux", "ssh")
 }
 
 // tmux is the tmux command on the host.
@@ -76,6 +104,9 @@ func (h Host) Check() error {
 	}
 	if h.Session != "" && !sessionRule.MatchString(h.Session) {
 		return fmt.Errorf("a tmux session name is letters, digits, _ and -, not %q", h.Session)
+	}
+	if (len(h.SSH) > 0 || h.OwnMaster) && h.Kind != "" && h.Kind != "ssh" {
+		return errors.New("only an ssh host has an ssh command or a control master")
 	}
 	switch h.Kind {
 	case "", "ssh", "local":

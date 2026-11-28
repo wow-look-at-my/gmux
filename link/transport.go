@@ -12,6 +12,10 @@ type Transport struct {
 	Dest string
 	// Argv is the command prefix of a "command" transport, for example docker exec -i box.
 	Argv []string
+	// SSH is the ssh command of an "ssh" transport, with any options the user gave it. Empty is ssh.
+	SSH []string
+	// Options are the options gmux adds to the ssh command: only those of a control master.
+	Options []string
 }
 
 // Command is the argv that runs a remote command through the transport. An unknown kind has no argv.
@@ -22,14 +26,31 @@ func (t Transport) Command(remote []string) []string {
 	case "command":
 		return append(append([]string(nil), t.Argv...), remote...)
 	case "ssh":
-		// The user's ssh config decides every option.
-		argv := []string{"ssh", "-T", t.Dest, "--"}
+		argv := append(t.ssh(), "-T", t.Dest, "--")
 		for _, word := range remote {
 			argv = append(argv, quote(word))
 		}
 		return argv
 	}
 	return nil
+}
+
+// ssh is the ssh command with the options gmux adds.
+func (t Transport) ssh() []string {
+	argv := []string{"ssh"}
+	if len(t.SSH) > 0 {
+		argv = append([]string(nil), t.SSH...)
+	}
+	return append(argv, t.Options...)
+}
+
+// StopMaster is the argv that tells the control master of an "ssh" transport
+// to take no new channel.
+func (t Transport) StopMaster() []string {
+	if t.Kind != "ssh" {
+		return nil
+	}
+	return append(t.ssh(), "-O", "stop", t.Dest)
 }
 
 // quote makes a word reach the remote login shell whole. ssh joins its arguments with spaces, and that shell splits

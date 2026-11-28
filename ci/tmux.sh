@@ -1,11 +1,12 @@
 #!/bin/sh
-# Installs the tmux the tests drive: the system's own, and one release built from its tarball into a prefix.
+# Installs what the tests drive: OpenSSH, the system's tmux, and one tmux release built from its tarball into a
+# prefix.
 # Usage: ci/tmux.sh VERSION PREFIX
 set -eu
 version=$1
 prefix=$2
 sudo apt-get update -q
-sudo apt-get install -y -q tmux libevent-dev libncurses-dev bison pkg-config build-essential
+sudo apt-get install -y -q tmux openssh-server openssh-client libevent-dev libncurses-dev bison pkg-config build-essential
 if [ -x "$prefix/bin/tmux" ]; then
 	"$prefix/bin/tmux" -V
 	exit 0

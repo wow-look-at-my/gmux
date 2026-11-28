@@ -192,6 +192,15 @@ func TestTransportCommand(t *testing.T) {
 	assert.Nil(t, Transport{Kind: "carrier pigeon"}.Command(remote))
 }
 
+func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
+	own := Transport{Kind: "ssh", Dest: "box", SSH: []string{"ssh", "-F", "/etc/work"}, Options: []string{"-o", "ControlMaster=auto"}}
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-T", "box", "--", "tmux", "-V"},
+		own.Command([]string{"tmux", "-V"}))
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-O", "stop", "box"}, own.StopMaster())
+	assert.Equal(t, []string{"ssh", "-O", "stop", "box"}, Transport{Kind: "ssh", Dest: "box"}.StopMaster())
+	assert.Nil(t, Transport{Kind: "local"}.StopMaster())
+}
+
 func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
 	r := newRig(t, script(t, "up.sh"), Options{})
 	assert.Equal(t, Idle, r.link.State().Phase)

@@ -12,10 +12,12 @@ import (
 )
 
 var hostAddFlags struct {
-	dest    string
-	tmux    string
-	session string
-	local   bool
+	dest      string
+	tmux      string
+	session   string
+	ssh       string
+	local     bool
+	ownMaster bool
 }
 
 var hostAddCmd = &cobra.Command{
@@ -30,9 +32,9 @@ the tmux of this machine. A name that is not registered is an ssh destination.`,
 		if dash > 1 || (dash < 0 && len(args) > 1) {
 			return errors.New("a host takes one name; a command that reaches it goes after --")
 		}
-		h := hosts.Host{Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session}
-		if hostAddFlags.tmux != "" {
-			h.Tmux = strings.Fields(hostAddFlags.tmux)
+		h := hosts.Host{
+			Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session, OwnMaster: hostAddFlags.ownMaster,
+			Tmux: strings.Fields(hostAddFlags.tmux), SSH: strings.Fields(hostAddFlags.ssh),
 		}
 		switch {
 		case dash == 1 && hostAddFlags.local:
@@ -66,5 +68,8 @@ func init() {
 	hostAddCmd.Flags().StringVar(&hostAddFlags.tmux, "tmux", "", "tmux command on the host, split at spaces, such as \"tmux -L work\"")
 	hostAddCmd.Flags().StringVar(&hostAddFlags.session, "session", "", "tmux session that holds gmux's windows on the host; gmux when empty")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.local, "local", false, "reach the tmux of this machine")
+	hostAddCmd.Flags().StringVar(&hostAddFlags.ssh, "ssh", "", "ssh command, split at spaces, such as \"ssh -F ~/.ssh/work\"")
+	hostAddCmd.Flags().BoolVar(&hostAddFlags.ownMaster, "own-master", false,
+		"keep a control master for the host, for an ssh config that sets none")
 	hostCmd.AddCommand(hostAddCmd)
 }

@@ -36,6 +36,10 @@ type Options struct {
 	SSHConfig string
 	// Orphans hears of the programs of this server on a host that no pane holds. It runs on a goroutine of its own.
 	Orphans func(host string, orphans []mux.Orphan)
+	// ControlDir is where gmux keeps the sockets of the ssh masters it owns. Empty is DefaultControlDir.
+	ControlDir string
+	// BeatLimit is how long a host may stay silent before its connection counts as dead. Zero is a default.
+	BeatLimit time.Duration
 }
 
 // defaultScrollback is the history a host keeps for each program when Options.Scrollback is zero.
@@ -63,6 +67,12 @@ func New(o Options) *Manager {
 	}
 	if o.Registry == nil {
 		o.Registry = func() (Registry, error) { return Registry{}, nil }
+	}
+	if o.ControlDir == "" {
+		o.ControlDir = DefaultControlDir()
+	}
+	if o.BeatLimit <= 0 {
+		o.BeatLimit = beatLimit
 	}
 	return &Manager{o: o, hosts: map[string]*host{}}
 }
@@ -112,6 +122,12 @@ func (m *Manager) host(name string) (*host, error) {
 	cfg := reg.Find(name)
 	if err := cfg.Check(); err != nil {
 		return nil, err
+	}
+	cfg.controlDir = m.o.ControlDir
+	if cfg.OwnMaster {
+		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
+			return nil, err
+		}
 	}
 	h := newHost(m, cfg)
 	m.hosts[name] = h
