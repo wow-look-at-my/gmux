@@ -45,6 +45,9 @@ var serverRunCmd = &cobra.Command{
 	},
 }
 
+// installEntry puts gmux's terminfo entry in the user's database. A test replaces it.
+var installEntry = terminfo.Install
+
 // TermEnv names the variable that sets the TERM of every pane, for a host where gmux's own entry is no use.
 const TermEnv = "GMUX_TERM"
 
@@ -54,7 +57,7 @@ func paneTerm(logf func(string, ...any)) string {
 	if term := os.Getenv(TermEnv); term != "" {
 		return term
 	}
-	name, err := terminfo.Install()
+	name, err := installEntry()
 	if err != nil {
 		logf("panes get TERM=%s, because the %s entry is not installed: %v", mux.DefaultTerm, terminfo.Name, err)
 		return mux.DefaultTerm

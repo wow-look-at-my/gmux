@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/stats"
 	"github.com/wow-look-at-my/tml"
@@ -113,6 +114,8 @@ func New(opts Options) (*Client, error) {
 	c := &Client{
 		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, now: opts.Now,
 		fixed: opts.FixedTheme, focus: true,
+		// The program asks for these key reports as it takes the terminal.
+		out: outer{keyboard: keys.Outer(0)},
 	}
 	if c.now == nil {
 		c.now = time.Now

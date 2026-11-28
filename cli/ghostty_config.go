@@ -10,8 +10,8 @@ import (
 	"github.com/wow-look-at-my/go-tmux/ui"
 )
 
-// ghosttyKeys maps the names gmux gives the keys that are no character to the names Ghostty gives them.
-var ghosttyKeys = strings.NewReplacer("meta+", "super+")
+// ghosttyKeys maps the names gmux gives a key to the names Ghostty gives it.
+var ghosttyKeys = strings.NewReplacer("meta+", "super+", "+=", "+equal")
 
 var ghosttyConfigCmd = &cobra.Command{
 	Use:   "config",

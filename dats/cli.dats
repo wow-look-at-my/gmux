@@ -94,12 +94,36 @@ tests:
 		stdout:
 			- "dats-42"
 
-	- desc: a pane's program sees a terminal and the multiplexer's variables
-	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "test -t 0 && echo term=\$TERM pane=\$GMUX_PANE" Enter && shows t pane=1'
+	- desc: a pane's program sees a terminal and the multiplexer's variables, with the TERM the user set
+	  cmd: dats/with-socket.sh 'GMUX_TERM=xterm-256color; export GMUX_TERM; gmux session new -d -s t && gmux pane send -t t "test -t 0 && echo term=\$TERM pane=\$GMUX_PANE" Enter && shows t pane=1'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "term=xterm-256color pane=1"
+
+	- desc: a pane's TERM is gmux's own entry on a host whose tic takes it
+	  cmd: dats/with-socket.sh 'mkdir "$work/bin" && printf "#!/bin/sh\nexit 0\n" > "$work/bin/tic" && chmod +x "$work/bin/tic" && PATH="$work/bin:$PATH" && gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM" Enter && shows t term=g'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "term=gmux-256color"
+
+	- desc: a host whose tic refuses the entry gets the TERM every host has, and the server's log says why
+	  cmd: dats/with-socket.sh 'mkdir "$work/bin" && printf "#!/bin/sh\necho refused >&2\nexit 1\n" > "$work/bin/tic" && chmod +x "$work/bin/tic" && PATH="$work/bin:$PATH" && gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM" Enter && shows t term=x && cat "$GMUX_SOCKET.log"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "term=xterm-256color"
+			- "the gmux-256color entry is not installed: tic: exit status 1: refused"
+
+	- desc: the ghostty group prints the key bindings that drive gmux from Ghostty
+	  cmd: dats/with-socket.sh 'gmux ghostty config'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "keybind = super+t=csi:116;9u"
+			- "keybind = shift+super+d=csi:100;10u"
+			- "keybind = ctrl+super+equal=csi:61;13u"
 
 	- desc: a session runs the command it is given, and ends with it
 	  cmd: dats/with-socket.sh 'gmux session new -d -s once -- /bin/sh -c "sleep 0.3" && gmux session list && sleep 1; gmux session list'

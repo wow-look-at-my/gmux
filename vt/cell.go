@@ -1,8 +1,6 @@
 // cell.go holds colours, styles, cells and the interned grapheme table.
 package vt
 
-import "strings"
-
 // Color is a terminal colour. The zero value is the default colour.
 type Color uint32
 
@@ -163,9 +161,4 @@ func (s *Screen) intern(str string) uint16 {
 	g := uint16(len(s.graphemes))
 	s.gindex[str] = g
 	return g
-}
-
-// endsWithZWJ reports whether the cell's grapheme ends in a zero width joiner.
-func (s *Screen) endsWithZWJ(c Cell) bool {
-	return c.g != 0 && strings.HasSuffix(s.Text(c), "‍")
 }

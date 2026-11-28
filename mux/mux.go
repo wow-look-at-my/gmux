@@ -76,7 +76,7 @@ type Mux struct {
 	mu       sync.Mutex
 	sessions []*Session
 	out      outside
-	nextID  struct{ session, window, pane int }
+	nextID   struct{ session, window, pane int }
 
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)

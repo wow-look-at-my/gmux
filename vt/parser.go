@@ -43,9 +43,9 @@ type parser struct {
 	oscBel bool
 	// control is whether the string being read is a device control string, which is the kind that is kept.
 	control bool
-	u8       [utf8.UTFMax]byte
-	u8n      int
-	u8need   int
+	u8      [utf8.UTFMax]byte
+	u8n     int
+	u8need  int
 }
 
 // Write feeds program output. It always returns len(p), nil.

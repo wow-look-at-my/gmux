@@ -15,10 +15,8 @@ import (
 // Name is the terminal type the entry describes.
 const Name = vt.Name
 
-// Source is the entry as tic reads it.
-//
 //go:embed gmux.terminfo
-var Source string
+var source string
 
 // Install compiles the entry into the user's terminfo database with tic. It returns the name to export as TERM.
 // A host with no tic, or no xterm-256color entry to build on, gets an error that says so.
@@ -33,7 +31,7 @@ func Install() (string, error) {
 	}
 	defer os.RemoveAll(dir)
 	path := filepath.Join(dir, "gmux.terminfo")
-	if err := os.WriteFile(path, []byte(Source), 0o600); err != nil {
+	if err := os.WriteFile(path, []byte(source), 0o600); err != nil {
 		return "", err
 	}
 	// The -x flag keeps the capabilities that are no part of the standard.
