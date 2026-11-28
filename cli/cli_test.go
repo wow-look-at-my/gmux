@@ -111,6 +111,15 @@ func (h *harness) await(done chan string) string {
 	}
 }
 
+// reading waits until the pane answers what it is told to print.
+func (h *harness) reading(probe string) {
+	h.t.Helper()
+	require.Eventually(h.t, func() bool {
+		h.term.Send("echo " + probe + "\r")
+		return strings.Contains(h.term.Text(), probe)
+	}, ttytest.Wait, 20*time.Millisecond, "the pane never showed %q", probe)
+}
+
 func TestCommandsThatNeedNoTerminal(t *testing.T) {
 	h := newHarness(t)
 	h.fails("no server is running", "session", "ls")
@@ -156,13 +165,14 @@ func TestAttachingCommands(t *testing.T) {
 
 	done := h.background("session", "new", "-s", "live")
 	h.term.Shows(" live ")
+	h.reading("here")
 	h.term.Send("\x02d")
 	assert.Equal(t, "[detached (from session live)]\n", h.await(done))
 	assert.Contains(t, h.ok("session", "list"), "live: 1 windows")
 
 	done = h.background("session", "attach", "-t", "live")
-	h.term.Shows(" live ")
-	// The command line is one at a time, so the listing is asked of the server directly while the attach runs.
+	// The attach draws what the screen already shows.
+	h.reading("ready")
 	resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
 	require.NoError(t, err)
 	assert.Equal(t, 1, resp.Sessions[0].Attached)
@@ -171,7 +181,7 @@ func TestAttachingCommands(t *testing.T) {
 
 	// With -A, a session that exists is joined and not made again.
 	done = h.background("session", "new", "-A", "-s", "live")
-	h.term.Shows(" live ")
+	h.reading("joined")
 	h.term.Send("exit\r")
 	assert.Equal(t, "[exited]\n", h.await(done))
 }
