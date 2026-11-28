@@ -1,0 +1,195 @@
+// resync.go holds the resync: the commands that read a pane's whole screen, and the bytes that draw it again.
+
+package tmuxctl
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+// Screen is a pane's screen as bytes that a fresh terminal of its size reads.
+type Screen struct {
+	Cols, Rows int
+	Bytes      []byte
+}
+
+// stateFields is what a resync reads about a pane. The title goes last, because it may hold any text.
+var stateFields = []string{
+	"pane_width", "pane_height", "history_size", "alternate_on",
+	"cursor_x", "cursor_y", "cursor_flag", "insert_flag",
+	"keypad_cursor_flag", "keypad_flag", "wrap_flag", "origin_flag",
+	"mouse_standard_flag", "mouse_button_flag", "mouse_any_flag", "mouse_sgr_flag",
+	"scroll_region_upper", "scroll_region_lower", "alternate_saved_x", "alternate_saved_y",
+	"pane_title",
+}
+
+// stateFormat reads every field of stateFields on one line, a tab between each.
+var stateFormat = func() string {
+	parts := make([]string, len(stateFields))
+	for i, field := range stateFields {
+		parts[i] = "#{" + field + "}"
+	}
+	return strings.Join(parts, "\t")
+}()
+
+// Resync is the commands that read a pane's whole screen. They pause the pane's output, read its state and its
+// text, and let its output go on from that moment. Sent as one line, they run with nothing from the pane between
+// them, so the screen they read and the output after them join exactly.
+//
+// The pane's output is paused rather than switched off: switching it off while the pane prints ends the tmux
+// server.
+func Resync(pane string) []Cmd {
+	return []Cmd{
+		{"refresh-client", "-A", pane + ":pause"},
+		{"display-message", "-p", "-t", pane, stateFormat},
+		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "-", "-E", "-1"},
+		{"capture-pane", "-p", "-e", "-N", "-t", pane, "-S", "0", "-E", "-"},
+		{"capture-pane", "-p", "-e", "-N", "-a", "-t", pane, "-S", "0", "-E", "-"},
+		{"refresh-client", "-A", pane + ":continue"},
+	}
+}
+
+// paneState is what display-message reported.
+type paneState struct {
+	cols, rows, history int
+	alternate           bool
+	x, y                int
+	cursor, insert      bool
+	appCursor, keypad   bool
+	wrap, origin        bool
+	mouseStandard       bool
+	mouseButton         bool
+	mouseAny            bool
+	mouseSGR            bool
+	top, bottom         int
+	savedX, savedY      int
+	title               string
+}
+
+func parseState(lines []string) (paneState, error) {
+	line := strings.Join(lines, " ")
+	fields := strings.SplitN(line, "\t", len(stateFields))
+	if len(fields) != len(stateFields) {
+		return paneState{}, fmt.Errorf("tmux reported %d of the pane's fields", len(fields))
+	}
+	num := func(i int) int {
+		v, err := strconv.ParseInt(fields[i], 10, 64)
+		if err != nil || v > 1<<31 {
+			// tmux writes an unset position as the largest unsigned number.
+			return -1
+		}
+		return int(v)
+	}
+	flag := func(i int) bool { return fields[i] == "1" }
+	s := paneState{
+		cols: num(0), rows: num(1), history: num(2), alternate: flag(3),
+		x: num(4), y: num(5), cursor: flag(6), insert: flag(7),
+		appCursor: flag(8), keypad: flag(9), wrap: flag(10), origin: flag(11),
+		mouseStandard: flag(12), mouseButton: flag(13), mouseAny: flag(14), mouseSGR: flag(15),
+		top: num(16), bottom: num(17), savedX: num(18), savedY: num(19),
+		title: fields[20],
+	}
+	if s.cols < 1 || s.rows < 1 {
+		return paneState{}, fmt.Errorf("tmux reported a pane of %q by %q", fields[0], fields[1])
+	}
+	return s, nil
+}
+
+// ParseResync turns the answers to Resync into a screen.
+func ParseResync(results []Result) (Screen, error) {
+	if len(results) != len(Resync("")) {
+		return Screen{}, errors.New("a resync has the wrong number of answers")
+	}
+	for _, i := range []int{1, 3} {
+		if results[i].Err {
+			return Screen{}, fmt.Errorf("tmux could not read the pane: %s", results[i].Error())
+		}
+	}
+	s, err := parseState(results[1].Lines)
+	if err != nil {
+		return Screen{}, err
+	}
+	primary, alternate := results[3].Lines, []string(nil)
+	if s.alternate {
+		// While a program uses the alternate screen, -a reads the primary screen tmux keeps aside.
+		if results[4].Err {
+			return Screen{}, fmt.Errorf("tmux could not read the primary screen: %s", results[4].Error())
+		}
+		primary, alternate = results[4].Lines, results[3].Lines
+	}
+
+	var b bytes.Buffer
+	if s.history > 0 && !results[2].Err {
+		// Each line of history is a whole line, joined where it wrapped. The terminal wraps it again at its width.
+		for _, line := range results[2].Lines {
+			b.WriteString(line)
+			b.WriteString("\x1b[0m\r\n")
+		}
+	}
+	rows(&b, primary, s.rows)
+	if s.alternate {
+		if s.savedX >= 0 && s.savedY >= 0 {
+			fmt.Fprintf(&b, "\x1b[%d;%dH", s.savedY+1, s.savedX+1)
+		}
+		b.WriteString("\x1b[?1049h\x1b[H")
+		rows(&b, alternate, s.rows)
+	}
+	if s.top >= 0 && s.bottom >= 0 && (s.top != 0 || s.bottom != s.rows-1) {
+		fmt.Fprintf(&b, "\x1b[%d;%dr", s.top+1, s.bottom+1)
+	}
+	y := s.y
+	if s.origin {
+		b.WriteString("\x1b[?6h")
+		y -= max(0, s.top)
+	}
+	fmt.Fprintf(&b, "\x1b[%d;%dH", y+1, s.x+1)
+	for _, mode := range []struct {
+		on  bool
+		seq string
+	}{
+		{s.insert, "\x1b[4h"},
+		{s.appCursor, "\x1b[?1h"},
+		{s.keypad, "\x1b="},
+		{s.mouseStandard, "\x1b[?1000h"},
+		{s.mouseButton, "\x1b[?1002h"},
+		{s.mouseAny, "\x1b[?1003h"},
+		{s.mouseSGR, "\x1b[?1006h"},
+		{!s.wrap, "\x1b[?7l"},
+		{!s.cursor, "\x1b[?25l"},
+	} {
+		if mode.on {
+			b.WriteString(mode.seq)
+		}
+	}
+	if title := printableText(s.title); title != "" {
+		b.WriteString("\x1b]2;" + title + "\x07")
+	}
+	return Screen{Cols: s.cols, Rows: s.rows, Bytes: b.Bytes()}, nil
+}
+
+// rows writes the rows of a screen where the cursor is, a line break between each, so the last row scrolls
+// nothing. After the history, they push the history off the screen.
+func rows(b *bytes.Buffer, lines []string, n int) {
+	for i := range n {
+		if i > 0 {
+			b.WriteString("\r\n")
+		}
+		if i < len(lines) {
+			b.WriteString(lines[i])
+		}
+		b.WriteString("\x1b[0m")
+	}
+}
+
+// printableText drops the control characters of a title.
+func printableText(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) {
+			return -1
+		}
+		return r
+	}, s)
+}
