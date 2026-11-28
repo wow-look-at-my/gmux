@@ -280,14 +280,21 @@ func (r *remote) resyncOn(c *tmuxctl.Client) {
 	if !bound {
 		return
 	}
+	// A gmux replays a pane exactly in one answer. tmux takes a pause and several captures.
+	cmds, parse := tmuxctl.Resync(pane), tmuxctl.ParseResync
+	r.h.mu.Lock()
+	if r.h.gmux {
+		cmds, parse = tmuxctl.Replay(pane), tmuxctl.ParseReplay
+	}
+	r.h.mu.Unlock()
 	_ = c.Send(func(results []tmuxctl.Result) {
-		screen, err := tmuxctl.ParseResync(results)
+		screen, err := parse(results)
 		if err != nil {
 			r.h.logf("%s: cannot read %s again: %v", r.h.cfg.Name, pane, err)
 			return
 		}
 		r.sink.Replace(mux.Snapshot{Cols: screen.Cols, Rows: screen.Rows, Bytes: screen.Bytes})
-	}, tmuxctl.Resync(pane)...)
+	}, cmds...)
 }
 
 // output is output of the program.

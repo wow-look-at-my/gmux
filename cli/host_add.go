@@ -18,6 +18,7 @@ var hostAddFlags struct {
 	ssh       string
 	local     bool
 	ownMaster bool
+	gmux      bool
 }
 
 var hostAddCmd = &cobra.Command{
@@ -34,6 +35,7 @@ the tmux of this machine. A name that is not registered is an ssh destination.`,
 		}
 		h := hosts.Host{
 			Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session, OwnMaster: hostAddFlags.ownMaster,
+			Gmux: hostAddFlags.gmux,
 			Tmux: strings.Fields(hostAddFlags.tmux), SSH: strings.Fields(hostAddFlags.ssh),
 		}
 		switch {
@@ -69,6 +71,8 @@ func init() {
 	hostAddCmd.Flags().StringVar(&hostAddFlags.session, "session", "", "tmux session that holds gmux's windows on the host; gmux when empty")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.local, "local", false, "reach the tmux of this machine")
 	hostAddCmd.Flags().StringVar(&hostAddFlags.ssh, "ssh", "", "ssh command, split at spaces, such as \"ssh -F ~/.ssh/work\"")
+	hostAddCmd.Flags().BoolVar(&hostAddFlags.gmux, "gmux", false,
+		"the host keeps the programs with a gmux of its own; --tmux is then the gmux command there")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.ownMaster, "own-master", false,
 		"keep a control master for the host, for an ssh config that sets none")
 	hostCmd.AddCommand(hostAddCmd)

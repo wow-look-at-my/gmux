@@ -45,6 +45,8 @@ type Pane struct {
 	startDir  string
 	syncSince time.Time
 	link      LinkInfo
+	taps      map[int]func([]byte)
+	tapID     int
 
 	inMu     sync.Mutex
 	in       []byte
@@ -178,6 +180,9 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 func (p *Pane) Output(b []byte) {
 	p.mu.Lock()
 	p.screen.Write(b)
+	for _, tap := range p.taps {
+		tap(b)
+	}
 	held := p.holdsFrame()
 	p.mu.Unlock()
 	if !held {
@@ -208,6 +213,31 @@ func (p *Pane) Replace(snap Snapshot) {
 	p.syncSince = time.Time{}
 	p.mu.Unlock()
 	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+}
+
+// Tap calls fn with each piece of the program's output, under the pane's lock, once the screen took it. fn must not
+// block and must not call back into the pane. The function Tap returns stops the calls.
+func (p *Pane) Tap(fn func(b []byte)) (stop func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.taps == nil {
+		p.taps = map[int]func([]byte){}
+	}
+	p.tapID++
+	id := p.tapID
+	p.taps[id] = fn
+	return func() {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		delete(p.taps, id)
+	}
+}
+
+// Snapshot calls fn with the pane's screen, under the pane's lock.
+func (p *Pane) Snapshot(fn func(screen *vt.Screen)) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	fn(p.screen)
 }
 
 // Link keeps what the backend says about the connection to the program's host.

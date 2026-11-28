@@ -58,6 +58,8 @@ type host struct {
 	orphans map[string]found
 	// mirror is set on a host that shows a session of the user's rather than keeping gmux's own.
 	mirror *mirrorTarget
+	// gmux is set while the connection there is now is to a gmux rather than to tmux.
+	gmux bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -84,6 +86,10 @@ func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 // an anchor window: a tmux client that only waits, so the session outlives its last program.
 func (h *host) Command() []string {
 	tmux := h.cfg.tmux()
+	if h.cfg.Gmux {
+		// A gmux there keeps the programs in its own server, and speaks control mode for it.
+		return append(append([]string(nil), tmux...), "server", "control")
+	}
 	if h.mirror != nil {
 		// A mirror attaches to the user's session as it is, by its exact name.
 		return append(append([]string(nil), tmux...), "-u", "-C", "attach-session", "-t", "="+h.mirror.target)
@@ -162,7 +168,8 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		version, session, _ := strings.Cut(r[0].Lines[0], "\t")
-		if !supported(version) {
+		gmux := strings.HasPrefix(version, "gmux")
+		if !gmux && !supported(version) {
 			h.fail(c, fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", h.cfg.Name, version, minimumTmux))
 			return
 		}
@@ -171,7 +178,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.mu.Lock()
-		h.version, h.session = version, session
+		h.version, h.session, h.gmux = version, session, gmux
 		h.mu.Unlock()
 		if h.mirror != nil {
 			h.prepareMirror(c)

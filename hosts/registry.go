@@ -33,6 +33,8 @@ type Host struct {
 	SSH []string `json:"ssh,omitempty"`
 	// OwnMaster makes gmux keep a control master for an ssh host whose ssh config has none.
 	OwnMaster bool `json:"ownMaster,omitempty"`
+	// Gmux says the host keeps the programs with a gmux of its own rather than with tmux.
+	Gmux bool `json:"gmux,omitempty"`
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
@@ -75,10 +77,13 @@ func DefaultControlDir() string {
 
 // tmux is the tmux command on the host.
 func (h Host) tmux() []string {
-	if len(h.Tmux) == 0 {
-		return []string{"tmux"}
+	switch {
+	case len(h.Tmux) > 0:
+		return h.Tmux
+	case h.Gmux:
+		return []string{"gmux"}
 	}
-	return h.Tmux
+	return []string{"tmux"}
 }
 
 // session is the tmux session that holds gmux's windows.

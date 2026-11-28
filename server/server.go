@@ -69,6 +69,10 @@ type Server struct {
 	frozen    bool
 	writeMu   sync.Mutex
 
+	// controls are the control-mode clients, and keeps the sessions they made.
+	controls map[*control]bool
+	keeps    keeps
+
 	closeOnce sync.Once
 	done      chan struct{}
 }
@@ -87,7 +91,10 @@ func New(opts Options) *Server {
 	opts.Mux.Socket = opts.Socket
 	opts.Mux.Gutter = ui.Gutter
 	file := opts.HostsFile
-	s := &Server{opts: opts, attached: map[int]*attachment{}, done: make(chan struct{}), lastUsed: time.Now()}
+	s := &Server{
+		opts: opts, attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),
+		lastUsed: time.Now(),
+	}
 	s.hosts = hosts.New(hosts.Options{
 		Registry: func() (hosts.Registry, error) {
 			if file == "" {
@@ -197,7 +204,8 @@ func (s *Server) idle() bool {
 // closeIfEmpty ends the server once its last session has ended.
 func (s *Server) closeIfEmpty() {
 	s.mu.Lock()
-	had := s.hadWork
+	// A gmux on another host that keeps programs here starts more of them: its connection keeps the server.
+	had := s.hadWork && len(s.controls) == 0
 	s.mu.Unlock()
 	if had && s.mux.Empty() {
 		s.shutdown(ui.SessionEnded)
@@ -218,6 +226,9 @@ func (s *Server) shutdown(why ui.Outcome) {
 		s.mu.Lock()
 		for _, a := range s.attached {
 			a.client.Close(a.program, why)
+		}
+		for c := range s.controls {
+			c.close()
 		}
 		keep := s.keep
 		s.mu.Unlock()
@@ -267,6 +278,10 @@ func (s *Server) handle(conn *net.UnixConn) {
 	}()
 	if req.Op == OpAttach {
 		s.attach(conn, reader, req, files)
+		return
+	}
+	if req.Op == OpControl {
+		s.control(conn, reader)
 		return
 	}
 	resp, err := s.answer(req)

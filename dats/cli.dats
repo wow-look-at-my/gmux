@@ -319,6 +319,13 @@ tests:
 		stdout:
 			- "kept 1\n1\n"
 
+	- desc: a host with gmux of its own keeps the programs there, and a gmux here shows and drives them
+	  cmd: dats/with-socket.sh 'gmuxhost inner && gmux session new -d -s r --host inner -- sh -c "stty -echo; echo on-inner; exec cat" && shows r on-inner >/dev/null && echo "inner holds $("$work/gmux" -S "$work/inner.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "inner · gmux on this machine · connected · 1 program" && gmux pane send -t r -l via-outer && gmux pane send -t r Enter && shows r via-outer | grep -c "^via-outer" && gmux server kill && echo "inner after $("$work/gmux" -S "$work/inner.sock" session list | grep -c windows)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "inner holds 1\n1\n1\ninner after 0\n"
+
 	- desc: killing the server ends the programs it started on a host
 	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
 	  exit: 0

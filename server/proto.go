@@ -3,9 +3,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -30,6 +32,8 @@ const (
 	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
 	OpRemoteSessions = "remote-sessions"
 	OpMirror         = "mirror"
+	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
+	OpControl = "control"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
@@ -190,6 +194,13 @@ func (r *Reader) takeFiles(oob []byte) {
 			r.files = append(r.files, os.NewFile(uintptr(fd), "client"))
 		}
 	}
+}
+
+// Rest is everything the connection sends after the messages read so far, as plain bytes.
+func (r *Reader) Rest() io.Reader {
+	rest := append([]byte(nil), r.buf...)
+	r.buf = nil
+	return io.MultiReader(bytes.NewReader(rest), r.conn)
 }
 
 // Files hands over the files received so far.

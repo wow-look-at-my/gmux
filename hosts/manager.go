@@ -246,7 +246,7 @@ func (m *Manager) Describe(name string) string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	parts := []string{name, reachedBy(h.cfg)}
-	if h.version != "" {
+	if h.version != "" && !h.gmux {
 		parts = append(parts, "tmux "+h.version)
 	}
 	message := h.state.Message
@@ -266,6 +266,9 @@ func reachedBy(cfg Host) string {
 	case "command":
 		return strings.Join(t.Argv, " ")
 	case "local":
+		if cfg.Gmux {
+			return "gmux on this machine"
+		}
 		return "tmux on this machine"
 	default:
 		return "ssh " + t.Dest

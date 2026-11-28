@@ -49,12 +49,17 @@ listed() {
 	gmux host list
 }
 
+# gmuxhost registers a host that keeps its programs with a gmux server of its own on this machine.
+gmuxhost() { gmux host add "$1" --local --gmux --tmux "$work/gmux -S $work/$1.sock" >/dev/null; }
+
 # tmuxhost registers a host reached through a tmux server of its own on this machine.
 tmuxhost() { gmux host add "$1" --local --tmux "tmux -S $work/$1.tmux" >/dev/null; }
 
 eval "$1"
 status=$?
-gmux server kill >/dev/null 2>&1
+for sock in "$work"/*.sock; do
+	[ -S "$sock" ] && "$work/gmux" -S "$sock" server kill >/dev/null 2>&1
+done
 for sock in "$work"/*.tmux; do
 	[ -S "$sock" ] && tmux -S "$sock" kill-server >/dev/null 2>&1
 done

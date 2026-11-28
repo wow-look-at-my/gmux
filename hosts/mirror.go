@@ -51,6 +51,9 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	if target == cfg.session() {
 		return nil, fmt.Errorf("%s is the session gmux keeps its own programs in", target)
 	}
+	if cfg.Gmux {
+		return nil, fmt.Errorf("%s keeps its programs with gmux, and gmux shows only tmux sessions as they are", name)
+	}
 	cfg.controlDir = m.o.ControlDir
 	m.mu.Lock()
 	if m.closed {
