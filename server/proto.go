@@ -38,6 +38,8 @@ type Request struct {
 	Name    string   `json:"name,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Dir     string   `json:"dir,omitempty"`
+	// Host is where a new session's first program runs. Empty is this machine.
+	Host string `json:"host,omitempty"`
 	// Env is the client's environment, which a new session's programs start with.
 	Env  []string `json:"env,omitempty"`
 	Cols int      `json:"cols,omitempty"`

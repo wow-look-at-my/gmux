@@ -149,7 +149,12 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	}
 	name := opts.Name
 	if name == "" {
-		name = m.freeName(dir)
+		// A session on another host takes the host's name, and one here its directory's.
+		base := dir
+		if host := opts.Host; host != "" && host != LocalHost {
+			base = host
+		}
+		name = m.freeName(base)
 	} else if m.find(name) != nil {
 		return nil, fmt.Errorf("a session named %q already exists", name)
 	}

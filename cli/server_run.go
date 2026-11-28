@@ -7,6 +7,7 @@ import (
 	"log"
 
 	"github.com/spf13/cobra"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
@@ -26,7 +27,9 @@ var serverRunCmd = &cobra.Command{
 		if path == "" {
 			path = socket()
 		}
-		srv := server.New(server.Options{Socket: path, NoStats: serverRunFlags.noStats, Logf: logger.Printf})
+		srv := server.New(server.Options{
+			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(), Logf: logger.Printf,
+		})
 		if err := srv.Listen(); err != nil {
 			// A second server started in the same moment has nothing to do: the first one answers.
 			if errors.Is(err, server.ErrRunning) {

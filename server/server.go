@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/stats"
@@ -33,14 +34,20 @@ type Options struct {
 	Mux mux.Config
 	// NoStats leaves the host's load off the bars.
 	NoStats bool
+	// HostsFile is the file of the hosts the user named. Empty names none, and a host is then an ssh destination.
+	HostsFile string
 	// Logf receives what the server has to say. Nil discards it.
 	Logf func(format string, args ...any)
 }
+
+// shutdownWait is how long a closing server waits for each host to take its last commands.
+const shutdownWait = 2 * time.Second
 
 // Server owns the sessions and the attached clients.
 type Server struct {
 	opts  Options
 	mux   *mux.Mux
+	hosts *hosts.Manager
 	stats *stats.Sampler
 	ln    *net.UnixListener
 
@@ -68,11 +75,25 @@ func New(opts Options) *Server {
 	}
 	opts.Mux.Socket = opts.Socket
 	opts.Mux.Gutter = ui.Gutter
+	file := opts.HostsFile
+	reach := hosts.New(hosts.Options{
+		Registry: func() (hosts.Registry, error) {
+			if file == "" {
+				return hosts.Registry{}, nil
+			}
+			return hosts.Load(file)
+		},
+		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf,
+	})
+	opts.Mux.Hosts = reach
 	return &Server{
-		opts: opts, mux: mux.New(opts.Mux), attached: map[int]*attachment{},
+		opts: opts, mux: mux.New(opts.Mux), hosts: reach, attached: map[int]*attachment{},
 		done: make(chan struct{}), lastUsed: time.Now(),
 	}
 }
+
+// Hosts is the hosts the server reaches.
+func (s *Server) Hosts() *hosts.Manager { return s.hosts }
 
 // Mux is the server's sessions.
 func (s *Server) Mux() *mux.Mux { return s.mux }
@@ -183,6 +204,8 @@ func (s *Server) shutdown(why ui.Outcome) {
 		}
 		s.mu.Unlock()
 		s.mux.Close()
+		// Ending a session sends the end of each of its remote programs. The links stay until the hosts take them.
+		s.hosts.Shutdown(shutdownWait)
 		if s.stats != nil {
 			s.stats.Close()
 		}
@@ -277,7 +300,7 @@ func (s *Server) answer(req Request) (Response, error) {
 func (s *Server) create(req Request) (*mux.Session, error) {
 	session, err := s.mux.NewSession(mux.SessionOptions{
 		Name: req.Name, Env: req.Env, Cols: req.Cols, Rows: req.Rows,
-		Spawn: mux.Spawn{Command: req.Command, Dir: req.Dir},
+		Spawn: mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host},
 	})
 	if err == nil {
 		s.mu.Lock()

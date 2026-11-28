@@ -1,6 +1,7 @@
 package hosts
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"testing"
@@ -157,23 +158,57 @@ func windowOf(t *testing.T, srv *tmuxtest.Server, owner string) string {
 func TestServersOnOneHostKeepTheirOwnPrograms(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)
-		ma := newMux(t, newManager(t, srv, "aaa", 100*time.Millisecond))
-		mb := newMux(t, newManager(t, srv, "bbb", 100*time.Millisecond))
-		_, pa := remoteSession(t, ma, "stty -echo; echo ready-a; exec cat")
-		_, pb := remoteSession(t, mb, "stty -echo; echo ready-b; exec cat")
-		shows(t, pa, "ready-a")
-		shows(t, pb, "ready-b")
+		ha := newManager(t, srv, "aaa", 100*time.Millisecond)
+		hb := newManager(t, srv, "bbb", 100*time.Millisecond)
+		ma, mb := newMux(t, ha), newMux(t, hb)
+		state := func() string {
+			windows, _ := srv.Run("list-windows", "-a", "-F", "#{window_id} #{pane_id} #{@gmux}")
+			return fmt.Sprintf("a: %s %+v\nb: %s %+v\nwindows:\n%s", describe(ma), ha.Status(), describe(mb), hb.Status(), windows)
+		}
+		// One server at a time starts tmux on the host: clients that start one server in the same moment race.
+		_, a := remoteSession(t, ma, "stty -echo; echo ready-a; exec cat")
+		showsOr(t, a, "ready-a", state)
+		_, b := remoteSession(t, mb, "stty -echo; echo ready-b; exec cat")
+		showsOr(t, b, "ready-b", state)
 
 		// Both links drop and come back. Each finds its own window again by its tag.
 		require.Equal(t, 2, srv.KillControlClients())
-		require.Eventually(t, func() bool { return pa.Info().Link == mux.LinkUp && pb.Info().Link == mux.LinkUp }, wait, tick)
-		pa.Input([]byte("only-a\r"))
-		shows(t, pa, "only-a")
-		pb.Input([]byte("only-b\r"))
-		shows(t, pb, "only-b")
-		assert.NotContains(t, pa.Capture(), "only-b")
-		assert.NotContains(t, pb.Capture(), "only-a")
+		require.Eventually(t, func() bool { return a.Info().Link == mux.LinkUp && b.Info().Link == mux.LinkUp }, wait, tick)
+		a.Input([]byte("only-a\r"))
+		showsOr(t, a, "only-a", state)
+		b.Input([]byte("only-b\r"))
+		showsOr(t, b, "only-b", state)
+		assert.NotContains(t, a.Capture(), "only-b")
+		assert.NotContains(t, b.Capture(), "only-a")
 	})
+}
+
+// describe says what the panes of a multiplexer know about their links.
+func describe(m *mux.Mux) string {
+	var out []string
+	for _, info := range m.List() {
+		if s, err := m.Find(info.Name); err == nil {
+			if p := m.ActivePane(s); p != nil {
+				out = append(out, fmt.Sprintf("%+v", p.Info()))
+			}
+		}
+	}
+	if len(out) == 0 {
+		return "no pane"
+	}
+	return strings.Join(out, "; ")
+}
+
+// showsOr waits for a pane to show a text, and says what state everything is in when it never does.
+func showsOr(t *testing.T, p *mux.Pane, text string, state func() string) {
+	t.Helper()
+	deadline := time.Now().Add(wait)
+	for !strings.Contains(p.Capture(), text) {
+		if time.Now().After(deadline) {
+			t.Fatalf("the pane never showed %q. It shows:\n%s\n%s", text, p.Capture(), state())
+		}
+		time.Sleep(tick)
+	}
 }
 
 func TestAPaneClosedWhileTheLinkIsDownEndsItsProgramAtTheNextConnect(t *testing.T) {
