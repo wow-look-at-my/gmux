@@ -178,6 +178,31 @@ func (m *Manager) Names() []string {
 	return names
 }
 
+// List describes the registered hosts, in the registry's order, then the other hosts this server reached.
+func (m *Manager) List() []string {
+	var names []string
+	seen := set.New[string]()
+	add := func(name string) {
+		if !seen.Contains(name) {
+			seen.Add(name)
+			names = append(names, name)
+		}
+	}
+	if reg, err := m.o.Registry(); err == nil {
+		for _, h := range reg.Hosts {
+			add(h.Name)
+		}
+	}
+	for _, s := range m.Status() {
+		add(s.Name)
+	}
+	lines := make([]string, 0, len(names))
+	for _, name := range names {
+		lines = append(lines, m.Describe(name))
+	}
+	return lines
+}
+
 // Describe is one line about a host: how it is reached, its tmux, and the state of its link.
 func (m *Manager) Describe(name string) string {
 	m.mu.Lock()
@@ -197,8 +222,13 @@ func (m *Manager) Describe(name string) string {
 	if h.version != "" {
 		parts = append(parts, "tmux "+h.version)
 	}
-	if h.state.Message != "" {
-		parts = append(parts, h.state.Message)
+	message := h.state.Message
+	if h.state.Phase == link.Up && !h.ready {
+		// A link that is up still finds its programs again before they take keys.
+		message = "finding its programs"
+	}
+	if message != "" {
+		parts = append(parts, message)
 	}
 	return strings.Join(append(parts, programs(len(h.remotes))), " · ")
 }

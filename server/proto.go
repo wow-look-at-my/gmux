@@ -23,6 +23,10 @@ const (
 	OpSendKeys    = "send-keys"
 	OpCapture     = "capture"
 	OpRename      = "rename"
+	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
+	OpHosts      = "hosts"
+	OpConnect    = "connect"
+	OpDisconnect = "disconnect"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
@@ -190,11 +194,14 @@ func (r *Reader) Files() []*os.File {
 	return files
 }
 
+// ErrNoServer is the error of a dial that found no server.
+var ErrNoServer = errors.New("no server is running")
+
 // Dial connects to the server at a socket path.
 func Dial(path string) (*net.UnixConn, error) {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, fmt.Errorf("no server is running on %s: %w", path, err)
+		return nil, fmt.Errorf("%w on %s: %w", ErrNoServer, path, err)
 	}
 	return conn, nil
 }

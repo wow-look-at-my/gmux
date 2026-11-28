@@ -8,6 +8,7 @@ cp "$GO_TOOLCHAIN_DATS_BUILD_DIR/gmux" "$work/gmux"
 chmod +x "$work/gmux"
 
 export GMUX_SOCKET="$work/s.sock"
+export GMUX_CONFIG="$work/hosts.json"
 export SHELL=/bin/sh
 export PS1='$ '
 unset GMUX
@@ -32,8 +33,29 @@ shows() {
 # stamp prints one setting of the release a build wrote into the binary. It prints nothing for a build with no release.
 stamp() { grep -a -o "$(printf 'build\t%s=[0-9a-f]*' "$1")" "$work/gmux" | head -n 1 | cut -d= -f2; }
 
+# listed waits until the host list holds a text, then prints the list.
+listed() {
+	tries=0
+	until gmux host list | grep -q -- "$1"; do
+		tries=$((tries + 1))
+		if [ "$tries" -gt 100 ]; then
+			echo "the host list never showed $1" >&2
+			gmux host list >&2
+			return 1
+		fi
+		sleep 0.1
+	done
+	gmux host list
+}
+
+# tmuxhost registers a host reached through a tmux server of its own on this machine.
+tmuxhost() { gmux host add "$1" --local --tmux "tmux -S $work/$1.tmux" >/dev/null; }
+
 eval "$1"
 status=$?
 gmux server kill >/dev/null 2>&1
+for sock in "$work"/*.tmux; do
+	[ -S "$sock" ] && tmux -S "$sock" kill-server >/dev/null 2>&1
+done
 rm -rf "$work"
 exit "$status"

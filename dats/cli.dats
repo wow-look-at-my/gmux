@@ -15,6 +15,7 @@ tests:
 			- "  session "
 			- "  server "
 			- "  pane "
+			- "  host "
 			- "  version "
 		"!stdout":
 			- "new-session"
@@ -276,3 +277,44 @@ tests:
 	  outputs:
 		stderr:
 			- "already inside a gmux session"
+
+	- desc: a host is named, listed and forgotten with no server running
+	  cmd: dats/with-socket.sh 'gmux host add web --dest admin@web.example && gmux host add box -- docker exec -i box && echo list && gmux host list && gmux host remove web && echo after && gmux host list'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "web · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nlist\nweb · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nafter\nbox · docker exec -i box · not reached yet\n"
+
+	- desc: a host takes one name, and only a host that exists is forgotten
+	  cmd: dats/with-socket.sh 'gmux host add a b; gmux host add local; gmux host add c --local -- sh; gmux host remove nobody'
+	  exit: 1
+	  outputs:
+		stderr:
+			- "a command that reaches it goes after --"
+			- "local names this machine"
+			- "a local host takes no command"
+			- "no host is named nobody"
+
+	- desc: a session on a host runs its program in the host's tmux, and the host list says the link is up
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && listed "· connected ·"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t · tmux on this machine · tmux "
+			- " · connected · 1 program"
+
+	- desc: a dropped link leaves the program running on its host, and connecting again reaches it
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux host disconnect t && listed disconnected && gmux host connect t && listed "· connected ·" >/dev/null && gmux pane send -t r -l "still here" && gmux pane send -t r Enter && shows r "still here" | grep -c "still here"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t · tmux on this machine · tmux "
+			- " · disconnected · 1 program"
+			- "1\n"
+
+	- desc: killing the server ends the programs it started on a host
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "before 1\nafter 0\n"

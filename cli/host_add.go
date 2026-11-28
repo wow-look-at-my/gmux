@@ -1,0 +1,70 @@
+// host_add.go holds the host add command.
+
+package cli
+
+import (
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/spf13/cobra"
+	"github.com/wow-look-at-my/go-tmux/hosts"
+)
+
+var hostAddFlags struct {
+	dest    string
+	tmux    string
+	session string
+	local   bool
+}
+
+var hostAddCmd = &cobra.Command{
+	Use:   "add NAME [flags] [-- COMMAND...]",
+	Short: "Name a host: an ssh destination, a command that reaches it, or this machine's tmux",
+	Long: `Name a host. A host is reached by ssh, with the options of your ssh config, unless a command
+follows --: then the command reaches it, such as docker exec -i box. --local reaches
+the tmux of this machine. A name that is not registered is an ssh destination.`,
+	Args: cobra.MinimumNArgs(1),
+	RunE: func(cmd *cobra.Command, args []string) error {
+		dash := cmd.ArgsLenAtDash()
+		if dash > 1 || (dash < 0 && len(args) > 1) {
+			return errors.New("a host takes one name; a command that reaches it goes after --")
+		}
+		h := hosts.Host{Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session}
+		if hostAddFlags.tmux != "" {
+			h.Tmux = strings.Fields(hostAddFlags.tmux)
+		}
+		switch {
+		case dash == 1 && hostAddFlags.local:
+			return errors.New("a local host takes no command")
+		case dash == 1:
+			h.Kind, h.Via = "command", args[1:]
+		case hostAddFlags.local:
+			h.Kind = "local"
+		}
+		if h.Dest != "" && h.Kind != "" {
+			return errors.New("only an ssh host has a destination")
+		}
+		if err := h.Check(); err != nil {
+			return err
+		}
+		reg, err := loadHosts()
+		if err != nil {
+			return err
+		}
+		reg.Put(h)
+		if err := reg.Save(hostsFile()); err != nil {
+			return err
+		}
+		fmt.Fprintln(cmd.OutOrStdout(), hosts.New(hosts.Options{Registry: loadHosts}).Describe(h.Name))
+		return nil
+	},
+}
+
+func init() {
+	hostAddCmd.Flags().StringVar(&hostAddFlags.dest, "dest", "", "ssh destination, such as user@example.com; the name when empty")
+	hostAddCmd.Flags().StringVar(&hostAddFlags.tmux, "tmux", "", "tmux command on the host, split at spaces, such as \"tmux -L work\"")
+	hostAddCmd.Flags().StringVar(&hostAddFlags.session, "session", "", "tmux session that holds gmux's windows on the host; gmux when empty")
+	hostAddCmd.Flags().BoolVar(&hostAddFlags.local, "local", false, "reach the tmux of this machine")
+	hostCmd.AddCommand(hostAddCmd)
+}

@@ -275,6 +275,12 @@ func (s *Server) answer(req Request) (Response, error) {
 		return resp, nil
 	case OpKillServer:
 		return Response{}, nil
+	case OpHosts:
+		return Response{Output: strings.Join(s.hosts.List(), "\n")}, nil
+	case OpConnect:
+		return Response{}, s.hosts.Connect(req.Target)
+	case OpDisconnect:
+		return Response{}, s.hosts.Disconnect(req.Target)
 	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {
