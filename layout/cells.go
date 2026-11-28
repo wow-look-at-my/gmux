@@ -5,6 +5,7 @@ package layout
 import (
 	"errors"
 	"fmt"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // Cell is a layout in cells, as tmux writes it: a pane, or a split of several cells side by side or stacked. A
@@ -28,12 +29,12 @@ func Build(c Cell) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{root: build(c, nil)}
-	seen := map[ID]bool{}
+	seen := set.New[ID]()
 	for _, id := range t.Panes() {
-		if seen[id] {
+		if seen.Contains(id) {
 			return nil, fmt.Errorf("a layout holds the pane %d twice", id)
 		}
-		seen[id] = true
+		seen.Add(id)
 	}
 	return t, nil
 }

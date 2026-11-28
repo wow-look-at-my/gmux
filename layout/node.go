@@ -5,6 +5,7 @@ package layout
 import (
 	"errors"
 	"fmt"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // Node is a tree written out: a pane, or a split of a pair of nodes and the share its first node takes.
@@ -37,12 +38,12 @@ func Import(n Node, relabel func(ID) ID) (*Tree, error) {
 		return nil, err
 	}
 	t := &Tree{root: root}
-	seen := map[ID]bool{}
+	seen := set.New[ID]()
 	for _, id := range t.Panes() {
-		if seen[id] {
+		if seen.Contains(id) {
 			return nil, fmt.Errorf("a saved layout holds the pane %d twice", id)
 		}
-		seen[id] = true
+		seen.Add(id)
 	}
 	return t, nil
 }
