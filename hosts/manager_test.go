@@ -186,8 +186,13 @@ func TestServersOnOneHostKeepTheirOwnPrograms(t *testing.T) {
 		showsOr(t, b, "ready-b", state)
 
 		// Both links drop and come back. Each finds its own window again by its tag.
+		sinceA, sinceB := a.Info().Since, b.Info().Since
 		require.Equal(t, 2, srv.KillControlClients())
-		require.Eventually(t, func() bool { return a.Info().Link == mux.LinkUp && b.Info().Link == mux.LinkUp }, wait, tick)
+		back := func(p *mux.Pane, since time.Time) bool {
+			info := p.Info()
+			return info.Link == mux.LinkUp && info.Since.After(since)
+		}
+		require.Eventually(t, func() bool { return back(a, sinceA) && back(b, sinceB) }, wait, tick)
 		a.Input([]byte("only-a\r"))
 		showsOr(t, a, "only-a", state)
 		b.Input([]byte("only-b\r"))
