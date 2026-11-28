@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/link"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -154,10 +155,10 @@ func (m *Manager) Status() []Status {
 // the hosts of the ssh config, each name once, in that order.
 func (m *Manager) Names() []string {
 	var names []string
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	add := func(name string) {
-		if name != "" && name != mux.LocalHost && !seen[name] {
-			seen[name] = true
+		if name != "" && name != mux.LocalHost && !seen.Contains(name) {
+			seen.Add(name)
 			names = append(names, name)
 		}
 	}

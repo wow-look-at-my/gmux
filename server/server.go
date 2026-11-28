@@ -308,6 +308,8 @@ func (s *Server) create(req Request) (*mux.Session, error) {
 		s.mu.Lock()
 		s.hadWork = true
 		s.mu.Unlock()
+		// A program that ends at once can end its session before this. That end found no work and closed nothing.
+		go s.closeIfEmpty()
 	}
 	return session, err
 }

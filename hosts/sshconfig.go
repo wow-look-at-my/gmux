@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"bufio"
+	"github.com/wow-look-at-my/go-containers/set"
 	"os"
 	"path/filepath"
 	"strings"
@@ -16,10 +17,10 @@ const includeDepth = 4
 // that does not exist names none.
 func SSHConfigHosts(path string) []string {
 	var names []string
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	readSSHConfig(path, filepath.Dir(path), 0, func(name string) {
-		if !seen[name] {
-			seen[name] = true
+		if !seen.Contains(name) {
+			seen.Add(name)
 			names = append(names, name)
 		}
 	})

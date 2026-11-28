@@ -67,16 +67,16 @@ func (r *fakeRemote) Write(b []byte) error {
 	return nil
 }
 
-func (r *fakeRemote) Resize(int, int)          {}
-func (r *fakeRemote) Close()                   { r.once.Do(func() { close(r.done) }) }
-func (r *fakeRemote) Release()                 { r.Close() }
-func (r *fakeRemote) Done() <-chan struct{}    { return r.done }
-func (r *fakeRemote) Exit() (int, string)      { return 0, "" }
-func (r *fakeRemote) Process() mux.Process     { return mux.Process{Name: "sh"} }
-func (r *fakeRemote) Host() string             { return r.host }
-func (r *fakeRemote) Key() string              { return "k" }
-func (r *fakeRemote) Answers() bool            { return false }
-func (r *fakeRemote) received() string         { r.mu.Lock(); defer r.mu.Unlock(); return string(r.typed) }
+func (r *fakeRemote) Resize(int, int)       {}
+func (r *fakeRemote) Close()                { r.once.Do(func() { close(r.done) }) }
+func (r *fakeRemote) Release()              { r.Close() }
+func (r *fakeRemote) Done() <-chan struct{} { return r.done }
+func (r *fakeRemote) Exit() (int, string)   { return 0, "" }
+func (r *fakeRemote) Process() mux.Process  { return mux.Process{Name: "sh"} }
+func (r *fakeRemote) Host() string          { return r.host }
+func (r *fakeRemote) Key() string           { return "k" }
+func (r *fakeRemote) Answers() bool         { return false }
+func (r *fakeRemote) received() string      { r.mu.Lock(); defer r.mu.Unlock(); return string(r.typed) }
 
 // fakeConsole is the terminal of a connection.
 type fakeConsole struct {
@@ -109,7 +109,7 @@ func (c *fakeConsole) received() string { c.mu.Lock(); defer c.mu.Unlock(); retu
 func remoteRig(t *testing.T) (*rig, *fakeHosts, *fakeRemote) {
 	t.Helper()
 	hosts := &fakeHosts{}
-	r := newRigOn(t, 80, 12, mux.Config{}, hosts)
+	r := newRigOn(t, 80, 12, mux.Config{Hosts: hosts}, hosts)
 	require.NoError(t, r.mux.NewWindow(r.session, mux.Spawn{Host: "web"}))
 	remote := hosts.last()
 	remote.sink.Output([]byte("remote$ "))
@@ -171,7 +171,7 @@ func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
 
 func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 	hosts := &fakeHosts{}
-	r := newRigOn(t, 80, 20, mux.Config{}, hosts)
+	r := newRigOn(t, 80, 20, mux.Config{Hosts: hosts}, hosts)
 	r.clickOn(idMainMenu)
 	labels := r.menuLabels()
 	require.Contains(t, labels, "New window on…")
