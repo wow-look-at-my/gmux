@@ -4,6 +4,7 @@
 package cli
 
 import (
+	"errors"
 	"io"
 	"os"
 
@@ -11,31 +12,46 @@ import (
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
+var controlAttach string
+
 var controlServerCmd = &cobra.Command{
 	Use:    "control",
 	Short:  "Speak control mode on stdin and stdout to the server, starting it if none runs",
 	Hidden: true,
 	Args:   cobra.NoArgs,
 	RunE: func(*cobra.Command, []string) error {
-		if err := start(socket()); err != nil {
-			return err
+		if controlAttach == "" {
+			if err := start(socket()); err != nil {
+				return err
+			}
 		}
 		conn, err := server.Dial(socket())
 		if err != nil {
 			return err
 		}
 		defer conn.Close()
-		if err := server.WriteMessage(conn, server.Request{Op: server.OpControl}); err != nil {
+		if err := server.WriteMessage(conn, server.Request{Op: server.OpControl, Target: controlAttach}); err != nil {
 			return err
+		}
+		reader := server.NewReader(conn)
+		var resp server.Response
+		if err := reader.Read(&resp); err != nil {
+			return err
+		}
+		if resp.Error != "" {
+			return errors.New(resp.Error)
 		}
 		go func() {
 			// The far side's end of input ends the session: the server sees the connection close.
 			_, _ = io.Copy(conn, os.Stdin)
 			_ = conn.CloseWrite()
 		}()
-		_, err = io.Copy(os.Stdout, conn)
+		_, err = io.Copy(os.Stdout, reader.Rest())
 		return err
 	},
 }
 
-func init() { serverCmd.AddCommand(controlServerCmd) }
+func init() {
+	controlServerCmd.Flags().StringVar(&controlAttach, "attach", "", "show this session as it is, rather than keep programs")
+	serverCmd.AddCommand(controlServerCmd)
+}

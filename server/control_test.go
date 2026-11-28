@@ -53,10 +53,15 @@ func (h *heard) noted(text string) bool {
 
 // controlClient is the keeper's side of a control session with a test server.
 func controlClient(t *testing.T, path string) (*tmuxctl.Client, *heard) {
+	return controlClientOf(t, path, "")
+}
+
+// controlClientOf is a control session that mirrors a session of the server, or keeps programs with no target.
+func controlClientOf(t *testing.T, path, target string) (*tmuxctl.Client, *heard) {
 	conn, err := Dial(path)
 	require.NoError(t, err)
 	t.Cleanup(func() { conn.Close() })
-	require.NoError(t, WriteMessage(conn, Request{Op: OpControl}))
+	require.NoError(t, WriteMessage(conn, Request{Op: OpControl, Target: target}))
 	h := &heard{output: map[int][]byte{}}
 	c := tmuxctl.New(h)
 	ctx, cancel := context.WithCancel(context.Background())

@@ -32,8 +32,10 @@ type Authority interface {
 
 // Mirror describes a mirrored session.
 type Mirror struct {
-	Name      string
-	Host      string
+	Name string
+	Host string
+	// Target is the session the mirror shows on its host.
+	Target    string
 	Authority Authority
 	// NewPane makes the backend of a pane tmux has, by its number there. It runs under the lock and never blocks.
 	NewPane func(number int, sink Sink) (Backend, error)

@@ -12,9 +12,18 @@ import (
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
-// State is the sessions that hold a program on another host, written out.
+// State is the sessions that hold a program on another host, written out. And the sessions that show a tmux
+// session of another host as it is.
 type State struct {
 	Sessions []SavedSession `json:"sessions"`
+	Mirrors  []SavedMirror  `json:"mirrors,omitempty"`
+}
+
+// SavedMirror is a mirrored session written out: its name here, its host and the session it shows there.
+type SavedMirror struct {
+	Name   string `json:"name"`
+	Host   string `json:"host"`
+	Target string `json:"target"`
 }
 
 // SavedSession is one session written out.
@@ -51,6 +60,10 @@ func (m *Mux) Save() State {
 	defer m.mu.Unlock()
 	state := State{Sessions: []SavedSession{}}
 	for _, s := range m.sessions {
+		if s.mirror != nil {
+			state.Mirrors = append(state.Mirrors, SavedMirror{Name: s.Name, Host: s.mirror.Host, Target: s.mirror.Target})
+			continue
+		}
 		if saved, ok := s.save(); ok {
 			state.Sessions = append(state.Sessions, saved)
 		}

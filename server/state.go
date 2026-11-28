@@ -71,6 +71,18 @@ func (s *Server) restore() {
 	if err != nil {
 		s.opts.Logf("error: not every saved pane came back: %v", err)
 	}
+	for _, saved := range state.Mirrors {
+		session, err := s.hosts.Mirror(s.mux, saved.Host, saved.Target)
+		if err != nil {
+			s.opts.Logf("error: cannot show %s of %s again: %v", saved.Target, saved.Host, err)
+			continue
+		}
+		n++
+		if session.Name != saved.Name {
+			// The name it had comes back when no session took it meanwhile.
+			_ = s.mux.RenameSession(session, saved.Name)
+		}
+	}
 	if n > 0 {
 		s.mu.Lock()
 		s.hadWork = true
@@ -135,7 +147,7 @@ func (s *Server) save() {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	state := savedState{State: s.mux.Save(), Kills: s.hosts.PendingKills()}
-	if len(state.Sessions) == 0 && len(state.Kills) == 0 {
+	if len(state.Sessions) == 0 && len(state.Mirrors) == 0 && len(state.Kills) == 0 {
 		if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
 			s.opts.Logf("error: cannot remove %s: %v", path, err)
 		}

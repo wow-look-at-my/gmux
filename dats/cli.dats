@@ -326,6 +326,13 @@ tests:
 		stdout:
 			- "inner holds 1\n1\n1\ninner after 0\n"
 
+	- desc: a session of a gmux host shows here as it is, takes keys from here, and comes back after a restart
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo inner-work; exec cat" && gmux session list --host inner && name=$(gmux session mirror --host inner -t work) && shows "$name" inner-work >/dev/null && gmux pane send -t "$name" -l from-outer && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q from-outer; do sleep 0.1; done && echo "inner got it" && gmux server kill --keep-remote && gmux server start && shows "$name" from-outer | grep -c "^from-outer"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work\ninner got it\n1\n"
+
 	- desc: killing the server ends the programs it started on a host
 	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
 	  exit: 0

@@ -47,6 +47,8 @@ type control struct {
 	taps    map[int]func()
 	paused  map[int]bool
 	defSize [2]int
+	// mirror is the session a mirror's client shows. A keeper's client has none.
+	mirror *mux.Session
 }
 
 // keeps is what the server knows of the sessions control clients made: their tags, by session id.
@@ -55,12 +57,29 @@ type keeps struct {
 	tags map[int]string
 }
 
-// control serves one control-mode client until it leaves or the server closes.
-func (s *Server) control(conn *net.UnixConn, reader *Reader) {
+// control serves one control-mode client until it leaves or the server closes. A target names the session a
+// mirror's client shows. The server answers the request before the protocol starts. A client asking for a
+// session that is not there fails where its user sees it.
+func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
+	var mirror *mux.Session
+	if target != "" {
+		found, err := s.mux.Find(target)
+		if err == nil && found.Name != target {
+			err = fmt.Errorf("no session named %q", target)
+		}
+		if err != nil {
+			_ = WriteMessage(conn, Response{Error: err.Error()})
+			return
+		}
+		mirror = found
+	}
+	if err := WriteMessage(conn, Response{}); err != nil {
+		return
+	}
 	s.mu.Lock()
 	s.nextID++
 	c := &control{
-		s: s, id: s.nextID, conn: conn, signal: make(chan struct{}, 1),
+		s: s, id: s.nextID, conn: conn, signal: make(chan struct{}, 1), mirror: mirror,
 		taps: map[int]func(){}, paused: map[int]bool{}, defSize: [2]int{mux.DefaultCols, mux.DefaultRows},
 	}
 	s.controls[c] = true
@@ -69,13 +88,21 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader) {
 		s.mu.Lock()
 		delete(s.controls, c)
 		s.mu.Unlock()
+		if mirror != nil {
+			s.mux.Detach(mirror, c.id)
+		}
 		c.close()
 	}()
-	stop := s.mux.Watch(func(event mux.Event) {
-		if event.Kind == mux.Ended && s.keeps.forget(event.Session.ID) {
-			c.note("%window-close @" + strconv.Itoa(event.Session.ID))
-		}
-	})
+	var stop func()
+	if mirror != nil {
+		stop = c.mirrorWatch()
+	} else {
+		stop = s.mux.Watch(func(event mux.Event) {
+			if event.Kind == mux.Ended && s.keeps.forget(event.Session.ID) {
+				c.note("%window-close @" + strconv.Itoa(event.Session.ID))
+			}
+		})
+	}
 	defer stop()
 	writerDone := make(chan struct{})
 	go func() {
@@ -84,7 +111,11 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader) {
 	}()
 	// The first block answers no command, the way tmux's answers the command that started it.
 	c.block(0, nil, false)
-	c.tapAll()
+	if mirror != nil {
+		c.tapMirror()
+	} else {
+		c.tapAll()
+	}
 	lines := newLineReader(reader.Rest())
 	for {
 		line, err := lines.next()
@@ -116,7 +147,11 @@ func (c *control) command(cmd tmuxctl.Cmd) bool {
 	if cmd[0] == "capture-pane" {
 		return c.capture(cmd)
 	}
-	out, err := c.answer(cmd)
+	answer := c.answer
+	if c.mirror != nil {
+		answer = c.answerMirror
+	}
+	out, err := answer(cmd)
 	if err != nil {
 		c.block(1, []string{err.Error()}, true)
 		return false
@@ -154,7 +189,16 @@ func (c *control) answer(cmd tmuxctl.Cmd) ([]string, error) {
 		c.s.mux.Attach(s, c.id, cols, rows)
 		return nil, nil
 	case "send-keys":
-		return nil, c.sendKeys(flags, args)
+		return nil, c.sendKeysTo(c.pane(flags["t"]))(flags, args)
+	case "list-sessions":
+		// The sessions a user made here, which a gmux on another host can show as they are.
+		var names []string
+		for _, info := range c.s.mux.List() {
+			if _, kept := c.s.keeps.tag(info.ID); !kept {
+				names = append(names, expand(flags["F"], map[string]string{"session_name": info.Name}))
+			}
+		}
+		return names, nil
 	case "kill-window":
 		s, err := c.session(flags["t"])
 		if err != nil {
@@ -331,11 +375,17 @@ func (c *control) newWindow(flags map[string]string, argv []string) ([]string, e
 	})}, nil
 }
 
-func (c *control) sendKeys(flags map[string]string, args []string) error {
-	p, err := c.pane(flags["t"])
-	if err != nil {
-		return err
+// sendKeysTo types into the pane a target named, or reports why there is none.
+func (c *control) sendKeysTo(p *mux.Pane, err error) func(flags map[string]string, args []string) error {
+	return func(flags map[string]string, args []string) error {
+		if err != nil {
+			return err
+		}
+		return sendKeys(p, flags, args)
 	}
+}
+
+func sendKeys(p *mux.Pane, flags map[string]string, args []string) error {
 	if flags["H"] != "" {
 		var b []byte
 		for _, word := range args {
@@ -356,7 +406,11 @@ func (c *control) sendKeys(flags map[string]string, args []string) error {
 // lock, so output the pane takes after it follows it, and none before it does.
 func (c *control) capture(cmd tmuxctl.Cmd) bool {
 	flags, _ := parseFlags(cmd[1:], "pXeJNa")
-	p, err := c.pane(flags["t"])
+	lookup := c.pane
+	if c.mirror != nil {
+		lookup = c.mirrorPane
+	}
+	p, err := lookup(flags["t"])
 	if err == nil && flags["X"] == "" {
 		err = errors.New("this host replays a pane with -X only")
 	}

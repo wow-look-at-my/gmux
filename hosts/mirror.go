@@ -51,9 +51,6 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	if target == cfg.session() {
 		return nil, fmt.Errorf("%s is the session gmux keeps its own programs in", target)
 	}
-	if cfg.Gmux {
-		return nil, fmt.Errorf("%s keeps its programs with gmux, and gmux shows only tmux sessions as they are", name)
-	}
 	cfg.controlDir = m.o.ControlDir
 	m.mu.Lock()
 	if m.closed {
@@ -64,7 +61,9 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	h := newHost(m, cfg)
 	h.mirror = &mirrorTarget{target: target, mx: mx}
 	a := authority{h: h}
-	s, err := mx.NewMirror(mux.Mirror{Name: target, Host: name, Authority: a, NewPane: h.mirrorPane, Waiting: h.waitingPane})
+	s, err := mx.NewMirror(mux.Mirror{
+		Name: target, Host: name, Target: target, Authority: a, NewPane: h.mirrorPane, Waiting: h.waitingPane,
+	})
 	if err != nil {
 		h.close()
 		return nil, err

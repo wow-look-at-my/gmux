@@ -281,7 +281,7 @@ func (s *Server) handle(conn *net.UnixConn) {
 		return
 	}
 	if req.Op == OpControl {
-		s.control(conn, reader)
+		s.control(conn, reader, req.Target)
 		return
 	}
 	resp, err := s.answer(req)

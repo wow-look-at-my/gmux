@@ -62,7 +62,7 @@ func newMirror(t *testing.T) (*Mux, *Session, *tmuxSide, map[int]*tmuxPane) {
 	panes := map[int]*tmuxPane{}
 	var mu sync.Mutex
 	s, err := m.NewMirror(Mirror{
-		Name: "work", Host: "web", Authority: auth,
+		Name: "work", Host: "web", Target: "work", Authority: auth,
 		NewPane: func(n int, _ Sink) (Backend, error) {
 			mu.Lock()
 			defer mu.Unlock()
@@ -148,6 +148,9 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 		"split %7 rows", "new-window", "select-pane %4", "layout @0 101x30 2", "zoom %4", "zoom %4", "swap %4 %7",
 		"select-window @1", "swap-window @1 @0", "rename @1 renamed", "size 120x40",
 	}, auth.heard())
+
+	assert.Equal(t, []SavedMirror{{Name: "work", Host: "web", Target: "work"}}, m.Save().Mirrors,
+		"a mirror is saved as the session it shows, for the next server to show again")
 
 	m.KillSession(s)
 	assert.Contains(t, auth.heard(), "detach", "closing a mirror detaches from the tmux session")

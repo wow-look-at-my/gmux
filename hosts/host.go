@@ -88,7 +88,11 @@ func (h *host) Command() []string {
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
 		// A gmux there keeps the programs in its own server, and speaks control mode for it.
-		return append(append([]string(nil), tmux...), "server", "control")
+		argv := append(append([]string(nil), tmux...), "server", "control")
+		if h.mirror != nil {
+			argv = append(argv, "--attach", h.mirror.target)
+		}
+		return argv
 	}
 	if h.mirror != nil {
 		// A mirror attaches to the user's session as it is, by its exact name.
