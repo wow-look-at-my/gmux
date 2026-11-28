@@ -55,6 +55,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A pointer move inside one element asks tml for no frame. A move that changes what the element draws sends `frameMsg`.
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.
 - A pane's terminal is narrower than the pane by `ui.Gutter`, the column of its scrollbar. The server sets `mux.Config.Gutter`.
+- A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirrored session has none: tmux owns its panes (`mux/float.go`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
 

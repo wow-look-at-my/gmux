@@ -27,6 +27,7 @@ The commands are in groups. A group with no command after it lists its commands.
 | `%` `"` | split right, split down |
 | arrows | focus the pane on that side |
 | `z` `x` | zoom the pane, close the pane |
+| `f` `F` | float a new pane, float or tile the pane in focus |
 | `[` | scroll back |
 | `d` | detach |
 
@@ -38,7 +39,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
  ≡  work  1:sh ×  2:logs ×  +                                  □  ─
 ```
 
-- `≡` opens the menu: new window, split right, split down, zoom, close the pane, sessions, detach, keys. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
+- `≡` opens the menu: new window, split right, split down, float a pane, zoom, close the pane, sessions, detach, keys. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - `×` on a tab closes that tab's window. `+` adds a window.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -48,6 +49,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - Right-click a tab, the session or a pane for a menu.
 - Click the working directory to copy it. Click the clock for the date. Click a reading of the host for a box of graphs over the window. The box takes no key, and a click on it or on a reading closes it.
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
+- A floating pane sits over the tiled panes, in a frame with round corners. Drag its frame to move it, and its right or bottom edge to size it. It runs on any host, and comes back on a restore.
 - Drag in a pane to select text. The selection is copied when the button comes up, and the middle button pastes it.
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.

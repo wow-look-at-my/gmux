@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -213,11 +214,11 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow) (*Window, error) {
 			}
 		}
 	}
-	floated := map[layout.ID]bool{}
+	floated := set.New[layout.ID]()
 	for _, sf := range saved.Floats {
 		if id, ok := ids[sf.ID]; ok && (tree == nil || !tree.Has(id)) {
 			w.floats = append(w.floats, floating{id: id, rect: sf.Rect})
-			floated[id] = true
+			floated.Add(id)
 		}
 	}
 	if tree == nil || tree.Len() != len(w.panes)-len(w.floats) {
@@ -225,7 +226,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow) (*Window, error) {
 		tree = nil
 		order := make([]layout.ID, 0, len(w.panes))
 		for id := range w.panes {
-			if !floated[id] {
+			if !floated.Contains(id) {
 				order = append(order, id)
 			}
 		}

@@ -68,6 +68,7 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
+- tmux has no floating pane, so `mux.Structure` leaves floating panes out. A mirror of a session there shows its tiled panes only.
 - The server answers a control request before the protocol starts, so a session that is not there fails on the far side with its reason.
 - A mirror is saved in the state file as its host and its session there, and the next server shows it again.
 
