@@ -302,7 +302,20 @@ func (m *Mux) KillSession(s *Session) {
 		}
 	}
 	m.dropSession(s)
+	mirror := s.mirror
 	m.mu.Unlock()
+	if mirror != nil {
+		// Closing a mirror lets go of the tmux session, which keeps running on its host.
+		if mirror.waiting != nil {
+			panes = append(panes, mirror.waiting)
+		}
+		mirror.Authority.Detach()
+		for _, p := range panes {
+			p.backend.Release()
+		}
+		m.emit(Event{Kind: Ended, Session: s})
+		return
+	}
 	for _, p := range panes {
 		p.close()
 	}
@@ -368,6 +381,11 @@ func (m *Mux) fit(s *Session) {
 		return
 	}
 	s.cols, s.rows = cols, rows
+	if s.mirror != nil {
+		// tmux sizes a mirrored session's windows, and reports the layouts that follow.
+		s.mirror.Authority.Size(cols, rows)
+		return
+	}
 	for _, w := range s.windows {
 		w.arrange()
 	}

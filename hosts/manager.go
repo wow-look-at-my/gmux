@@ -55,6 +55,8 @@ type Manager struct {
 	// holding keeps new hosts from connecting, and held is the hosts it kept back.
 	holding bool
 	held    []*host
+	// mirrors are the links that show sessions of the user's.
+	mirrors []*host
 }
 
 // New makes a manager. It reaches no host until a program asks for one.
@@ -304,10 +306,12 @@ func (m *Manager) Disconnect(name string) error {
 func (m *Manager) Shutdown(deadline time.Duration) {
 	m.mu.Lock()
 	m.closed = true
-	hosts := make([]*host, 0, len(m.hosts))
+	hosts := make([]*host, 0, len(m.hosts)+len(m.mirrors))
 	for _, h := range m.hosts {
 		hosts = append(hosts, h)
 	}
+	hosts = append(hosts, m.mirrors...)
+	m.mirrors = nil
 	m.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, h := range hosts {

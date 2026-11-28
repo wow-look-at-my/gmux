@@ -56,6 +56,8 @@ type host struct {
 	kills []string
 	// orphans are the windows of this server on the connection there is now that no program holds, by key.
 	orphans map[string]found
+	// mirror is set on a host that shows a session of the user's rather than keeping gmux's own.
+	mirror *mirrorTarget
 
 	wake chan struct{}
 	stop chan struct{}
@@ -82,9 +84,16 @@ func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 // an anchor window: a tmux client that only waits, so the session outlives its last program.
 func (h *host) Command() []string {
 	tmux := h.cfg.tmux()
+	if h.mirror != nil {
+		// A mirror attaches to the user's session as it is, by its exact name.
+		return append(append([]string(nil), tmux...), "-u", "-C", "attach-session", "-t", "="+h.mirror.target)
+	}
 	argv := append(append([]string(nil), tmux...), "-u", "-C", "new-session", "-A", "-s", h.cfg.session(), "-n", "gmux")
 	return append(argv, tmux[0], "wait-for", "gmux-anchor")
 }
+
+// errMirrorDone ends the link of a mirror whose tmux client is done, so that the link does not try again.
+var errMirrorDone = errors.New("tmux ended the mirror: the session ended, or a client detached it")
 
 // Run speaks control mode over one connection.
 func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
@@ -111,6 +120,15 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		h.handshake(c)
 	})
 	h.dropped(c)
+	if h.mirror != nil {
+		h.mu.Lock()
+		exited := h.mirror.exited
+		h.mu.Unlock()
+		if exited {
+			h.endMirror()
+			return errMirrorDone
+		}
+	}
 	mu.Lock()
 	defer mu.Unlock()
 	switch {
@@ -155,6 +173,10 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		h.mu.Lock()
 		h.version, h.session = version, session
 		h.mu.Unlock()
+		if h.mirror != nil {
+			h.prepareMirror(c)
+			return
+		}
 		h.prepare(c, session)
 	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}"})
 }
@@ -293,7 +315,7 @@ func (h *host) panes(c *tmuxctl.Client, lines []string) {
 		r.process = mux.Process{Name: fields[1], Dir: fields[2]}
 		window := r.window
 		r.mu.Unlock()
-		if fields[3] == "1" {
+		if fields[3] == "1" && h.mirror == nil {
 			// A dead pane stays only where something set remain-on-exit, so this side ends it.
 			status, _ := strconv.Atoi(fields[4])
 			_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", window})

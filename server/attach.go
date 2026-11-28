@@ -85,6 +85,16 @@ func (s *Server) sessionFor(req Request) (*mux.Session, error) {
 	if req.Create {
 		return s.create(req)
 	}
+	if req.Host != "" {
+		// An attach to a session of another host shows that tmux session as it is.
+		session, err := s.hosts.Mirror(s.mux, req.Host, req.Target)
+		if err == nil {
+			s.mu.Lock()
+			s.hadWork = true
+			s.mu.Unlock()
+		}
+		return session, err
+	}
 	return s.mux.Find(req.Target)
 }
 

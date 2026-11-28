@@ -19,6 +19,7 @@ type fakeHosts struct {
 	spawned   []string
 	remotes   []*fakeRemote
 	connected []string
+	mirrored  []string
 }
 
 func (f *fakeHosts) Spawn(host string, _ mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
@@ -46,6 +47,15 @@ func (f *fakeHosts) Connect(name string) error {
 }
 
 func (f *fakeHosts) Disconnect(string) error { return nil }
+
+func (f *fakeHosts) Sessions(string) ([]string, error) { return []string{"work", "logs"}, nil }
+
+func (f *fakeHosts) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error) {
+	f.mu.Lock()
+	f.mirrored = append(f.mirrored, name+"/"+target)
+	f.mu.Unlock()
+	return mx.NewSession(mux.SessionOptions{Name: target, Spawn: mux.Spawn{Host: name}})
+}
 
 func (f *fakeHosts) last() *fakeRemote {
 	f.mu.Lock()

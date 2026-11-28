@@ -20,6 +20,17 @@ type Hosts interface {
 	Describe(name string) string
 	Connect(name string) error
 	Disconnect(name string) error
+	// Sessions lists the tmux sessions on a host. It waits for the host.
+	Sessions(name string) ([]string, error)
+	// Mirror shows a tmux session of a host in a new session of a multiplexer. It does not wait.
+	Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
+}
+
+// remoteSessionsMsg is a host's list of its tmux sessions, which came back while the program ran on.
+type remoteSessionsMsg struct {
+	host  string
+	names []string
+	err   error
 }
 
 // idHost is the id of the host cell on the information row.
@@ -66,9 +77,29 @@ func (c *Client) hostMenu(name string, x, y int) {
 		{"Split down on " + name, "split-down-on:" + name},
 	}
 	if c.hosts != nil {
-		items = append(items, menuItem{"Connect again", "host-connect:" + name}, menuItem{"Disconnect", "host-disconnect:" + name})
+		items = append(items,
+			menuItem{"tmux sessions on " + name + "…", "host-sessions:" + name},
+			menuItem{"Connect again", "host-connect:" + name},
+			menuItem{"Disconnect", "host-disconnect:" + name},
+		)
 	}
 	c.openMenu("@"+name, x, y, items)
+}
+
+// remoteSessions lists a host's tmux sessions in a menu. Picking one shows it.
+func (c *Client) remoteSessions(p *tml.Program, msg remoteSessionsMsg) {
+	if !c.report(p, msg.err) {
+		return
+	}
+	if len(msg.names) == 0 {
+		c.say(p, msg.host+" has no tmux session of its own")
+		return
+	}
+	items := make([]menuItem, 0, len(msg.names))
+	for _, name := range msg.names {
+		items = append(items, menuItem{name, "mirror:" + msg.host + "\t" + name})
+	}
+	c.openMenu("tmux on "+msg.host, c.width/3, c.height/3, items)
 }
 
 // hostItems are the items of a menu that make a pane on a host the user picks. A server with no hosts offers none.
@@ -127,6 +158,23 @@ func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
 		})
 	case "new-window-on", "split-right-on", "split-down-on":
 		c.spawnOn(p, name[:len(name)-len("-on")], arg)
+	case "host-sessions":
+		if c.hosts != nil {
+			host := arg
+			c.say(p, "asking "+host+" for its tmux sessions")
+			go func() {
+				names, err := c.hosts.Sessions(host)
+				p.Send(remoteSessionsMsg{host: host, names: names, err: err})
+			}()
+		}
+	case "mirror":
+		host, target, _ := strings.Cut(arg, "\t")
+		if c.hosts != nil {
+			s, err := c.hosts.Mirror(c.mux, host, target)
+			if c.report(p, err) {
+				c.show(s)
+			}
+		}
 	case "host-connect":
 		if c.hosts != nil {
 			c.report(p, c.hosts.Connect(arg))

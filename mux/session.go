@@ -29,6 +29,8 @@ type Session struct {
 	used         time.Time
 	// gutter is the columns each pane keeps free at its right edge.
 	gutter int
+	// mirror is set while tmux on a host owns the session's structure.
+	mirror *mirror
 }
 
 // Window is one screenful of panes.
@@ -46,6 +48,9 @@ type Window struct {
 	previous layout.ID
 	zoomed   bool
 	frame    layout.Frame
+	// key is tmux's id of a mirrored window, and size the size tmux gives it.
+	key  string
+	size layout.Rect
 
 	// activity is set by output in a window nobody looks at.
 	activity atomic.Bool
@@ -203,6 +208,10 @@ func (m *Mux) NewWindow(s *Session, spawn Spawn) error {
 	if !m.alive(s) {
 		return fmt.Errorf("the session has ended")
 	}
+	if s.mirror != nil {
+		s.mirror.Authority.NewWindow()
+		return nil
+	}
 	if _, err := m.addWindow(s, spawn); err != nil {
 		return err
 	}
@@ -218,7 +227,15 @@ func (m *Mux) SelectWindow(s *Session, index int) {
 		return
 	}
 	m.show(s, index)
+	m.shown(s)
 	m.emit(Event{Kind: Changed, Session: s})
+}
+
+// shown tells tmux which window of a mirrored session is on screen. The caller holds the lock.
+func (m *Mux) shown(s *Session) {
+	if w := s.window(); s.mirror != nil && w != nil && w.key != "" {
+		s.mirror.Authority.SelectWindow(w.key)
+	}
 }
 
 // StepWindow shows the window step places after the active one, wrapping at both ends.
@@ -230,6 +247,7 @@ func (m *Mux) StepWindow(s *Session, step int) {
 		return
 	}
 	m.show(s, ((s.active+step)%n+n)%n)
+	m.shown(s)
 	m.emit(Event{Kind: Changed, Session: s})
 }
 
@@ -241,6 +259,7 @@ func (m *Mux) LastWindow(s *Session) {
 		return
 	}
 	m.show(s, s.last)
+	m.shown(s)
 	m.emit(Event{Kind: Changed, Session: s})
 }
 
@@ -257,6 +276,16 @@ func (m *Mux) MoveWindow(s *Session, from, to int) {
 		last = s.windows[s.last]
 	}
 	w := s.windows[from]
+	if s.mirror != nil {
+		// tmux moves a window by swapping it with each neighbour on the way.
+		step := 1
+		if to < from {
+			step = -1
+		}
+		for i := from; i != to; i += step {
+			s.mirror.Authority.SwapWindows(s.windows[i].key, s.windows[i+step].key)
+		}
+	}
 	s.windows = append(s.windows[:from], s.windows[from+1:]...)
 	s.windows = append(s.windows[:to], append([]*Window{w}, s.windows[to:]...)...)
 	s.active, s.last = s.indexOf(active), s.indexOf(last)
@@ -281,6 +310,9 @@ func (m *Mux) RenameWindow(s *Session, index int, name string) {
 		return
 	}
 	w := s.windows[index]
+	if s.mirror != nil && name != "" {
+		s.mirror.Authority.RenameWindow(w.key, name)
+	}
 	w.named = name != ""
 	if w.named {
 		w.Name = name
@@ -351,6 +383,10 @@ func (w *Window) setVisible(visible bool) {
 // the lock.
 func (w *Window) arrange() {
 	area := w.session.area()
+	if !w.size.Empty() {
+		// tmux sizes a mirrored window, and its panes take the cells tmux gives them.
+		area = w.size
+	}
 	if w.zoomed {
 		w.frame = layout.Frame{Area: area, Panes: []layout.Placed{{ID: w.active, Rect: area}}}
 	} else {

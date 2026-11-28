@@ -313,6 +313,15 @@ func (s *Server) answer(req Request) (Response, error) {
 		return Response{}, s.hosts.Connect(req.Target)
 	case OpDisconnect:
 		return Response{}, s.hosts.Disconnect(req.Target)
+	case OpRemoteSessions:
+		names, err := s.hosts.Sessions(req.Host)
+		return Response{Output: strings.Join(names, "\n")}, err
+	case OpMirror:
+		session, err := s.sessionFor(Request{Host: req.Host, Target: req.Target})
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{Session: session.Name}, nil
 	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {

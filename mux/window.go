@@ -60,6 +60,12 @@ func (m *Mux) Split(s *Session, dir layout.Dir, spawn Spawn) error {
 	if w == nil {
 		return fmt.Errorf("the session has ended")
 	}
+	if s.mirror != nil {
+		if n := s.number(w.panes[w.active]); n >= 0 {
+			s.mirror.Authority.Split(paneKey(n), dir)
+		}
+		return nil
+	}
 	rect, _ := w.frame.Pane(w.active)
 	if (dir == layout.Columns && rect.W < minSplit) || (dir == layout.Rows && rect.H < minSplit) {
 		return fmt.Errorf("the pane is too small to split")
@@ -113,6 +119,7 @@ func (m *Mux) SelectPane(s *Session, p *Pane) {
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -128,6 +135,7 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 			return false
 		}
 		w.focus(id)
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -142,6 +150,7 @@ func (m *Mux) StepPane(s *Session, step int) {
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -156,6 +165,7 @@ func (m *Mux) LastPane(s *Session) {
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -168,6 +178,7 @@ func (m *Mux) ToggleZoom(s *Session) {
 		}
 		w.zoomed = !w.zoomed
 		w.arrange()
+		m.tell(w.session, w, zoomChanged)
 		return true
 	})
 }
@@ -179,6 +190,7 @@ func (m *Mux) ResizePane(s *Session, side layout.Side, cells int) {
 			return false
 		}
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -190,6 +202,7 @@ func (m *Mux) DragDivider(s *Session, ref layout.Ref, x, y int) {
 			return false
 		}
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -202,6 +215,7 @@ func (m *Mux) Equalize(s *Session) {
 		}
 		w.tree.Equalize()
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -211,10 +225,14 @@ func (m *Mux) Equalize(s *Session) {
 func (m *Mux) SwapPane(s *Session, step int) {
 	m.change(s, func(w *Window) bool {
 		other := w.tree.Next(w.active, step)
+		a, b := w.session.number(w.panes[w.active]), w.session.number(w.panes[other])
 		if w.zoomed || other == w.active || !w.tree.Swap(w.active, other) {
 			return false
 		}
 		w.arrange()
+		if s := w.session; s.mirror != nil && a >= 0 && b >= 0 {
+			s.mirror.Authority.Swap(paneKey(a), paneKey(b))
+		}
 		return true
 	})
 }
@@ -238,6 +256,9 @@ func (m *Mux) paneExited(p *Pane) {
 		return
 	}
 	delete(w.panes, id)
+	if n := s.number(p); n >= 0 {
+		delete(s.mirror.panes, n)
+	}
 	ended := false
 	if len(w.panes) == 0 {
 		ended = m.removeWindow(w)

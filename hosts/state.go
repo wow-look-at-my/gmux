@@ -95,6 +95,9 @@ func (n notes) Output(pane int, data []byte) {
 }
 
 func (n notes) Notify(name, rest string) {
+	if n.h.mirror != nil && n.h.mirrorNote(name) {
+		return
+	}
 	switch name {
 	case "pause":
 		// tmux stopped sending a pane's output to a reader that fell behind. A resync reads it again and goes on.

@@ -61,6 +61,10 @@ func (m *Mux) Save() State {
 // save writes out a session, and reports whether it holds a program on another host. The caller holds the
 // multiplexer's lock.
 func (s *Session) save() (SavedSession, bool) {
+	if s.mirror != nil {
+		// tmux keeps a mirrored session, and the user attaches to it again by name.
+		return SavedSession{}, false
+	}
 	saved := SavedSession{Name: s.Name, Dir: s.dir, Cols: s.cols, Rows: s.rows, Active: s.active}
 	remote := false
 	for _, w := range s.windows {

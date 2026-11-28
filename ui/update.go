@@ -38,6 +38,8 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Copy(msg.text)
 	case disarmMsg:
 		c.disarm()
+	case remoteSessionsMsg:
+		c.remoteSessions(p, msg)
 	case closeMsg:
 		c.quit(p, msg.why)
 	}

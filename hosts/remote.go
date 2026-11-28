@@ -102,7 +102,8 @@ func (r *remote) Resize(cols, rows int) {
 		r.settleTimer = time.AfterFunc(settle, r.resync)
 	}
 	r.mu.Unlock()
-	if c := r.h.connection(); c != nil && bound {
+	// tmux sizes the panes of a mirror itself: this size is the one it gave.
+	if c := r.h.connection(); c != nil && bound && r.h.mirror == nil {
 		_ = c.Send(nil, resizeWindow(window, cols, rows))
 	}
 }
@@ -120,8 +121,17 @@ func (r *remote) Close() {
 		return
 	}
 	r.closed = true
-	bound, started, window := r.bound, r.started, r.window
+	bound, started, window, pane := r.bound, r.started, r.window, r.pane
 	r.mu.Unlock()
+	if r.h.mirror != nil {
+		// A pane of a mirror shares its window with others: only the pane goes, and tmux reports the new structure.
+		if c := r.h.connection(); c != nil && bound {
+			_ = c.Send(nil, tmuxctl.Cmd{"kill-pane", "-t", pane})
+			return
+		}
+		r.finish(-1, "closed")
+		return
+	}
 	if c := r.h.connection(); c != nil && bound {
 		// The window's close notification takes the pane away.
 		_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", window})

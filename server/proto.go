@@ -27,6 +27,9 @@ const (
 	OpHosts      = "hosts"
 	OpConnect    = "connect"
 	OpDisconnect = "disconnect"
+	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
+	OpRemoteSessions = "remote-sessions"
+	OpMirror         = "mirror"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
