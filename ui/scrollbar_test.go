@@ -30,7 +30,7 @@ func TestAPaneWithHistoryShowsAScrollbar(t *testing.T) {
 
 	r.typeLine("i=0; while [ $i -lt 58 ]; do echo line-$i; i=$((i+1)); done")
 	r.shows("line-57")
-	r.eventually(func() bool { return pane.Info().History == 50 }, "the history never filled")
+	r.historyFills(pane, 50)
 	assert.Equal(t, "│││││││││█", r.gutterColumn(), "the live screen is the end of the bar")
 
 	pane.ScrollTo(50)
@@ -44,7 +44,7 @@ func TestThePointerMovesAPanesScrollbar(t *testing.T) {
 	pane := r.mux.ActivePane(r.session)
 	r.typeLine("i=0; while [ $i -lt 58 ]; do echo line-$i; i=$((i+1)); done")
 	r.shows("line-57")
-	r.eventually(func() bool { return pane.Info().History == 50 }, "the history never filled")
+	r.historyFills(pane, 50)
 	bar := r.width - 1
 
 	// A press on the track brings the thumb under the pointer.
