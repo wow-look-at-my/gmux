@@ -21,7 +21,7 @@ func fakeTic(t *testing.T, script string) string {
 
 func TestInstallHandsTheEntryToTic(t *testing.T) {
 	t.Serial("the test replaces the search path of the process")
-	dir := fakeTic(t, `echo "$1" > "$(dirname "$0")/flag"; /bin/cp "$2" "$(dirname "$0")/source"`)
+	dir := fakeTic(t, `echo "$1" > "${0%/*}/flag"; /bin/cp "$2" "${0%/*}/source"`)
 	name, err := Install()
 	require.NoError(t, err)
 	assert.Equal(t, "gmux-256color", name)

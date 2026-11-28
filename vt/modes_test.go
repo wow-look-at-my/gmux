@@ -39,6 +39,8 @@ func TestPrivateModes(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			// A screen measures by grapheme cluster until it is told the terminal does not.
+			tt.want.Clusters = true
 			assert.Equal(t, tt.want, feed(10, 3, tt.in).Modes())
 		})
 	}

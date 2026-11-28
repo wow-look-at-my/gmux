@@ -270,6 +270,7 @@ func TestTheGroupsHoldTheCommands(t *testing.T) {
 }
 
 func TestThePanesTermIsGmuxsOwnWhereItCanBeInstalled(t *testing.T) {
+	t.Serial("the test replaces the seam that installs the terminfo entry")
 	newHarness(t)
 	var logged []string
 	logf := func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }

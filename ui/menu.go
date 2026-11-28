@@ -160,13 +160,15 @@ func (c *Client) paneMenu(x, y int) {
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
-		{"Previous prompt", "prompt:-1"},
-		{"Copy last output", "copy-output"},
 	}
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
 	}
-	items = append(items, menuItem{"Close pane", "kill-pane"})
+	items = append(items,
+		menuItem{"Previous prompt", "prompt:-1"},
+		menuItem{"Copy last output", "copy-output"},
+		menuItem{"Close pane", "kill-pane"},
+	)
 	c.openMenu("pane", x, y, items)
 }
 

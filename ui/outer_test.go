@@ -147,7 +147,11 @@ func TestThePaneHearsOfTheTerminalsFocus(t *testing.T) {
 	l.shows("^[[O^[[I")
 
 	// The focus follows the pane that has it.
+	first := l.mux.ActivePane(l.session)
+	t.Logf("before the split: %q", first.Capture())
 	require.NoError(t, l.mux.Split(l.session, 0, mux.Spawn{}))
+	require.Eventually(t, func() bool { return strings.Contains(first.Capture(), "^[[O^[[I^[[O") },
+		wait, 5*time.Millisecond, "the pane that lost the focus hears of it: %q", first.Capture())
 	l.mux.StepPane(l.session, 1)
 	l.shows("^[[O^[[I^[[O^[[I")
 }
