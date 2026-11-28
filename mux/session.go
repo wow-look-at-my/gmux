@@ -100,9 +100,7 @@ func (s *Session) window() *Window {
 func (m *Mux) addWindow(s *Session, spawn Spawn) (*Window, error) {
 	m.nextID.window++
 	w := &Window{ID: m.nextID.window, session: s, panes: map[layout.ID]*Pane{}}
-	if spawn.Dir == "" {
-		spawn.Dir = m.dirFor(s)
-	}
+	spawn = m.place(s, spawn)
 	p, err := m.startPane(w, spawn, s.cols, s.rows)
 	if err != nil {
 		return nil, err
@@ -117,17 +115,35 @@ func (m *Mux) addWindow(s *Session, spawn Spawn) (*Window, error) {
 	return w, nil
 }
 
-// dirFor is the directory a new pane of the session starts in: where the active pane's program is, else where the
-// session started. The caller holds the lock.
-func (m *Mux) dirFor(s *Session) string {
+// place settles where a new pane of the session runs. An empty host is the active pane's. An empty directory is
+// where the active pane's program is, when it runs on the same host, else where the session started, on this
+// machine. The caller holds the lock.
+func (m *Mux) place(s *Session, spawn Spawn) Spawn {
+	var active *Pane
 	if w := s.window(); w != nil {
-		if p := w.panes[w.active]; p != nil {
-			if dir := p.Dir(); dir != "" {
-				return dir
-			}
+		active = w.panes[w.active]
+	}
+	switch spawn.Host {
+	case LocalHost:
+		spawn.Host = ""
+	case "":
+		if active != nil {
+			spawn.Host = active.backend.Host()
 		}
 	}
-	return s.dir
+	if spawn.Dir != "" {
+		return spawn
+	}
+	if active != nil && active.backend.Host() == spawn.Host {
+		if dir := active.Dir(); dir != "" {
+			spawn.Dir = dir
+			return spawn
+		}
+	}
+	if spawn.Host == "" {
+		spawn.Dir = s.dir
+	}
+	return spawn
 }
 
 // show makes the window at index the session's active one. The caller holds the lock.

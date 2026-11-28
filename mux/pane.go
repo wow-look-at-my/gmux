@@ -52,6 +52,9 @@ type Pane struct {
 
 // startPane starts a program on a new terminal of the given size. The caller holds the multiplexer's lock.
 func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
+	if spawn.Host != "" {
+		return m.startRemote(w, spawn, cols, rows)
+	}
 	cmd := pty.Command{Dir: spawn.Dir, Cols: cols, Rows: rows}
 	if len(spawn.Command) > 0 {
 		cmd.Path, cmd.Args = spawn.Command[0], spawn.Command[1:]
@@ -75,6 +78,33 @@ func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
 		return nil, err
 	}
 	p.attach(backend)
+	p.mu.Unlock()
+	p.run()
+	return p, nil
+}
+
+// startRemote starts a program on another host. The pane exists at once and shows the link until the host
+// answers. The caller holds the multiplexer's lock.
+func (m *Mux) startRemote(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
+	if m.cfg.Hosts == nil {
+		return nil, errors.New("this server starts programs on no other host")
+	}
+	command := spawn.Host
+	if len(spawn.Command) > 0 {
+		command = filepath.Base(spawn.Command[0])
+	}
+	p := m.newPane(w, cols, rows, spawn.Dir, command)
+	remote := RemoteSpawn{
+		Command: spawn.Command, Dir: spawn.Dir, Env: []string{"TERM=" + m.cfg.Term}, Cols: cols, Rows: rows,
+	}
+	p.mu.Lock()
+	backend, err := m.cfg.Hosts.Spawn(spawn.Host, remote, p)
+	if err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	p.attach(backend)
+	p.link = LinkInfo{Host: spawn.Host, State: LinkStarting, Since: time.Now()}
 	p.mu.Unlock()
 	p.run()
 	return p, nil
@@ -392,6 +422,7 @@ func (p *Pane) Info() PaneInfo {
 	info := PaneInfo{
 		ID: p.ID, Command: p.process.Name, Dir: p.process.Dir, Title: p.screen.Title(),
 		Cols: p.cols, Rows: p.rows, Offset: p.offset, History: p.screen.HistoryLen(),
+		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message,
 	}
 	if info.Command == "" {
 		info.Command = p.command

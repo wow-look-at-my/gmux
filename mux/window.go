@@ -64,9 +64,7 @@ func (m *Mux) Split(s *Session, dir layout.Dir, spawn Spawn) error {
 	if (dir == layout.Columns && rect.W < minSplit) || (dir == layout.Rows && rect.H < minSplit) {
 		return fmt.Errorf("the pane is too small to split")
 	}
-	if spawn.Dir == "" {
-		spawn.Dir = m.dirFor(s)
-	}
+	spawn = m.place(s, spawn)
 	p, err := m.startPane(w, spawn, max(1, rect.W/2), max(1, rect.H/2))
 	if err != nil {
 		return err

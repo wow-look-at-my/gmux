@@ -79,3 +79,22 @@ type Console interface {
 	Draw(fn func(Frame))
 	Input(b []byte)
 }
+
+// LocalHost names this machine in a Spawn. An empty host there means the host of the active pane.
+const LocalHost = "local"
+
+// RemoteSpawn is a program to start on another host.
+type RemoteSpawn struct {
+	// Command is the program and its arguments. Empty runs the host's shell.
+	Command []string
+	// Dir is the working directory on the host. Empty is the host's choice.
+	Dir string
+	// Env is what the pane sets for the program. It is never the client's environment.
+	Env        []string
+	Cols, Rows int
+}
+
+// Hosts starts programs on other hosts.
+type Hosts interface {
+	Spawn(host string, spawn RemoteSpawn, sink Sink) (Backend, error)
+}

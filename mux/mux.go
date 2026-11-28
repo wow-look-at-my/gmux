@@ -28,6 +28,8 @@ type Config struct {
 	Socket string
 	// Gutter is the columns at the right edge of every pane that its terminal does not use.
 	Gutter int
+	// Hosts starts programs on other hosts. Nil keeps every pane on this machine.
+	Hosts Hosts
 }
 
 // DefaultTerm is the terminal type a pane's program is told it runs on.
@@ -119,8 +121,10 @@ func (m *Mux) emit(event Event) {
 type Spawn struct {
 	// Command is the program and its arguments. Empty runs the shell.
 	Command []string
-	// Dir is the working directory. Empty takes the active pane's, or the session's.
+	// Dir is the working directory. Empty takes the active pane's when it runs on the same host, or the session's.
 	Dir string
+	// Host is where the program runs: LocalHost, or the name of another host. Empty is the active pane's host.
+	Host string
 }
 
 // SessionOptions describe a session to create.
