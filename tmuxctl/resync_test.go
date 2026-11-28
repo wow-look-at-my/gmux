@@ -253,8 +253,12 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
 		pane := floodPane(t, l, f, slowFlood)
 
-		// The reader holds still for longer than pause-after, so tmux stops sending the pane's output.
-		time.Sleep(2500 * time.Millisecond)
+		// The reader holds still, so tmux keeps the pane's output.
+		held := time.Now()
+		require.Eventually(t, func() bool {
+			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))
+			return lines >= floodLines/2 && time.Since(held) > 2500*time.Millisecond
+		}, wait, 50*time.Millisecond, "the flood never made enough output to fill the reader's pipe")
 		close(release)
 		paused := "pause " + pane
 		require.Eventually(t, func() bool {
