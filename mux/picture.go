@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
@@ -123,7 +124,7 @@ func (p *Pane) Pictures(known func(key uint32) bool) []vt.Picture {
 	}
 	frame := Frame{Screen: p.screen, Offset: p.offset}
 	var found []vt.Picture
-	seen := map[uint32]bool{}
+	seen := set.New[uint32]()
 	for y := range p.rows {
 		var left vt.PictureCell
 		for _, c := range frame.Row(y) {
@@ -133,10 +134,10 @@ func (p *Pane) Pictures(known func(key uint32) bool) []vt.Picture {
 			}
 			at, ok := p.screen.PictureAt(c, left)
 			left = at
-			if !ok || seen[at.Key] {
+			if !ok || seen.Contains(at.Key) {
 				continue
 			}
-			seen[at.Key] = true
+			seen.Add(at.Key)
 			if known(at.Key) {
 				continue
 			}

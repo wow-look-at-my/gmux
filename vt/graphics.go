@@ -7,6 +7,7 @@ import (
 	"compress/zlib"
 	"encoding/base64"
 	"encoding/binary"
+	"github.com/wow-look-at-my/go-containers/set"
 	"io"
 	"strconv"
 )
@@ -644,12 +645,12 @@ func (s *Screen) deletePictures(cmd *command) {
 func (s *Screen) sweepPictures(hard bool) {
 	g := &s.gfx
 	g.sincePlace = 0
-	live := map[uint32]bool{}
+	live := set.New[uint32]()
 	rows := func(rows [][]Cell) {
 		for _, row := range rows {
 			for i := range row {
 				if row[i].r == placed {
-					live[colourNumber(row[i].Style.Fg)] = true
+					live.Add(colourNumber(row[i].Style.Fg))
 				}
 			}
 		}
@@ -658,7 +659,7 @@ func (s *Screen) sweepPictures(hard bool) {
 	rows(s.alt.rows)
 	rows(s.hist.lines)
 	for key, p := range g.pictures {
-		if !p.virtual && !live[key] {
+		if !p.virtual && !live.Contains(key) {
 			s.dropPicture(key)
 		}
 	}

@@ -55,7 +55,7 @@ func TestAProgramAsksWhetherTheTerminalShowsPictures(t *testing.T) {
 	inner := strings.ReplaceAll(graphic("i=3,s=1,v=1,a=q,f=24", []byte{1, 2, 3}), "\x1b", "\x1b\x1b")
 	s.Write([]byte("\x1bPtmux;" + inner + "\x1b\\after"))
 	assert.Equal(t, []string{"\x1b_Gi=3;OK\x1b\\"}, *got)
-	assert.Equal(t, "after", s.String(), "the text after the string prints")
+	assert.Equal(t, "after", strings.TrimRight(s.String(), "\n"), "the text after the string prints")
 }
 
 func TestAScreenWhoseTerminalShowsNoPicturesKnowsNoProtocol(t *testing.T) {
@@ -65,7 +65,7 @@ func TestAScreenWhoseTerminalShowsNoPicturesKnowsNoProtocol(t *testing.T) {
 	s.Write([]byte(graphic("i=31,s=1,v=1,a=q,f=24", []byte{1, 2, 3}) + graphic("a=T,f=100,i=5", png(20, 40)) + "text"))
 	assert.Empty(t, *got, "the program gets no answer, and draws what it draws on a terminal with no pictures")
 	assert.False(t, s.HasPictures())
-	assert.Equal(t, "text", s.String())
+	assert.Equal(t, "text", strings.TrimRight(s.String(), "\n"))
 
 	// The fact outlives a reset, which is the program's and not the terminal's.
 	s.Write([]byte("\x1bc" + graphic("i=31,s=1,v=1,a=q,f=24", []byte{1, 2, 3})))

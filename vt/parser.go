@@ -45,9 +45,9 @@ type parser struct {
 	kind byte
 	// nested counts the strings of a multiplexer that are being run inside one another.
 	nested int
-	u8      [utf8.UTFMax]byte
-	u8n     int
-	u8need  int
+	u8     [utf8.UTFMax]byte
+	u8n    int
+	u8need int
 }
 
 // Write feeds program output. It always returns len(p), nil.

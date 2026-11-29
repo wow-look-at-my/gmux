@@ -16,8 +16,8 @@ type localBackend struct {
 	done chan struct{}
 
 	// size guards the size of the terminal: its cells, and the pixels of one cell.
-	size                   sync.Mutex
-	cols, rows             int
+	size                  sync.Mutex
+	cols, rows            int
 	cellWidth, cellHeight int
 }
 
