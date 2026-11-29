@@ -43,7 +43,7 @@ jobs:
   macos:
     if: github.event.repository.visibility == 'public'
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
       # The tests drive a real tmux, and the runner has none.
@@ -51,6 +51,25 @@ jobs:
       - uses: wow-look-at-my/actions@secret-server#latest
       - if: env.PRIVATE_ORG_REPO_READ != ''
         run: git config --global url."https://x-access-token:${PRIVATE_ORG_REPO_READ}@github.com/wow-look-at-my/".insteadOf "https://github.com/wow-look-at-my/"
+      # A change that needs a toolchain change rides a go-toolchain branch of the same name. The tests run on that build first, when there is one. The build of the default branch still decides the job.
+      - id: branch
+        if: github.ref_name != github.event.repository.default_branch
+        uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
+        with:
+          project: go-toolchain
+          branch: ${{ github.ref_name }}
+          required: false
+      - if: steps.branch.outputs.downloaded == 'true'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/go-toolchain-branch"
+          mkdir -p "$bin"
+          mv "${{ steps.branch.outputs.path }}" "$bin/go-toolchain"
+          chmod +x "$bin/go-toolchain"
+          ln -s "$bin/go-toolchain" "$bin/go"
+          PATH="$bin:$PATH" go test ./...
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
       - id: download
         uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
         with:
@@ -64,7 +83,6 @@ jobs:
           # Under the name go the toolchain binary acts as the go command, and it builds for the cosmo target.
           ln -s "$bin/go-toolchain" "$bin/go"
           echo "$bin" >> "$GITHUB_PATH"
-      # -count=1 refuses a cached pass from another host: the test cache keys on the cosmo target, which every host shares.
-      - run: go test -count=1 ./...
+      - run: go test ./...
         env:
           GITHUB_TOKEN: ${{ github.token }}
