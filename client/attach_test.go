@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -134,6 +135,36 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	case <-time.After(ttytest.Wait):
 		t.Fatal("the server outlived its last session")
 	}
+}
+
+// The client and the terminal talk past the frame: the key reports, the focus, and the name of the window.
+func TestAttachTalksToTheTerminal(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	done := attach(socket, server.Request{Create: true, Name: "talk", Env: env()}, term)
+	term.Shows(" talk ")
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == vt.KeysDisambiguate && modes.FocusEvents && modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the client asks for plain key reports, the focus and the colour scheme")
+	require.Eventually(t, func() bool { return strings.HasSuffix(term.Title(), " — talk") },
+		ttytest.Wait, 10*time.Millisecond, "the window is named after the session: %q", term.Title())
+
+	// A program that asks for more gets it from the terminal, and reads a key the form cannot say.
+	term.Send("printf '\\033[>3u'; stty raw -echo; echo reader-is-\"up\"; cat -v\r")
+	term.Shows("reader-is-up")
+	require.Eventually(t, func() bool { return term.Modes().Keyboard == vt.KeysDisambiguate|vt.KeysEvents },
+		ttytest.Wait, 10*time.Millisecond, "the terminal is asked for what the program reads")
+	term.Send("\x1b[13;2u\x1b[97;5:3u\x1b[O")
+	term.Shows("^[[13;2u^[[97;5:3u")
+
+	term.Send("\x02d")
+	r := await(t, done)
+	require.NoError(t, r.err)
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == 0 && !modes.FocusEvents && !modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the terminal gets its keys back")
 }
 
 func TestATerminalThatGoesAwayStopsCountingForTheSize(t *testing.T) {

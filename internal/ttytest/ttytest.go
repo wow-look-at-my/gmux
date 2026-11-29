@@ -35,6 +35,8 @@ func Open(t testing.TB, cols, rows int) *Screen {
 	master, slave, err := pty.Open(cols, rows)
 	require.NoError(t, err)
 	s := &Screen{t: t, master: master, TTY: slave, vt: vt.New(cols, rows, vt.Options{})}
+	// The terminal answers what the program on it asks, as a real one does.
+	s.vt.OnReply(func(b []byte) { _, _ = master.Write(b) })
 	t.Cleanup(func() {
 		master.Close()
 		slave.Close()
@@ -78,6 +80,13 @@ func (s *Screen) Modes() vt.Modes {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.vt.Modes()
+}
+
+// Title is the name the program on the terminal gave its window.
+func (s *Screen) Title() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.vt.Title()
 }
 
 // CursorVisible reports whether the cursor shows.

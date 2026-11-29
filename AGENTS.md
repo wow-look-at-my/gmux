@@ -30,6 +30,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
+- `terminfo/` — the terminfo entry of a pane, and its install with `tic`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
@@ -59,6 +60,11 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
+- `Client.sync` (`ui/outer.go`) runs after every message. It is the one place that tells the outer terminal of a change: title, directory, progress, key reports, focus.
+- What the outer terminal reports goes to the multiplexer (`mux/terminal.go`), and every pane answers from it. A fact nobody reported gets no answer.
+- A pane's keys take the form its program asked for (`keys.Encode`). The outer terminal is asked for those reports and no more (`keys.Outer`).
+- A key with no prefix is an entry of `ui.direct`. `gmux ghostty config` prints that same list.
+- A mark of a shell is on the cell that was printed after it (`vt.Cell.Mark`). It moves with the text.
 
 ## Tests
 

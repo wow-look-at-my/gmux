@@ -30,7 +30,9 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 	id := s.nextID
 	s.mu.Unlock()
 
-	options := ui.Options{Mux: s.mux, Session: session, ID: id, Light: req.Light, Hosts: s.hosts}
+	options := ui.Options{
+		Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme, Hosts: s.hosts,
+	}
 	if s.stats != nil {
 		options.Stats = s.stats
 	}
@@ -40,9 +42,9 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 		return
 	}
 	// The terminal is the client's, so what it can show is read from the client's environment.
-	program, err := tml.NewProgram(client.View(), client, tml.ProgramOptions{
-		Input: files[0], Output: files[1], Env: lookup(req.Env), HostSignals: true,
-	})
+	programOptions := ui.ProgramOptions()
+	programOptions.Input, programOptions.Output, programOptions.Env = files[0], files[1], lookup(req.Env)
+	program, err := tml.NewProgram(client.View(), client, programOptions)
 	if err != nil {
 		fail(err)
 		return

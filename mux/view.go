@@ -199,6 +199,11 @@ func (p *Pane) SelectedText() string {
 	if !ok {
 		return ""
 	}
+	return p.text(start, end)
+}
+
+// text is the text from one cell to another, both included. The caller holds the lock.
+func (p *Pane) text(start, end Point) string {
 	var out strings.Builder
 	for line := start.Line; line <= end.Line; line++ {
 		cells := p.cells(line)
