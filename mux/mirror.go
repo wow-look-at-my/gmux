@@ -276,7 +276,7 @@ func (m *Mux) mirrorLeaf(s *Session, w *Window, n, cols, rows int, panes map[lay
 		if p.window != nil {
 			delete(p.window.panes, layout.ID(p.ID))
 		}
-		p.window = w
+		p.setWindows(w)
 	}
 	panes[layout.ID(p.ID)] = p
 	return p, nil

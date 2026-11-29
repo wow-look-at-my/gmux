@@ -45,7 +45,7 @@ func (p *Pane) Replace(snap Snapshot) {
 	p.sel = selection{}
 	p.syncSince = time.Time{}
 	p.mu.Unlock()
-	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+	p.tell(Event{Kind: Changed})
 }
 
 // Tap calls fn with each piece of the program's output, under the pane's lock, once the screen took it. fn must not
@@ -78,7 +78,7 @@ func (p *Pane) Link(info LinkInfo) {
 	p.mu.Lock()
 	p.link = info
 	p.mu.Unlock()
-	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+	p.tell(Event{Kind: Changed})
 }
 
 // Wake asks for a frame of the pane.

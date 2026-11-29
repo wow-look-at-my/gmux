@@ -29,6 +29,7 @@ The commands are in groups. A group with no command after it lists its commands.
 | `z` `x` | zoom the pane, close the pane |
 | `f` `F` | float a new pane, float or tile the pane in focus |
 | `!` `m` | move the pane to a new window, or to any window of any session |
+| `L` | show the pane in another window or session too |
 | `b` `B` | type into this pane with the others you add, stop typing into many |
 | `[` | scroll back |
 | `d` | detach |
@@ -53,6 +54,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
 - A floating pane sits over the tiled panes, in a frame with round corners. Drag its frame to move it, and its right or bottom edge to size it. Let it go on a tab to move it into that window. It runs on any host, and comes back on a restore.
 - A pane moves to another window or session from the keys, its menu or `gmux pane move`. Its program keeps running, on whatever host it runs.
+- One pane can show in several windows and sessions at once (`ctrl+b L`, `gmux pane share`). One program runs: keys from any place reach it, and its terminal fits the smallest place on screen. A shared pane shows `⧉`. "Remove from here" in its menu takes it out of one window. Closing a session or window that only shows it leaves it running in the others.
 - Panes you add with `ctrl+b b` take each other's keys and pastes, in any window or session, on any host. Each shows `⇉`, and `⇉N` on the window row counts them: click it to stop.
 - Drag in a pane to select text. The selection is copied when the button comes up, and the middle button pastes it.
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
@@ -67,6 +69,7 @@ gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
 gmux pane float -t build -- htop    # htop in a pane over the window
 gmux pane move -t build --to work   # move the pane in focus to a new window of work
+gmux pane share -t build --to work  # show it in a new window of work as well
 ```
 
 ## Remote hosts

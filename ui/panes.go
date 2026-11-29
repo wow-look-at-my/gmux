@@ -42,14 +42,14 @@ type paneStyles struct {
 	// down is the note on a pane whose host is out of reach, and ask the note on one whose host waits for the user.
 	down, ask cell.Style
 	// typing is the mark on a pane that takes the keys typed into the others of its set.
-	typing cell.Style
+	typing, shared cell.Style
 }
 
 // setTheme takes the colours of the window's marks from the view's theme.
 func (w *panes) setTheme(theme cell.Palette) error {
 	names := []string{
 		"paneLine", "paneLineActive", "paneBeyond", "scrollNoteText", "scrollNote",
-		"linkNoteText", "linkNote", "linkAskText", "linkAsk", "typingNoteText", "typingNote",
+		"linkNoteText", "linkNote", "linkAskText", "linkAsk", "typingNoteText", "typingNote", "sharedNoteText", "sharedNote",
 	}
 	colors := make([]cell.Color, len(names))
 	for i, name := range names {
@@ -67,6 +67,7 @@ func (w *panes) setTheme(theme cell.Palette) error {
 		down:   cell.Style{Fg: colors[5], Bg: colors[6]}.Bold(true),
 		ask:    cell.Style{Fg: colors[7], Bg: colors[8]}.Bold(true),
 		typing: cell.Style{Fg: colors[9], Bg: colors[10]}.Bold(true),
+		shared: cell.Style{Fg: colors[11], Bg: colors[12]}.Bold(true),
 	}
 	return nil
 }
@@ -189,8 +190,12 @@ func (w *panes) dividers(c cell.Canvas, view mux.WindowView) {
 	}
 }
 
-// typingMark marks a pane that takes the keys typed into the others of its set.
-const typingMark = " ⇉ "
+// typingMark marks a pane that takes the keys typed into the others of its set, and sharedMark one that other
+// windows show too.
+const (
+	typingMark = " ⇉ "
+	sharedMark = " ⧉ "
+)
 
 // Gutter is the columns a pane keeps free at its right edge, for its scrollbar.
 const Gutter = 1
@@ -224,15 +229,25 @@ func (w *panes) pane(c cell.Canvas, pane mux.PaneView, gutter int) {
 			w.console(c, f.Link, pane.Active, width, height)
 			return
 		}
-		for y := range height {
+		cols, rows := f.Screen.Size()
+		for y := range min(height, rows) {
 			w.row(c, f, y, y, width)
 		}
 		if gutter > 0 {
 			w.scrollbar(c, f, pane.Active, width, height)
 		}
+		// A terminal smaller than its place here fits a smaller place in another window. The rest is a dotted field.
+		if cols < width || rows < height {
+			c.Repeat(cols, 0, width-cols, height, "·", w.look.fill)
+			c.Repeat(0, rows, min(cols, width), height-rows, "·", w.look.fill)
+		}
+		// The top right corner holds the notes on the link and the history, so the marks take the left.
+		mark := 0
 		if pane.Typing {
-			// The top right corner holds the notes on the link and the history, so this mark takes the left.
-			c.Text(0, 0, typingMark, w.look.typing)
+			mark = c.Text(mark, 0, typingMark, w.look.typing)
+		}
+		if pane.Shared {
+			c.Text(mark, 0, sharedMark, w.look.shared)
 		}
 		// A program out of reach keeps its last screen. The screen is faint, with a note in the top right corner.
 		down := f.Link.State == mux.LinkStale || f.Link.State == mux.LinkStarting

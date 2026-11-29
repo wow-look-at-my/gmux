@@ -356,7 +356,7 @@ func (s *Server) answer(req Request) (Response, error) {
 		err = s.sendKeys(session, req)
 	case OpFloat:
 		err = s.mux.FloatPane(session, mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host})
-	case OpMove:
+	case OpMove, OpShare:
 		err = s.move(session, req)
 	default:
 		err = fmt.Errorf("unknown request %q", req.Op)
@@ -364,7 +364,7 @@ func (s *Server) answer(req Request) (Response, error) {
 	return resp, err
 }
 
-// move moves the pane in focus of a session where a request says.
+// move moves the pane in focus of a session where a request says, or shows it there too for OpShare.
 func (s *Server) move(from *mux.Session, req Request) error {
 	to := from
 	if req.To != "" {
@@ -376,6 +376,9 @@ func (s *Server) move(from *mux.Session, req Request) error {
 	pane := s.mux.ActivePane(from)
 	if pane == nil {
 		return fmt.Errorf("session %s has ended", from.Name)
+	}
+	if req.Op == OpShare {
+		return s.mux.SharePane(pane, to, req.Window-1)
 	}
 	return s.mux.MovePane(pane, to, req.Window-1)
 }

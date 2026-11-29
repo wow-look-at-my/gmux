@@ -40,6 +40,8 @@ tests:
 			- "  send "
 			- "  capture "
 			- "  float "
+			- "  move "
+			- "  share "
 		"!stdout":
 			- "  run "
 
@@ -352,6 +354,15 @@ tests:
 			- "a: "
 		stderr:
 			- "no such window"
+
+	- desc: pane share shows one program in two sessions, and keys typed in one reach it in both
+	  cmd: dats/with-socket.sh 'gmux session new -d -s a -- sh -c "stty -echo; echo ready; exec cat" && gmux session new -d -s b && gmux pane share -t a --to b && gmux session list && gmux pane send -t b -l from-b && gmux pane send -t b Enter && shows a from-b | grep -c "^from-b"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "a: 1 windows"
+			- "b: 2 windows"
+			- "\n1\n"
 
 	- desc: a pane on a host moves into a session here, and its program keeps running there
 	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s remote --host t -- sh -c "stty -echo; echo on-the-host; exec cat" && shows remote on-the-host >/dev/null && gmux session new -d -s here && gmux pane move -t remote --to here && gmux session list && gmux pane send -t here -l came-along && gmux pane send -t here Enter && shows here came-along | grep -c "^came-along" && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'

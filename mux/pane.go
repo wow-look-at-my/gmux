@@ -26,9 +26,12 @@ const drainGrace = 50 * time.Millisecond
 
 // Pane is one program on a terminal.
 type Pane struct {
-	ID      int
-	mux     *Mux
-	window  *Window
+	ID  int
+	mux *Mux
+	// window is the pane's own window: the first of windows. The multiplexer's lock guards it.
+	window *Window
+	// windows is every window that shows the pane, its own first.
+	windows atomic.Pointer[[]*Window]
 	backend Backend
 
 	// visible is set while the pane's window is the one its session shows.
@@ -117,9 +120,10 @@ func (m *Mux) startRemote(w *Window, spawn Spawn, cols, rows int) (*Pane, error)
 func (m *Mux) newPane(w *Window, cols, rows int, startDir, command string) *Pane {
 	m.nextID.pane++
 	p := &Pane{
-		ID: m.nextID.pane, mux: m, window: w, cols: cols, rows: rows,
+		ID: m.nextID.pane, mux: m, cols: cols, rows: rows,
 		startDir: startDir, command: command, inSignal: make(chan struct{}, 1),
 	}
+	p.setWindows(w)
 	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback})
 	p.bind(p.screen)
 	return p
@@ -134,12 +138,9 @@ func (p *Pane) attach(b Backend) {
 // bind points a screen's callbacks at the pane. A screen answers the program's queries only when its backend
 // does not answer them itself. The caller holds the pane's lock, or has the screen to itself.
 func (p *Pane) bind(screen *vt.Screen) {
-	session := p.window.session
 	screen.OnBell(p.bell)
-	screen.OnTitle(func(string) { p.mux.emit(Event{Kind: Changed, Session: session}) })
-	screen.OnClipboard(func(data []byte) {
-		p.mux.emit(Event{Kind: Clipboard, Session: session, Text: string(data)})
-	})
+	screen.OnTitle(func(string) { p.tell(Event{Kind: Changed}) })
+	screen.OnClipboard(func(data []byte) { p.tell(Event{Kind: Clipboard, Text: string(data)}) })
 	screen.OnReply(nil)
 	if p.backend != nil && p.backend.Answers() {
 		screen.OnReply(p.Input)
@@ -192,18 +193,44 @@ func (p *Pane) holdsFrame() bool {
 // output tells the watchers a pane drew. Output nobody can see marks its window instead, one time.
 func (m *Mux) output(p *Pane) {
 	if p.visible.Load() {
-		m.emit(Event{Kind: Dirty, Session: p.window.session})
+		p.tell(Event{Kind: Dirty})
 		return
 	}
-	if !p.window.activity.Swap(true) {
-		m.emit(Event{Kind: Changed, Session: p.window.session})
+	if ws := p.shownIn(); len(ws) > 0 && !ws[0].activity.Swap(true) {
+		m.emit(Event{Kind: Changed, Session: ws[0].session})
 	}
 }
 
 // bell marks the pane's window when it rings out of sight.
 func (p *Pane) bell() {
-	if !p.visible.Load() && !p.window.bell.Swap(true) {
-		p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && !ws[0].bell.Swap(true) {
+		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
+	}
+}
+
+// setWindows records the windows that show the pane, its own first. The caller holds the multiplexer's lock.
+func (p *Pane) setWindows(ws ...*Window) {
+	ws = append([]*Window(nil), ws...)
+	p.windows.Store(&ws)
+	p.window = ws[0]
+}
+
+// shownIn is every window that shows the pane, its own first.
+func (p *Pane) shownIn() []*Window {
+	if ws := p.windows.Load(); ws != nil {
+		return *ws
+	}
+	return nil
+}
+
+// tell sends an event about the pane to each session with a window that shows it.
+func (p *Pane) tell(event Event) {
+	ws := p.shownIn()
+	for i, w := range ws {
+		if !slices.ContainsFunc(ws[:i], func(other *Window) bool { return other.session == w.session }) {
+			event.Session = w.session
+			p.mux.emit(event)
+		}
 	}
 }
 

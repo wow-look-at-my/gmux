@@ -29,6 +29,8 @@ const (
 	OpFloat = "float"
 	// OpMove moves the pane in focus of the session Target names to window. Window of the session To names.
 	OpMove = "move"
+	// OpShare shows the pane in focus of the session Target names in window Window of the session To names too.
+	OpShare = "share"
 	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
 	OpHosts      = "hosts"
 	OpConnect    = "connect"

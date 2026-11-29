@@ -61,6 +61,8 @@ type SavedPane struct {
 	Host string    `json:"host,omitempty"`
 	Key  string    `json:"key,omitempty"`
 	Dir  string    `json:"dir,omitempty"`
+	// Shared marks the pane written out with this id in an earlier window, which this window shows too.
+	Shared bool `json:"shared,omitempty"`
 }
 
 // Save writes out every session that holds a program on another host.
@@ -68,27 +70,35 @@ func (m *Mux) Save() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	state := State{Sessions: []SavedSession{}}
+	written := map[*Pane]bool{}
 	for _, s := range m.sessions {
 		if s.mirror != nil {
 			state.Mirrors = append(state.Mirrors, SavedMirror{Name: s.Name, Host: s.mirror.Host, Target: s.mirror.Target})
 			continue
 		}
-		if saved, ok := s.save(); ok {
-			state.Sessions = append(state.Sessions, saved)
+		saved, ok, panes := s.save(written)
+		if !ok {
+			continue
+		}
+		state.Sessions = append(state.Sessions, saved)
+		for _, p := range panes {
+			written[p] = true
 		}
 	}
 	return state
 }
 
-// save writes out a session, and reports whether it holds a program on another host. The caller holds the
+// save writes out a session, and reports whether it holds a program on another host, and which panes it wrote out
+// whole. A pane in written, or one this session wrote out already, is written as shared. The caller holds the
 // multiplexer's lock.
-func (s *Session) save() (SavedSession, bool) {
+func (s *Session) save(written map[*Pane]bool) (SavedSession, bool, []*Pane) {
 	if s.mirror != nil {
 		// tmux keeps a mirrored session, and the user attaches to it again by name.
-		return SavedSession{}, false
+		return SavedSession{}, false, nil
 	}
 	saved := SavedSession{Name: s.Name, Dir: s.dir, Cols: s.cols, Rows: s.rows, Active: s.active}
 	remote := false
+	var whole []*Pane
 	for _, w := range s.windows {
 		window := SavedWindow{Name: w.Name, Named: w.named, Layout: w.tree.Export(), Active: w.active}
 		add := func(id layout.ID) bool {
@@ -96,9 +106,15 @@ func (s *Session) save() (SavedSession, bool) {
 			if p == nil {
 				return false
 			}
+			remote = remote || p.backend.Host() != ""
+			if written[p] || slices.Contains(whole, p) {
+				window.Panes = append(window.Panes, SavedPane{ID: id, Shared: true})
+				return true
+			}
+			whole = append(whole, p)
 			pane := SavedPane{ID: id, Dir: p.Dir()}
 			if host := p.backend.Host(); host != "" {
-				pane.Host, pane.Key, remote = host, p.backend.Key(), true
+				pane.Host, pane.Key = host, p.backend.Key()
 				// The host knows where its program is. A directory read on this machine means nothing there.
 				pane.Dir = p.backend.Process().Dir
 			}
@@ -115,7 +131,7 @@ func (s *Session) save() (SavedSession, bool) {
 		}
 		saved.Windows = append(saved.Windows, window)
 	}
-	return saved, remote
+	return saved, remote, whole
 }
 
 // Restore makes the sessions of a state again. A pane on another host takes back its program. A pane on this
@@ -125,8 +141,9 @@ func (m *Mux) Restore(state State, env []string) (int, error) {
 	defer m.mu.Unlock()
 	var problems []error
 	var restored []*Session
+	panes := map[layout.ID]*Pane{}
 	for _, saved := range state.Sessions {
-		s, err := m.restoreSession(saved, env)
+		s, err := m.restoreSession(saved, env, panes)
 		if err != nil {
 			problems = append(problems, fmt.Errorf("session %s: %w", saved.Name, err))
 		}
@@ -140,9 +157,9 @@ func (m *Mux) Restore(state State, env []string) (int, error) {
 	return len(restored), errors.Join(problems...)
 }
 
-// restoreSession makes one saved session. A session none of whose panes came back is not made. The caller holds
-// the lock.
-func (m *Mux) restoreSession(saved SavedSession, env []string) (*Session, error) {
+// restoreSession makes one saved session. A session none of whose panes came back is not made. panes holds the
+// panes made so far by their saved ids, for a window that shares one. The caller holds the lock.
+func (m *Mux) restoreSession(saved SavedSession, env []string, panes map[layout.ID]*Pane) (*Session, error) {
 	name := saved.Name
 	if name == "" || m.find(name) != nil {
 		name = m.freeName(name)
@@ -159,7 +176,7 @@ func (m *Mux) restoreSession(saved SavedSession, env []string) (*Session, error)
 	}
 	var problems []error
 	for _, saved := range saved.Windows {
-		w, err := m.restoreWindow(s, saved)
+		w, err := m.restoreWindow(s, saved, panes)
 		if err != nil {
 			problems = append(problems, err)
 		}
@@ -176,21 +193,40 @@ func (m *Mux) restoreSession(saved SavedSession, env []string) (*Session, error)
 	return s, errors.Join(problems...)
 }
 
-// restoreWindow makes one saved window with the panes that come back. The caller holds the lock.
-func (m *Mux) restoreWindow(s *Session, saved SavedWindow) (*Window, error) {
+// restoreWindow makes one saved window with the panes that come back. A shared pane is the one an earlier window
+// made. The caller holds the lock.
+func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*Pane) (*Window, error) {
 	m.nextID.window++
 	w := &Window{ID: m.nextID.window, Name: saved.Name, named: saved.Named, session: s, panes: map[layout.ID]*Pane{}}
 	ids := map[layout.ID]layout.ID{}
 	var problems []error
+	var shared []*Pane
 	for _, pane := range saved.Panes {
-		p, err := m.restorePane(w, pane, s.cols, s.rows)
-		if err != nil {
-			problems = append(problems, err)
-			continue
+		p := made[pane.ID]
+		if pane.Shared {
+			if p == nil {
+				problems = append(problems, fmt.Errorf("the pane %d this window shares did not come back", pane.ID))
+				continue
+			}
+			shared = append(shared, p)
+		} else {
+			var err error
+			if p, err = m.restorePane(w, pane, s.cols, s.rows); err != nil {
+				problems = append(problems, err)
+				continue
+			}
+			made[pane.ID] = p
 		}
 		ids[pane.ID] = layout.ID(p.ID)
 		w.panes[layout.ID(p.ID)] = p
 	}
+	defer func() {
+		if w.tree != nil {
+			for _, p := range shared {
+				p.setWindows(append(slices.Clone(p.shownIn()), w)...)
+			}
+		}
+	}()
 	if len(w.panes) == 0 {
 		return nil, errors.Join(problems...)
 	}
@@ -304,7 +340,7 @@ func (m *Mux) AdoptOrphans(host string, orphans []Orphan, env []string) (*Sessio
 			Layout: layout.Node{ID: 1}, Active: 1, Panes: []SavedPane{{ID: 1, Host: host, Key: o.Key}},
 		})
 	}
-	s, err := m.restoreSession(saved, env)
+	s, err := m.restoreSession(saved, env, map[layout.ID]*Pane{})
 	if s != nil {
 		m.emit(Event{Kind: Changed, Session: s})
 	}
@@ -319,7 +355,10 @@ func (m *Mux) Release() {
 	for _, s := range m.sessions {
 		for _, w := range s.windows {
 			for _, p := range w.panes {
-				backends = append(backends, p.backend)
+				// A pane that several windows show has one program.
+				if !slices.Contains(backends, p.backend) {
+					backends = append(backends, p.backend)
+				}
 			}
 		}
 	}

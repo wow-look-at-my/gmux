@@ -29,6 +29,10 @@ func (m *Mux) MovePane(p *Pane, to *Session, index int) error {
 		m.mu.Unlock()
 		return errors.New("a gmux on another host keeps that session's program, and no pane moves in or out of it")
 	}
+	if len(p.shownIn()) > 1 {
+		m.mu.Unlock()
+		return errors.New("the pane shows in more than one window: take it out of the others first")
+	}
 	var target *Window
 	switch {
 	case index >= len(to.windows):
@@ -49,21 +53,21 @@ func (m *Mux) MovePane(p *Pane, to *Session, index int) error {
 		m.mu.Unlock()
 		return errors.New("the pane is alone in its window already")
 	}
-	ended := m.takeOut(p)
+	ended := m.takeOut(from, p)
 	if target == nil {
 		m.nextID.window++
 		w := &Window{ID: m.nextID.window, session: to, panes: map[layout.ID]*Pane{id: p}}
 		w.tree = layout.New(id)
 		w.active, w.previous = id, id
 		w.Name = p.commandName()
-		p.window = w
+		p.setWindows(w)
 		to.windows = append(to.windows, w)
 		m.show(to, len(to.windows)-1)
 	} else {
 		target.zoomed = false
 		target.tree.Split(target.tiled(), layout.Columns, id, false)
 		target.panes[id] = p
-		p.window = target
+		p.setWindows(target)
 		target.focus(id)
 		p.visible.Store(to.window() == target)
 		target.arrange()

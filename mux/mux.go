@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
@@ -302,15 +303,32 @@ func (m *Mux) RenameSession(s *Session, name string) error {
 // KillSession ends every program of a session and removes it.
 func (m *Mux) KillSession(s *Session) {
 	m.mu.Lock()
-	var panes []*Pane
+	var panes, kept []*Pane
 	for _, w := range s.windows {
 		for _, p := range w.panes {
+			if slices.Contains(panes, p) || slices.Contains(kept, p) {
+				continue
+			}
+			// A pane that a window of another session shows too keeps running there.
+			rest := slices.DeleteFunc(slices.Clone(p.shownIn()), func(other *Window) bool { return other.session == s })
+			if len(rest) > 0 {
+				p.setWindows(rest...)
+				kept = append(kept, p)
+				continue
+			}
 			panes = append(panes, p)
 		}
 	}
 	m.dropSession(s)
+	for _, p := range kept {
+		p.visible.Store(p.seen())
+		p.refit()
+	}
 	mirror := s.mirror
 	m.mu.Unlock()
+	for _, p := range kept {
+		p.tell(Event{Kind: Changed})
+	}
 	if mirror != nil {
 		// Closing a mirror lets go of the tmux session, which keeps running on its host.
 		if mirror.waiting != nil {

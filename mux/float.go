@@ -205,7 +205,7 @@ func (w *Window) arrangeFloats(area layout.Rect) {
 			continue
 		}
 		if p := w.panes[f.id]; p != nil {
-			p.resize(max(1, f.rect.W-2*floatBorder-w.session.gutter), max(1, f.rect.H-2*floatBorder))
+			w.fit(p, max(1, f.rect.W-2*floatBorder-w.session.gutter), max(1, f.rect.H-2*floatBorder))
 		}
 	}
 }

@@ -4,6 +4,7 @@ package mux
 
 import (
 	"fmt"
+	"slices"
 	"sync/atomic"
 	"time"
 
@@ -203,6 +204,14 @@ func (m *Mux) show(s *Session, index int) {
 	w.activity.Store(false)
 	w.bell.Store(false)
 	w.arrange()
+	// A pane that other windows show too fits the places now on screen.
+	for _, other := range s.windows {
+		for _, p := range other.panes {
+			if len(p.shownIn()) > 1 {
+				p.refit()
+			}
+		}
+	}
 }
 
 // NewWindow adds a window to a session and shows it.
@@ -333,11 +342,32 @@ func (m *Mux) KillWindow(s *Session, index int) {
 		m.mu.Unlock()
 		return
 	}
-	var panes []*Pane
-	for _, p := range s.windows[index].panes {
-		panes = append(panes, p)
+	w := s.windows[index]
+	var panes, shared []*Pane
+	for _, p := range w.panes {
+		if len(p.shownIn()) > 1 {
+			shared = append(shared, p)
+		} else {
+			panes = append(panes, p)
+		}
+	}
+	// A pane that other windows show too only leaves this, and keeps running there.
+	ended := false
+	for _, p := range shared {
+		ended = m.takeOut(w, p) || ended
+		p.setWindows(slices.DeleteFunc(slices.Clone(p.shownIn()), func(other *Window) bool { return other == w })...)
+		p.visible.Store(p.seen())
+		p.refit()
 	}
 	m.mu.Unlock()
+	for _, p := range shared {
+		p.tell(Event{Kind: Changed})
+	}
+	if ended {
+		m.emit(Event{Kind: Ended, Session: s})
+	} else if len(shared) > 0 {
+		m.emit(Event{Kind: Changed, Session: s})
+	}
 	// Each pane leaves the window as its program ends, and the last one takes the window with it.
 	for _, p := range panes {
 		p.close()
@@ -379,8 +409,18 @@ func (m *Mux) removeWindow(w *Window) (ended bool) {
 // setVisible tells the window's panes whether a client can see them.
 func (w *Window) setVisible(visible bool) {
 	for _, p := range w.panes {
-		p.visible.Store(visible)
+		p.visible.Store(visible || p.seen())
 	}
+}
+
+// seen reports whether a window that shows the pane is the one its session shows. The caller holds the lock.
+func (p *Pane) seen() bool {
+	for _, w := range p.shownIn() {
+		if w.session.window() == w {
+			return true
+		}
+	}
+	return false
 }
 
 // arrange lays the panes out in the session's area and sizes each pane's terminal to its place. The caller holds
@@ -398,8 +438,54 @@ func (w *Window) arrange() {
 	}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			p.resize(max(1, placed.Rect.W-w.session.gutter), placed.Rect.H)
+			w.fit(p, max(1, placed.Rect.W-w.session.gutter), placed.Rect.H)
 		}
 	}
 	w.arrangeFloats(area)
+}
+
+// fit sizes a pane's terminal to its place in this window.
+func (w *Window) fit(p *Pane, cols, rows int) {
+	if len(p.shownIn()) < 2 {
+		p.resize(cols, rows)
+		return
+	}
+	p.refit()
+}
+
+// refit sizes a pane that several windows show to the smallest of its places on screen. With none on screen, its
+// place in its own window decides. The caller holds the lock.
+func (p *Pane) refit() {
+	cols, rows, found := 0, 0, false
+	for _, w := range p.shownIn() {
+		if w.session.window() != w {
+			continue
+		}
+		if c, r, ok := w.cells(p); ok {
+			if !found {
+				cols, rows = c, r
+			}
+			cols, rows, found = min(cols, c), min(rows, r), true
+		}
+	}
+	if !found {
+		if cols, rows, found = p.window.cells(p); !found {
+			return
+		}
+	}
+	p.resize(cols, rows)
+}
+
+// cells is the size of a pane's terminal at its place in the window, from the last layout. The caller holds the
+// lock.
+func (w *Window) cells(p *Pane) (cols, rows int, ok bool) {
+	id := layout.ID(p.ID)
+	if r, placed := w.frame.Pane(id); placed && !r.Empty() {
+		return max(1, r.W-w.session.gutter), r.H, true
+	}
+	if i := w.floatAt(id); i >= 0 && !w.zoomed {
+		r := w.floats[i].rect
+		return max(1, r.W-2*floatBorder-w.session.gutter), max(1, r.H-2*floatBorder), true
+	}
+	return 0, 0, false
 }

@@ -16,6 +16,8 @@ type PaneView struct {
 	Active bool
 	// Typing is set while the pane takes the keys typed into the others of its set.
 	Typing bool
+	// Shared is set while other windows show the pane too.
+	Shared bool
 }
 
 // WindowView is the active window of a session as a client draws it.
@@ -44,13 +46,17 @@ func (m *Mux) View(s *Session) WindowView {
 	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p]})
+			view.Panes = append(view.Panes, PaneView{
+				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
+			})
 		}
 	}
 	if !w.zoomed {
 		for _, f := range w.floats {
 			if p := w.panes[f.id]; p != nil {
-				view.Floats = append(view.Floats, PaneView{Pane: p, Rect: f.rect, Active: f.id == w.active, Typing: m.typing[p]})
+				view.Floats = append(view.Floats, PaneView{
+					Pane: p, Rect: f.rect, Active: f.id == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
+				})
 			}
 		}
 	}
@@ -273,34 +279,37 @@ func (m *Mux) KillPane(s *Session) {
 	}
 }
 
-// paneExited takes a pane whose program ended out of its window. A window left empty goes too, and so does a
-// session left with no window.
+// paneExited takes a pane whose program ended out of every window that shows it. A window left empty goes too, and
+// so does a session left with no window.
 func (m *Mux) paneExited(p *Pane) {
 	m.mu.Lock()
-	w := p.window
-	s := w.session
-	id := layout.ID(p.ID)
-	if w.panes[id] != p {
+	ws := p.shownIn()
+	if len(ws) == 0 || ws[0].panes[layout.ID(p.ID)] != p {
 		m.mu.Unlock()
 		return
 	}
-	ended := m.takeOut(p)
+	var events []Event
+	for _, w := range ws {
+		kind := Changed
+		if m.takeOut(w, p) {
+			kind = Ended
+		}
+		events = append(events, Event{Kind: kind, Session: w.session})
+	}
 	if m.typing[p] {
 		delete(m.typing, p)
 		m.typingChanged()
 	}
 	m.mu.Unlock()
-	if ended {
-		m.emit(Event{Kind: Ended, Session: s})
-		return
+	for _, e := range events {
+		m.emit(e)
 	}
-	m.emit(Event{Kind: Changed, Session: s})
 }
 
-// takeOut takes a pane out of its window. A window left empty goes too, and so does a session left with no window:
-// takeOut reports whether the session ended. The caller holds the lock.
-func (m *Mux) takeOut(p *Pane) (ended bool) {
-	w, id := p.window, layout.ID(p.ID)
+// takeOut takes a pane out of one window that shows it. A window left empty goes too, and so does a session left
+// with no window: takeOut reports whether the session ended. The caller holds the lock.
+func (m *Mux) takeOut(w *Window, p *Pane) (ended bool) {
+	id := layout.ID(p.ID)
 	delete(w.panes, id)
 	if n := w.session.number(p); n >= 0 {
 		delete(w.session.mirror.panes, n)

@@ -68,6 +68,7 @@ var bindings = []binding{
 	{key: "F", action: "toggle-float", help: "float or tile the pane"},
 	{key: "!", action: "move-pane", help: "move the pane to a new window"},
 	{key: "m", action: "move-menu", help: "move the pane to another window or session"},
+	{key: "L", action: "share-menu", help: "show the pane in more windows or sessions"},
 	{key: "b", action: "typing", help: "type into this pane with the others you add"},
 	{key: "B", action: "typing-off", help: "stop typing into many panes"},
 	{key: "x", action: "kill-pane", help: "close pane"},
@@ -168,6 +169,12 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.movePane(p, arg)
 	case "move-menu":
 		c.moveMenu(x, y)
+	case "share-pane":
+		c.sharePane(p, arg)
+	case "share-menu":
+		c.shareMenu(x, y)
+	case "unshare-pane":
+		c.report(p, c.mux.UnsharePane(s))
 	case "kill-pane":
 		c.mux.KillPane(s)
 	default:
