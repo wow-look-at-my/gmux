@@ -50,6 +50,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - The window row is the first row of the screen and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
 - The bars never give a click to a pane's program. The menu of the window row (`Client.mainMenu`) opens the pane's menu from its "Pane…" item, for a program that takes the pointer.
 - A menu of fixed items fits a short terminal when it is at its longest. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end.
+- A menu of a list, such as the hosts, can have more items than rows. It then shows them from `menu.first` on: the keys keep the marked item in view. The wheel moves the list (`ui/menuscroll_test.go`).
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
 - Every cell of a bar has a `tooltip`.
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
