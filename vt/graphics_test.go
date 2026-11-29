@@ -325,6 +325,22 @@ func TestAProgramAsksForASetting(t *testing.T) {
 	assert.Zero(t, s.style.Attrs&Overline)
 }
 
+func TestAProgramAsksForKeysAndThePointerInFinerForms(t *testing.T) {
+	s := New(10, 5, Options{})
+	got := replies(s)
+	s.Write([]byte("\x1b[?4m\x1b[>4;2m\x1b[?4m\x1b[>4;9m\x1b[?4m\x1b[>4m\x1b[?4m\x1b[>4;1m\x1b[>4n\x1b[?4m"))
+	assert.Equal(t, []string{"\x1b[>4;0m", "\x1b[>4;2m", "\x1b[>4;2m", "\x1b[>4;0m", "\x1b[>4;0m"}, *got)
+	s.Write([]byte("\x1b[>4;1m"))
+	assert.Equal(t, 1, s.Modes().OtherKeys)
+
+	*got = nil
+	s.Write([]byte("\x1b[?1016$p\x1b[?1016h\x1b[?1016$p"))
+	assert.Equal(t, []string{"\x1b[?1016;2$y", "\x1b[?1016;1$y"}, *got)
+	assert.True(t, s.Modes().MousePixels)
+	s.Write([]byte("\x1bc"))
+	assert.Equal(t, Modes{AutoWrap: true, Clusters: true}, s.Modes(), "a reset puts both back")
+}
+
 func TestAProgramAsksForTheSizeInPixels(t *testing.T) {
 	s := New(10, 5, Options{})
 	got := replies(s)

@@ -327,10 +327,14 @@ func (p *Pane) Input(b []byte) {
 // pane's lock.
 func (p *Pane) keyModes() keys.Modes {
 	modes := p.screen.Modes()
-	return keys.Modes{
+	encoding := keys.Modes{
 		AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR,
-		Keyboard: modes.Keyboard,
+		Keyboard: modes.Keyboard, OtherKeys: modes.OtherKeys, MousePixels: modes.MousePixels,
 	}
+	if width, height, known := p.screen.CellSize(); known {
+		encoding.CellWidth, encoding.CellHeight = width, height
+	}
+	return encoding
 }
 
 // Key sends a key press to the program, and returns the view to the live screen. It reports whether that changed

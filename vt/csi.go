@@ -22,6 +22,11 @@ func (s *Screen) dispatchCSI(f byte) {
 			s.answer("\x1bP>|" + s.Identity() + "\x1b\\")
 		case f == 'u':
 			s.keyboard()
+		case f == 'm' && s.param(0, 0) == 4:
+			// xterm's way to tell keys held with a modifier apart. No level puts it back.
+			s.modes.OtherKeys = min(max(s.param(1, 0), 0), 2)
+		case f == 'n' && s.param(0, 0) == 4:
+			s.modes.OtherKeys = 0
 		}
 		return
 	case '<', '=':
@@ -153,6 +158,10 @@ func (s *Screen) csiPrivate(f byte) {
 		s.deviceStatus(true)
 	case 'u':
 		s.keyboard()
+	case 'm':
+		if s.param(0, 0) == 4 {
+			s.answer("\x1b[>4;" + strconv.Itoa(s.modes.OtherKeys) + "m")
+		}
 	}
 }
 

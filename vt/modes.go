@@ -37,6 +37,10 @@ type Modes struct {
 	Keyboard int
 	// Resizes reports each new size of the screen to the program.
 	Resizes bool
+	// MousePixels reports the pointer in pixels, in the extended form.
+	MousePixels bool
+	// OtherKeys is how far the program asked for keys held with a modifier to be told apart from the plain ones.
+	OtherKeys int
 }
 
 // The private mode numbers DECSET and DECRST take.
@@ -53,6 +57,7 @@ const (
 	modeMouseAny       = 1003
 	modeFocus          = 1004
 	modeMouseSGR       = 1006
+	modeMousePixels    = 1016
 	modeAltClear       = 1047
 	modeSaveCursor     = 1048
 	modeAltSave        = 1049
@@ -107,6 +112,8 @@ func (s *Screen) privateMode(n int, on bool) {
 		}
 	case modeMouseSGR:
 		s.modes.MouseSGR = on
+	case modeMousePixels:
+		s.modes.MousePixels = on
 	case modeFocus:
 		s.modes.FocusEvents = on
 	case modeBracketedPaste:
@@ -221,6 +228,8 @@ func (s *Screen) modeState(n int, private bool) int {
 		v = s.modes.Mouse == mouseFor(n)
 	case n == modeMouseSGR:
 		v = s.modes.MouseSGR
+	case n == modeMousePixels:
+		v = s.modes.MousePixels
 	case n == modeFocus:
 		v = s.modes.FocusEvents
 	case n == modeBracketedPaste:
