@@ -12,8 +12,13 @@ func TestAProgramReadsTheClipboard(t *testing.T) {
 	m := newMux(t)
 	asked := make(chan *Pane, 4)
 	defer m.Watch(func(e Event) {
-		if e.Kind == ClipboardAsk {
-			asked <- e.Pane
+		if e.Kind != ClipboardAsk {
+			return
+		}
+		// A watcher never blocks, and the test below asks more often than it listens.
+		select {
+		case asked <- e.Pane:
+		default:
 		}
 	})()
 	s := newSession(t, m, SessionOptions{})
