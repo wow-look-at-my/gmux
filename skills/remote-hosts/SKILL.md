@@ -74,7 +74,7 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 
 ## tmux facts the code relies on
 
-Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
+Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 
 - One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
 - A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
