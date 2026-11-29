@@ -295,15 +295,13 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		close(release)
 		paused := "pause " + pane
 		require.Eventually(t, func() bool {
-			// A newer tmux sends the notice with its next write. This command makes one, as a host's beat does.
-			l.do(Cmd{"display-message", "-p", "beat"})
 			for _, note := range l.rec.noted() {
 				if note == paused {
 					return true
 				}
 			}
 			return false
-		}, wait, 100*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
+		}, wait, 10*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
 		resync(t, l, f, pane)
 		checkFlood(t, f)
 	})
