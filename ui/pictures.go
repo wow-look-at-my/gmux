@@ -35,7 +35,6 @@ type pictures struct {
 	// send hands one graphics command to the terminal. A test replaces it.
 	send func(control string, payload []byte)
 	sent map[pictureOf]*shownPicture
-	last uint32
 	// places are the texts of placeholder cells, by row and column.
 	places map[[2]int]string
 }
@@ -65,10 +64,9 @@ func (c *Client) syncPictures(p *tml.Program) {
 			return known != nil
 		})
 		for _, picture := range fresh {
-			// An id is a few bytes, the bits of the colour that names the picture in a cell.
-			pics.last = pics.last%0xffffff + 1
-			pics.sent[pictureOf{pane.ID, picture.Key}] = &shownPicture{id: pics.last, seen: now}
-			pics.send(transmit(pics.last, picture), picture.Data)
+			id := pics.freeID()
+			pics.sent[pictureOf{pane.ID, picture.Key}] = &shownPicture{id: id, seen: now}
+			pics.send(transmit(id, picture), picture.Data)
 		}
 	}
 	for of, shown := range pics.sent {
@@ -77,6 +75,30 @@ func (c *Client) syncPictures(p *tml.Program) {
 			delete(pics.sent, of)
 		}
 	}
+}
+
+// firstPictureID is the lowest id a picture gets.
+const firstPictureID = 16
+
+// freeID is the lowest id no picture in the terminal has.
+func (pics *pictures) freeID() uint32 {
+	used := make(map[uint32]bool, len(pics.sent))
+	for _, shown := range pics.sent {
+		used[shown.id] = true
+	}
+	id := uint32(firstPictureID)
+	for used[id] {
+		id++
+	}
+	return id
+}
+
+// pictureColour is the colour that names a picture in a cell: a palette colour while the id is one.
+func pictureColour(id uint32) cell.Color {
+	if id < 256 {
+		return cell.Indexed(uint8(id))
+	}
+	return cell.RGB(uint8(id>>16), uint8(id>>8), uint8(id))
 }
 
 // transmit is the command that gives the terminal a picture under an id, to be drawn in placeholder cells.
@@ -128,5 +150,5 @@ func (c *Client) pictureGlyph(pane int, at vt.PictureCell) cell.Glyph {
 		text = vt.PlaceholderText(at.Row, at.Col)
 		c.pics.places[place] = text
 	}
-	return cell.Glyph{Text: text, Width: 1, Style: cell.Style{Fg: cell.RGB(uint8(shown.id>>16), uint8(shown.id>>8), uint8(shown.id))}}
+	return cell.Glyph{Text: text, Width: 1, Style: cell.Style{Fg: pictureColour(shown.id)}}
 }

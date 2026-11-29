@@ -89,6 +89,31 @@ func (s *Screen) Title() string {
 	return s.vt.Title()
 }
 
+// Pictures are the pictures the screen shows: the ones a cell on it stands
+// for, each time.
+func (s *Screen) Pictures() []vt.Picture {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var found []vt.Picture
+	seen := map[uint32]bool{}
+	_, rows := s.vt.Size()
+	for y := range rows {
+		var left vt.PictureCell
+		for _, c := range s.vt.Row(y) {
+			at, ok := s.vt.PictureAt(c, left)
+			left = at
+			if !ok || seen[at.Key] {
+				continue
+			}
+			seen[at.Key] = true
+			if picture, ok := s.vt.Picture(at.Key); ok {
+				found = append(found, picture)
+			}
+		}
+	}
+	return found
+}
+
 // CursorVisible reports whether the cursor shows.
 func (s *Screen) CursorVisible() bool {
 	s.mu.Lock()

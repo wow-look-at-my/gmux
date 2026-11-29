@@ -1,6 +1,8 @@
 package client
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"net"
 	"os"
 	"path/filepath"
@@ -137,7 +139,29 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	}
 }
 
-// The client and the terminal talk past the frame: the key reports, the focus, and the name of the window.
+// The client and the terminal talk past the frame: the key reports, the focus, and the name of the window. A
+// program in a pane prints a picture, and the terminal the client is attached to ends up holding it. This covers
+// the whole way from the pane's screen through the client's program to the terminal.
+func TestAPictureInAPaneReachesTheTerminal(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	attach(socket, server.Request{Create: true, Name: "pictures", Env: append(env(), mux.PicturesEnv+"=1")}, term)
+	term.Shows("1:sh")
+	assert.Empty(t, term.Pictures())
+
+	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	head = binary.BigEndian.AppendUint32(head, 30)
+	file := append(binary.BigEndian.AppendUint32(head, 40), "pixels"...)
+	term.Send(`printf '\033_Ga=T,f=100,i=4,c=3,r=2,q=2;` + base64.StdEncoding.EncodeToString(file) + `\033\\'` + "\r")
+
+	var shown []vt.Picture
+	require.Eventually(t, func() bool {
+		shown = term.Pictures()
+		return len(shown) == 1
+	}, ttytest.Wait, 10*time.Millisecond, "the terminal never held the picture; it shows:\n%s", term.Text())
+	assert.Equal(t, vt.Picture{Key: shown[0].Key, Format: 100, Width: 30, Height: 40, Data: file, Cols: 3, Rows: 2}, shown[0])
+}
+
 func TestAttachTalksToTheTerminal(t *testing.T) {
 	_, socket := serve(t)
 	term := ttytest.Open(t, 100, 24)

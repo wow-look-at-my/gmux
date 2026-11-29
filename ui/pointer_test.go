@@ -45,11 +45,14 @@ func TestAPaneDrawsALineOverText(t *testing.T) {
 	r.typeLine(`printf '\033[53mover\033[55m-%s\n' plain`)
 	r.shows("over-plain")
 	frame := r.frame()
-	for i, line := range r.window() {
-		if !strings.HasPrefix(line, "over-plain") {
+	for y := topRows; y < r.height-bottomRows; y++ {
+		var start strings.Builder
+		for x := range len("over-plain") {
+			start.WriteString(frame.At(x, y).Text)
+		}
+		if start.String() != "over-plain" {
 			continue
 		}
-		y := topRows + i
 		assert.True(t, frame.At(0, y).Style.Has(cell.Overline), "the text under the line")
 		assert.False(t, frame.At(5, y).Style.Has(cell.Overline), "the text after it")
 		return

@@ -60,7 +60,7 @@ func TestAPaneShowsAPictureThroughTheTerminal(t *testing.T) {
 		r.send(frameMsg{})
 		return len(*sent) == 1
 	}, "the picture never reached the terminal")
-	assert.Equal(t, sentCommand{"a=T,U=1,q=2,i=1,f=100,c=3,r=2", file}, (*sent)[0],
+	assert.Equal(t, sentCommand{"a=T,U=1,q=2,i=16,f=100,c=3,r=2", file}, (*sent)[0],
 		"the terminal gets the picture as the pane got it, under an id of the client's, for placeholder cells")
 
 	// The pane draws the placeholders the terminal fills: each cell names the picture by colour and its own place.
@@ -71,7 +71,7 @@ func TestAPaneShowsAPictureThroughTheTerminal(t *testing.T) {
 		for col := range 3 {
 			drawn := frame.At(x+col, y+row)
 			assert.Equal(t, vt.PlaceholderText(row, col), drawn.Text, "row %d, column %d", row, col)
-			assert.Equal(t, cell.RGB(0, 0, 1), drawn.Style.Fg)
+			assert.Equal(t, cell.Indexed(16), drawn.Style.Fg, "a palette colour, which every terminal writes the same way")
 		}
 	}
 	assert.NotEqual(t, vt.PlaceholderText(0, 3), frame.At(x+3, y).Text)
@@ -87,7 +87,11 @@ func TestAPaneShowsAPictureThroughTheTerminal(t *testing.T) {
 	r.now = r.now.Add(forgetPicture + time.Second)
 	r.send(frameMsg{})
 	require.Len(t, *sent, 2)
-	assert.Equal(t, "a=d,d=I,q=2,i=1", (*sent)[1].control)
+	assert.Equal(t, "a=d,d=I,q=2,i=16", (*sent)[1].control)
+
+	// Past the palette a true colour names the picture.
+	assert.Equal(t, cell.Indexed(255), pictureColour(255))
+	assert.Equal(t, cell.RGB(0, 1, 0), pictureColour(256))
 }
 
 func TestAClientTakesItsPicturesWithIt(t *testing.T) {
@@ -98,12 +102,12 @@ func TestAClientTakesItsPicturesWithIt(t *testing.T) {
 		r.send(frameMsg{})
 		return len(*sent) == 1
 	}, "the picture never reached the terminal")
-	assert.Equal(t, "a=T,U=1,q=2,i=1,f=32,c=1,r=1,s=2,v=1,x=1,w=1", (*sent)[0].control,
+	assert.Equal(t, "a=T,U=1,q=2,i=16,f=32,c=1,r=1,s=2,v=1,x=1,w=1", (*sent)[0].control,
 		"raw pixels go with their size, and a part of a picture with its place")
 
 	r.client.dropPictures()
 	require.Len(t, *sent, 2)
-	assert.Equal(t, "a=d,d=I,q=2,i=1", (*sent)[1].control)
+	assert.Equal(t, "a=d,d=I,q=2,i=16", (*sent)[1].control)
 	r.client.dropPictures()
 	assert.Len(t, *sent, 2, "a picture goes one time")
 }
