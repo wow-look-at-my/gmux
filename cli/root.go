@@ -95,7 +95,9 @@ func attach(cmd *cobra.Command, req server.Request) error {
 	if os.Getenv(client.NestEnv) != "" {
 		return errNested
 	}
-	req.Light = os.Getenv("GMUX_THEME") == "light"
+	// GMUX_THEME fixes the bars to light or dark. Without it they follow the terminal.
+	theme := os.Getenv("GMUX_THEME")
+	req.Light, req.FixedTheme = theme == "light", theme == "light" || theme == "dark"
 	resp, err := client.Attach(socket(), req, terminal())
 	if err != nil {
 		return err
@@ -115,7 +117,8 @@ func attach(cmd *cobra.Command, req server.Request) error {
 // the size of the terminal when there is one.
 func describe(req server.Request) server.Request {
 	req.Env = os.Environ()
-	if req.Dir == "" {
+	// The directory here means nothing on another host, where the program starts where tmux puts it.
+	if req.Dir == "" && req.Host == "" {
 		req.Dir, _ = os.Getwd()
 	}
 	if cols, rows, err := term.Size(terminal().Out); err == nil {

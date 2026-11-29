@@ -4,6 +4,7 @@ package mux
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
@@ -13,6 +14,10 @@ type PaneView struct {
 	Pane   *Pane
 	Rect   layout.Rect
 	Active bool
+	// Typing is set while the pane takes the keys typed into the others of its set.
+	Typing bool
+	// Shared is set while other windows show the pane too.
+	Shared bool
 }
 
 // WindowView is the active window of a session as a client draws it.
@@ -21,7 +26,14 @@ type WindowView struct {
 	Panes    []PaneView
 	Dividers []layout.Divider
 	Zoomed   bool
+	// Gutter is the columns at the right edge of each pane that its terminal does not use.
+	Gutter int
+	// Floats are the panes over the tiled ones, the front one last. Each rect takes in the pane's frame.
+	Floats []PaneView
 }
+
+// FloatBorder is the cells a floating pane's frame takes on each side of its terminal.
+const FloatBorder = floatBorder
 
 // View is the session's active window. A session that has ended gives an empty view.
 func (m *Mux) View(s *Session) WindowView {
@@ -31,10 +43,21 @@ func (m *Mux) View(s *Session) WindowView {
 	if w == nil {
 		return WindowView{}
 	}
-	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed}
+	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			view.Panes = append(view.Panes, PaneView{Pane: p, Rect: placed.Rect, Active: placed.ID == w.active})
+			view.Panes = append(view.Panes, PaneView{
+				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
+			})
+		}
+	}
+	if !w.zoomed {
+		for _, f := range w.floats {
+			if p := w.panes[f.id]; p != nil {
+				view.Floats = append(view.Floats, PaneView{
+					Pane: p, Rect: f.rect, Active: f.id == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
+				})
+			}
 		}
 	}
 	return view
@@ -58,20 +81,26 @@ func (m *Mux) Split(s *Session, dir layout.Dir, spawn Spawn) error {
 	if w == nil {
 		return fmt.Errorf("the session has ended")
 	}
-	rect, _ := w.frame.Pane(w.active)
+	if s.mirror != nil {
+		if n := s.number(w.panes[w.active]); n >= 0 {
+			s.mirror.Authority.Split(paneKey(n), dir)
+		}
+		return nil
+	}
+	// A floating pane in focus splits the tiled pane that had the focus before it.
+	target := w.tiled()
+	rect, _ := w.tree.Layout(w.frame.Area).Pane(target)
 	if (dir == layout.Columns && rect.W < minSplit) || (dir == layout.Rows && rect.H < minSplit) {
 		return fmt.Errorf("the pane is too small to split")
 	}
-	if spawn.Dir == "" {
-		spawn.Dir = m.dirFor(s)
-	}
+	spawn = m.place(s, spawn)
 	p, err := m.startPane(w, spawn, max(1, rect.W/2), max(1, rect.H/2))
 	if err != nil {
 		return err
 	}
 	id := layout.ID(p.ID)
 	w.zoomed = false
-	w.tree.Split(w.active, dir, id, false)
+	w.tree.Split(target, dir, id, false)
 	w.panes[id] = p
 	p.visible.Store(true)
 	w.focus(id)
@@ -89,6 +118,7 @@ func (w *Window) focus(id layout.ID) {
 		return
 	}
 	w.previous, w.active = w.active, id
+	w.raise(id)
 }
 
 // change runs fn on the session's active window and tells the watchers. fn reports whether anything changed.
@@ -113,6 +143,7 @@ func (m *Mux) SelectPane(s *Session, p *Pane) {
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -124,10 +155,15 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 			return false
 		}
 		id, ok := w.tree.Neighbor(w.active, side, w.frame.Area)
+		if w.floatAt(w.active) >= 0 {
+			// A floating pane has no neighbour. The focus goes back to the tiled panes.
+			id, ok = w.tiled(), true
+		}
 		if !ok {
 			return false
 		}
 		w.focus(id)
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -135,13 +171,17 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 // StepPane moves the focus step panes on, in layout order.
 func (m *Mux) StepPane(s *Session, step int) {
 	m.change(s, func(w *Window) bool {
-		if w.tree.Len() < 2 {
+		order := w.order()
+		n := len(order)
+		if n < 2 {
 			return false
 		}
-		w.focus(w.tree.Next(w.active, step))
+		at := slices.Index(order, w.active)
+		w.focus(order[((at+step%n)%n+n)%n])
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -156,6 +196,7 @@ func (m *Mux) LastPane(s *Session) {
 		if w.zoomed {
 			w.arrange()
 		}
+		m.tell(w.session, w, focusChanged)
 		return true
 	})
 }
@@ -168,6 +209,7 @@ func (m *Mux) ToggleZoom(s *Session) {
 		}
 		w.zoomed = !w.zoomed
 		w.arrange()
+		m.tell(w.session, w, zoomChanged)
 		return true
 	})
 }
@@ -175,10 +217,15 @@ func (m *Mux) ToggleZoom(s *Session) {
 // ResizePane moves the edge of the active pane on the given side by a number of cells.
 func (m *Mux) ResizePane(s *Session, side layout.Side, cells int) {
 	m.change(s, func(w *Window) bool {
+		if w.sizeFloat(w.active, side, cells) {
+			m.tellFloat(w, w.active)
+			return true
+		}
 		if w.zoomed || !w.tree.Resize(w.active, side, cells, w.frame.Area) {
 			return false
 		}
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -190,6 +237,7 @@ func (m *Mux) DragDivider(s *Session, ref layout.Ref, x, y int) {
 			return false
 		}
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -202,6 +250,7 @@ func (m *Mux) Equalize(s *Session) {
 		}
 		w.tree.Equalize()
 		w.arrange()
+		m.tell(w.session, w, shapeChanged)
 		return true
 	})
 }
@@ -211,10 +260,14 @@ func (m *Mux) Equalize(s *Session) {
 func (m *Mux) SwapPane(s *Session, step int) {
 	m.change(s, func(w *Window) bool {
 		other := w.tree.Next(w.active, step)
+		a, b := w.session.number(w.panes[w.active]), w.session.number(w.panes[other])
 		if w.zoomed || other == w.active || !w.tree.Swap(w.active, other) {
 			return false
 		}
 		w.arrange()
+		if s := w.session; s.mirror != nil && a >= 0 && b >= 0 {
+			s.mirror.Authority.Swap(paneKey(a), paneKey(b))
+		}
 		return true
 	})
 }
@@ -226,21 +279,61 @@ func (m *Mux) KillPane(s *Session) {
 	}
 }
 
-// paneExited takes a pane whose program ended out of its window. A window left empty goes too, and so does a
-// session left with no window.
+// paneExited takes a pane whose program ended out of every window that shows it. A window left empty goes too, and
+// so does a session left with no window.
 func (m *Mux) paneExited(p *Pane) {
 	m.mu.Lock()
-	w := p.window
-	s := w.session
-	id := layout.ID(p.ID)
-	if w.panes[id] != p {
+	ws := p.shownIn()
+	if len(ws) == 0 || ws[0].panes[layout.ID(p.ID)] != p {
 		m.mu.Unlock()
 		return
 	}
+	var events []Event
+	for _, w := range ws {
+		kind := Changed
+		if m.takeOut(w, p) {
+			kind = Ended
+		}
+		events = append(events, Event{Kind: kind, Session: w.session})
+	}
+	if m.typing[p] {
+		delete(m.typing, p)
+		m.typingChanged()
+	}
+	m.mu.Unlock()
+	for _, e := range events {
+		m.emit(e)
+	}
+}
+
+// takeOut takes a pane out of one window that shows it. A window left empty goes too, and so does a session left
+// with no window: takeOut reports whether the session ended. The caller holds the lock.
+func (m *Mux) takeOut(w *Window, p *Pane) (ended bool) {
+	id := layout.ID(p.ID)
 	delete(w.panes, id)
-	ended := false
+	if n := w.session.number(p); n >= 0 {
+		delete(w.session.mirror.panes, n)
+	}
 	if len(w.panes) == 0 {
 		ended = m.removeWindow(w)
+	} else if w.dropFloat(id) {
+		if w.active == id {
+			w.active = w.previous
+			if w.panes[w.active] == nil {
+				w.active = w.tree.Panes()[0]
+			}
+		}
+		if w.panes[w.previous] == nil {
+			w.previous = w.active
+		}
+		w.arrange()
+	} else if w.tree.Len() == 1 {
+		// The last tiled pane went, and floating ones are left: the front one takes the window.
+		front := w.floats[len(w.floats)-1].id
+		w.floats = w.floats[:len(w.floats)-1]
+		w.tree = layout.New(front)
+		w.active, w.previous, w.zoomed = front, front, false
+		w.arrange()
 	} else {
 		next := w.previous
 		if next == id || w.panes[next] == nil {
@@ -258,10 +351,5 @@ func (m *Mux) paneExited(p *Pane) {
 		}
 		w.arrange()
 	}
-	m.mu.Unlock()
-	if ended {
-		m.emit(Event{Kind: Ended, Session: s})
-		return
-	}
-	m.emit(Event{Kind: Changed, Session: s})
+	return ended
 }

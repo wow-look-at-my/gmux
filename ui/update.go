@@ -8,11 +8,17 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
+	"github.com/wow-look-at-my/tml/input"
 )
 
 // Update takes one message. It keeps every key and pointer event that belongs to a pane or to a command. It
 // leaves the view's own controls to the focus ring.
 func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
+	// Whatever the message changed, the terminal hears of it once the message is dealt with.
+	defer c.sync(p)
+	if c.heard(p, msg) {
+		return false
+	}
 	switch msg := msg.(type) {
 	case tml.Resize:
 		c.width, c.height = msg.Width, msg.Height
@@ -24,7 +30,7 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 			return false
 		}
 		if pane := c.mux.ActivePane(c.session); pane != nil {
-			pane.Paste(msg.Text)
+			c.paste(pane, msg.Text)
 		}
 		return true
 	case tml.Mouse:
@@ -38,6 +44,13 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Copy(msg.text)
 	case disarmMsg:
 		c.disarm()
+	case bellMsg:
+		p.Bell()
+		p.Unchanged()
+	case notifyMsg:
+		c.notified(p, msg)
+	case remoteSessionsMsg:
+		c.remoteSessions(p, msg)
 	case closeMsg:
 		c.quit(p, msg.why)
 	}
@@ -53,6 +66,14 @@ func (c *Client) ended(p *tml.Program, s *mux.Session) {
 
 // key routes one key press.
 func (c *Client) key(p *tml.Program, key tml.Key) bool {
+	if key.Action == input.Release || key.Modifier() {
+		// Only a program that asked for such keys reads them, and nothing here acts on one.
+		if pane := c.mux.ActivePane(c.session); pane != nil && c.overlay() == "" && !c.prefix {
+			pane.Key(key)
+		}
+		p.Unchanged()
+		return true
+	}
 	name := key.String()
 	switch c.overlay() {
 	case "prompt":
@@ -85,6 +106,10 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 		c.prefix = true
 		return true
 	}
+	if action := directAction(key); action != "" {
+		c.act(p, action)
+		return true
+	}
 	pane := c.mux.ActivePane(c.session)
 	if pane == nil {
 		return true
@@ -95,7 +120,7 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 	if c.pageKey(pane, name) {
 		return true
 	}
-	if !pane.Key(key) && !hadPrefix {
+	if !c.typeKey(pane, key) && !hadPrefix {
 		// A typed key changes nothing the client draws. What the program answers is pane output, with a frame of its own.
 		p.Unchanged()
 	}

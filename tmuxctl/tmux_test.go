@@ -180,6 +180,24 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 	})
 }
 
+// TestQuotedWordsReachAProgramUnchanged sends the same words as a program's arguments, which is where the words of
+// a command end up.
+func TestQuotedWordsReachAProgramUnchanged(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		for _, word := range []string{
+			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
+			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%if", "%3:pause",
+		} {
+			pane := l.one(Cmd{"new-window", "-d", "-t", l.session + ":", "-P", "-F", "#{pane_id}", "--",
+				"sh", "-c", `printf '<%s>\n' "$1"; exec sleep 600`, "sh", word})
+			want := "<" + word + ">\r\n"
+			require.Eventually(t, func() bool { return strings.Contains(l.rec.out(paneNumber(t, pane)), want) },
+				wait, 10*time.Millisecond, "%q reaches the program as one argument", word)
+		}
+	})
+}
+
 func TestAFailedCommandSkipsTheRestOfItsLine(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)

@@ -15,8 +15,18 @@ func (s *Screen) dispatchCSI(f byte) {
 		s.csiPrivate(f)
 		return
 	case '>':
-		if f == 'c' && s.param(0, 0) == 0 {
+		switch {
+		case f == 'c' && s.param(0, 0) == 0:
 			s.answer("\x1b[>1;10;0c")
+		case f == 'q' && s.param(0, 0) == 0:
+			s.answer("\x1bP>|gmux\x1b\\")
+		case f == 'u':
+			s.keyboard()
+		}
+		return
+	case '<', '=':
+		if f == 'u' {
+			s.keyboard()
 		}
 		return
 	default:
@@ -131,6 +141,8 @@ func (s *Screen) csiPrivate(f byte) {
 		}
 	case 'n':
 		s.deviceStatus(true)
+	case 'u':
+		s.keyboard()
 	}
 }
 
@@ -160,6 +172,10 @@ func (s *Screen) deviceStatus(private bool) {
 		s.reply = strconv.AppendInt(s.reply, int64(s.x+1), 10)
 		s.reply = append(s.reply, 'R')
 		s.sendReply()
+	case 996:
+		if private {
+			s.reportScheme()
+		}
 	}
 }
 
