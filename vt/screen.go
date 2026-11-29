@@ -21,6 +21,8 @@ type Cursor struct {
 	Visible bool
 	Shape   CursorShape
 	Blink   bool
+	// Color is the colour the program gave the cursor, or the zero colour for the terminal's own.
+	Color Color
 }
 
 // Options configures a Screen.
@@ -91,6 +93,7 @@ type Screen struct {
 	clusters bool
 	scheme   uint8
 	onColor  func(slot int) (r, g, b uint8, ok bool)
+	colours  colours
 
 	// mark waits for the next cell printed.
 	mark       Mark
@@ -154,6 +157,7 @@ func (s *Screen) reset() {
 	s.parser = parser{osc: s.parser.osc[:0]}
 	s.gfx.clear()
 	s.pointer = ""
+	s.colours = colours{}
 }
 
 func clearGrid(g *grid, st Style) {
@@ -222,7 +226,7 @@ func (s *Screen) HistoryWrapped(i int) bool {
 
 // Cursor returns the cursor state.
 func (s *Screen) Cursor() Cursor {
-	return Cursor{X: s.x, Y: s.y, Visible: s.cursorOn, Shape: s.shape, Blink: s.blink}
+	return Cursor{X: s.x, Y: s.y, Visible: s.cursorOn, Shape: s.shape, Blink: s.blink, Color: s.colours.get(SlotCursor)}
 }
 
 // Modes returns the terminal modes.

@@ -42,6 +42,8 @@ func (p *Pane) Replace(snap Snapshot) {
 	p.bind(screen)
 	// The placeholders a program printed are in the new screen, and they name pictures the one keeps.
 	screen.AdoptPictures(p.screen)
+	// tmux's captures say nothing of the colours the program set.
+	screen.AdoptColors(p.screen)
 	p.screen = screen
 	p.offset = min(p.offset, screen.HistoryLen())
 	p.sel = selection{}

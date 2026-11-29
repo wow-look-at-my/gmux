@@ -83,6 +83,17 @@ func (m *Mux) identity() string {
 	return m.out.identity
 }
 
+// named are the variables a program reads the terminal's name from, when the pane has a name programs know.
+// A program picks what it can do by them.
+func (m *Mux) named() []string {
+	identity := m.identity()
+	if identity == vt.DefaultIdentity {
+		return nil
+	}
+	name, version, _ := strings.Cut(identity, " ")
+	return []string{"TERM_PROGRAM=" + name, "TERM_PROGRAM_VERSION=" + version}
+}
+
 // cellSizer is a backend whose program reads the size of its terminal in pixels from the terminal itself.
 type cellSizer interface {
 	SetCellSize(width, height int)

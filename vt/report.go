@@ -95,10 +95,11 @@ func (s *Screen) terminator() string {
 
 // colorAnswer answers a query for one colour under the given OSC prefix.
 func (s *Screen) colorAnswer(prefix string, slot int) {
-	if s.onColor == nil {
-		return
+	// A colour the program set is the answer before the terminal's own.
+	r, g, b, ok := s.colours.get(slot).RGB()
+	if !ok && s.onColor != nil {
+		r, g, b, ok = s.onColor(slot)
 	}
-	r, g, b, ok := s.onColor(slot)
 	if !ok {
 		return
 	}
@@ -107,25 +108,6 @@ func (s *Screen) colorAnswer(prefix string, slot int) {
 		return strings.Repeat("0", 4-len(text)) + text
 	}
 	s.answer("\x1b]" + prefix + ";rgb:" + wide(r) + "/" + wide(g) + "/" + wide(b) + s.terminator())
-}
-
-// dynamicColor answers a query for the text, background or cursor colour. A request to set one is not carried out.
-func (s *Screen) dynamicColor(code int, data string) {
-	if data == "?" {
-		s.colorAnswer(strconv.Itoa(code), 9-code)
-	}
-}
-
-// paletteColor answers each query in a list of index and colour pairs.
-func (s *Screen) paletteColor(data string) {
-	fields := strings.Split(data, ";")
-	for i := 0; i+1 < len(fields); i += 2 {
-		index, err := strconv.Atoi(fields[i])
-		if err != nil || index < 0 || index > 255 || fields[i+1] != "?" {
-			continue
-		}
-		s.colorAnswer("4;"+fields[i], index)
-	}
 }
 
 // The colour schemes a terminal reports.

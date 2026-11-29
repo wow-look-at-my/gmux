@@ -107,7 +107,9 @@ func (m *Mux) startRemote(w *Window, spawn Spawn, cols, rows int) (*Pane, error)
 	}
 	p := m.newPane(w, cols, rows, spawn.Dir, command)
 	remote := RemoteSpawn{
-		Command: spawn.Command, Dir: spawn.Dir, Env: []string{"TERM=" + m.cfg.Term}, Cols: cols, Rows: rows,
+		Command: spawn.Command, Dir: spawn.Dir, Cols: cols, Rows: rows,
+		// tmux on the host gives its own name. The pane's stands over it.
+		Env: append([]string{"TERM=" + m.cfg.Term}, m.named()...),
 	}
 	p.mu.Lock()
 	backend, err := m.cfg.Hosts.Spawn(spawn.Host, remote, p)
@@ -194,11 +196,12 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 			set["TERMINFO_DIRS"] = old + ":" + lookupEnv(s.env, "TERMINFO_DIRS")
 		}
 	}
-	if identity := m.identity(); identity != vt.DefaultIdentity && lookupEnv(s.env, "TERM_PROGRAM") == "" {
-		// A program that picks what it can do by these names.
-		name, version, _ := strings.Cut(identity, " ")
-		names = append(names, "TERM_PROGRAM", "TERM_PROGRAM_VERSION")
-		set["TERM_PROGRAM"], set["TERM_PROGRAM_VERSION"] = name, version
+	if lookupEnv(s.env, "TERM_PROGRAM") == "" {
+		for _, entry := range m.named() {
+			name, value, _ := strings.Cut(entry, "=")
+			names = append(names, name)
+			set[name] = value
+		}
 	}
 	env := make([]string, 0, len(s.env)+len(set))
 	for _, entry := range s.env {

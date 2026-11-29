@@ -54,6 +54,10 @@ func (s *Screen) dispatchOSC() {
 		s.setPointer(string(data))
 	case 52:
 		s.clipboard(data)
+	case 104:
+		s.resetPalette(string(data))
+	case 110, 111, 112:
+		s.setColor(109-n, 0)
 	case 133:
 		s.shellMark(string(data))
 	case 777:

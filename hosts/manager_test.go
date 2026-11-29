@@ -75,6 +75,20 @@ func TestARemotePaneRunsItsProgramUnderTmux(t *testing.T) {
 	})
 }
 
+func TestARemoteProgramReadsTheNameOfTheTerminal(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		_, plain := remoteSession(t, m, "echo :${TERM_PROGRAM-none}:; exec cat")
+		shows(t, plain, ":")
+		assert.NotContains(t, plain.Capture(), ":ghostty", "a terminal nobody named gives no name")
+
+		m.SetTerminal([]string{"TERM=xterm-ghostty", "TERM_PROGRAM=ghostty", "TERM_PROGRAM_VERSION=1.3.9"})
+		_, named := remoteSession(t, m, "echo :$TERM_PROGRAM $TERM_PROGRAM_VERSION:; exec cat")
+		shows(t, named, ":ghostty 1.3.9:")
+	})
+}
+
 func TestInputBeforeTheHostAnswersReachesTheProgram(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

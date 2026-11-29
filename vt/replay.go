@@ -66,6 +66,7 @@ func (s *Screen) Replay() []byte {
 	if s.cwd != "" {
 		b.WriteString("\x1b]7;file://" + s.cwd + "\x07")
 	}
+	s.replayColors(&b)
 	b.WriteString(sgr(s.style))
 	return []byte(b.String())
 }
