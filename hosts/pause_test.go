@@ -72,6 +72,8 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 		case <-time.After(wait):
 			t.Fatal("the program printed nothing")
 		}
+		// Alone, this server only holds the program back: tmux stops reading a pane all of whose clients are full.
+		srv.Watch("gmux")
 		time.Sleep(2500 * time.Millisecond)
 		let()
 

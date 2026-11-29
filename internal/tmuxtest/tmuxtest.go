@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -91,6 +93,28 @@ func (s *Server) Must(args ...string) string {
 	out, err := s.Run(args...)
 	require.NoError(s.t, err, "%v", args)
 	return out
+}
+
+// Watch attaches a client that takes no output to a session, until the test ends. tmux reads a pane on for such a
+// client. The output a slower control client does not take then grows old, as it does while somebody on the host
+// has the session open.
+func (s *Server) Watch(session string) {
+	s.t.Helper()
+	cmd := exec.Command(s.Bin, "-S", s.Socket, "-C", "attach-session", "-f", "no-output", "-t", "="+session)
+	cmd.Env = Environ()
+	in, err := cmd.StdinPipe()
+	require.NoError(s.t, err)
+	require.NoError(s.t, cmd.Start())
+	s.t.Cleanup(func() {
+		in.Close()
+		_ = cmd.Process.Kill()
+		_ = cmd.Wait()
+	})
+	pid := strconv.Itoa(cmd.Process.Pid)
+	require.Eventually(s.t, func() bool {
+		out, _ := s.Run("list-clients", "-t", "="+session, "-F", "#{client_pid}")
+		return slices.Contains(strings.Fields(out), pid)
+	}, Wait, 20*time.Millisecond, "a second client attached to the session %s", session)
 }
 
 // KillControlClients kills every control-mode client of the server, the way a dropped connection ends one. It

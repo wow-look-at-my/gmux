@@ -86,7 +86,7 @@ Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
 - `resize-window` sets `window-size manual` on that window.
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
 - A pause of your own sends `%pause` inside its own reply block.
-- tmux 3.2 stops reading a pane that a control client is behind on. tmux 3.4 checks `pause-after` only when new output arrives.
+- tmux stops reading a pane while every client attached to its session is a control client with output still queued. Alone, gmux therefore holds a program back and gets a `%pause` only by chance. tmux pauses a pane for gmux. This holds while another client keeps the pane read, such as a `tmux attach` on the host. It checks `pause-after` only when new output arrives.
 
 ## Tests
 
