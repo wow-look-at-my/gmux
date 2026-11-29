@@ -44,13 +44,13 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	r.pick("Pane")
 	labels := r.menuLabels()
 	for _, item := range []string{
-		"Split down on", "Float a new pane on", "Float this pane", "Move to", "Also show in", "Remove from here",
+		"Split down on host", "Float a new pane on host", "Float this pane", "Move to", "Also show in", "Remove from here",
 		"Stop typing into all", "Paste",
 	} {
 		assert.Contains(t, labels, item, "the pane menu is at its longest")
 	}
 	r.whole("pane menu")
-	for _, line := range []string{"Split right on", "Move to", "Also show in"} {
+	for _, line := range []string{"Split right on host", "Move to", "Also show in"} {
 		r.pick(line)
 		r.whole("submenu of " + line)
 	}

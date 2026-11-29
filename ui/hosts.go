@@ -133,7 +133,8 @@ func (c *Client) onHost(verb string) []menuItem {
 		hosts = append(hosts, item(name, verb+"-on:"+name))
 	}
 	hosts = append(hosts, item("Other…", "host-prompt:"+verb))
-	return []menuItem{submenu(spawnVerbs[verb], hosts)}
+	// The line says all of what it does, as "Split right on host" does, with no need to open it.
+	return []menuItem{submenu(spawnVerbs[verb]+" host", hosts)}
 }
 
 // spawnOn makes a pane on a host: a new window or a split of the pane in focus.

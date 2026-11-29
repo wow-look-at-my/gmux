@@ -235,9 +235,9 @@ func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 	r.clickOn(idMainMenu)
 	r.pick("Pane")
 	labels := r.menuLabels()
-	require.Contains(t, labels, "Split down on")
-	require.Equal(t, indexOf(labels, "Split right")+1, indexOf(labels, "Split right on"), "the line is under its verb")
-	r.pick("Split right on")
+	require.Contains(t, labels, "Split down on host")
+	require.Equal(t, indexOf(labels, "Split right")+1, indexOf(labels, "Split right on host"), "the line is under its verb")
+	r.pick("Split right on host")
 
 	labels = r.menuLabels()
 	assert.Equal(t, []string{"This machine", "web", "db", "Other…"}, labels)
@@ -248,7 +248,7 @@ func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 	// Other asks for a name.
 	r.clickOn(idMainMenu)
 	r.pick("Window")
-	r.pick("New window on")
+	r.pick("New window on host")
 	r.pick("Other…")
 	for _, k := range "box" {
 		r.keys(string(k))

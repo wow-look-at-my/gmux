@@ -28,7 +28,7 @@ var menuFor = map[string]string{
 	"session kill":    "Session › End this session",
 	"session list":    "Session, and tmux sessions on… for those of a host",
 	"session mirror":  "Hosts › a host › tmux sessions on…",
-	"session new":     "Session › New session, and New session on",
+	"session new":     "Session › New session, and New session on host",
 	"session rename":  "Session › Rename this session…",
 
 	// A script types into a pane and reads one. A person does both on the screen.

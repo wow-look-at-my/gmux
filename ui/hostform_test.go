@@ -141,7 +141,7 @@ func TestTheSessionMenuStartsASessionOnAHostAndEndsOne(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	r.keys(prefixKey, "s")
-	r.pick("New session on")
+	r.pick("New session on host")
 	r.pick("db")
 	assert.Equal(t, []string{"db"}, fake.spawned)
 	require.Len(t, r.mux.List(), 2)
