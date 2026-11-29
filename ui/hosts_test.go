@@ -22,6 +22,8 @@ type fakeHosts struct {
 	remotes   []*fakeRemote
 	connected []string
 	mirrored  []string
+	// names is the hosts a user can pick from, for a test that wants its own.
+	names []string
 	// named is the hosts the user named, by name.
 	named map[string]hosts.Host
 }
@@ -69,7 +71,12 @@ func (f *fakeHosts) Adopt(host, _ string, spawn mux.RemoteSpawn, sink mux.Sink) 
 	return f.Spawn(host, spawn, sink)
 }
 
-func (f *fakeHosts) Names() []string { return []string{"web", "db"} }
+func (f *fakeHosts) Names() []string {
+	if f.names != nil {
+		return f.names
+	}
+	return []string{"web", "db"}
+}
 
 func (f *fakeHosts) Describe(name string) string { return name + " · ssh " + name + " · tmux 3.2a" }
 
