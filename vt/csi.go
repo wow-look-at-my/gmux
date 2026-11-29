@@ -19,7 +19,7 @@ func (s *Screen) dispatchCSI(f byte) {
 		case f == 'c' && s.param(0, 0) == 0:
 			s.answer("\x1b[>1;10;0c")
 		case f == 'q' && s.param(0, 0) == 0:
-			s.answer("\x1bP>|gmux\x1b\\")
+			s.answer("\x1bP>|" + s.Identity() + "\x1b\\")
 		case f == 'u':
 			s.keyboard()
 		}
@@ -82,7 +82,7 @@ func (s *Screen) dispatchCSI(f byte) {
 		s.repeat(s.count(0))
 	case 'c':
 		if s.param(0, 0) == 0 {
-			s.answer("\x1b[?62;22c")
+			s.answer("\x1b[?62;22;52c")
 		}
 	case 'd':
 		s.vpa(s.count(0) - 1)
@@ -101,18 +101,28 @@ func (s *Screen) dispatchCSI(f byte) {
 			s.saveCursor()
 		}
 	case 't':
-		if s.param(0, 0) == 18 {
-			s.reply = append(s.reply[:0], "\x1b[8;"...)
-			s.reply = strconv.AppendInt(s.reply, int64(s.rows), 10)
-			s.reply = append(s.reply, ';')
-			s.reply = strconv.AppendInt(s.reply, int64(s.cols), 10)
-			s.reply = append(s.reply, 't')
-			s.sendReply()
-		}
+		s.reportWindow(s.param(0, 0))
 	case 'u':
 		if s.nparams == 0 {
 			s.restoreCursor()
 		}
+	}
+}
+
+// reportWindow answers a question about the size of the screen: in pixels, of one cell in pixels, or in cells. A
+// size in pixels has an answer only once the terminal reported the size of a cell.
+func (s *Screen) reportWindow(what int) {
+	width, height, known := s.CellSize()
+	pair := func(code string, rows, cols int) {
+		s.answer("\x1b[" + code + ";" + strconv.Itoa(rows) + ";" + strconv.Itoa(cols) + "t")
+	}
+	switch {
+	case what == 18:
+		pair("8", s.rows, s.cols)
+	case what == 14 && known:
+		pair("4", s.rows*height, s.cols*width)
+	case what == 16 && known:
+		pair("6", height, width)
 	}
 }
 

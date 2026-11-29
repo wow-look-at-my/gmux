@@ -164,8 +164,8 @@ func TestReplies(t *testing.T) {
 	tests := []struct {
 		name, in, want string
 	}{
-		{"DA primary", "\x1b[c", "\x1b[?62;22c"},
-		{"DA primary zero", "\x1b[0c", "\x1b[?62;22c"},
+		{"DA primary", "\x1b[c", "\x1b[?62;22;52c"},
+		{"DA primary zero", "\x1b[0c", "\x1b[?62;22;52c"},
 		{"DA secondary", "\x1b[>c", "\x1b[>1;10;0c"},
 		{"DSR status", "\x1b[5n", "\x1b[0n"},
 		{"DSR position", "\x1b[3;4H\x1b[6n", "\x1b[3;4R"},

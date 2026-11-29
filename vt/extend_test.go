@@ -150,8 +150,13 @@ func TestAProgramAsksWhatTheTerminalCanDo(t *testing.T) {
 		"\x1bP1+r5463\x1b\\",
 		"\x1bP0+r6e6f7065\x1b\\",
 		"\x1bP0+rzz\x1b\\",
+		"\x1bP1$r0m\x1b\\",
 		"\x1bP>|gmux\x1b\\",
 	}, *got)
+	s.SetIdentity("ghostty 1.2.3")
+	*got = nil
+	s.Write([]byte("\x1b[>q"))
+	assert.Equal(t, []string{"\x1bP>|ghostty 1.2.3\x1b\\"}, *got, "a program picks what it can do by the terminal's name")
 	s.Write([]byte("\x1bP+q" + strings.Repeat("00", maxControl) + "\x1b\\ok"))
 	assert.Equal(t, "ok", s.String(), "a string past the limit is cut, and the text after it prints")
 }

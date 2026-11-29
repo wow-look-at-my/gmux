@@ -160,6 +160,20 @@ func (s *Screen) reportScheme() {
 // Name is the terminal type the emulator answers to. Every host has its entry.
 const Name = "xterm-256color"
 
+// DefaultIdentity is the name and version of the terminal that a screen gives when nobody set another.
+const DefaultIdentity = "gmux"
+
+// SetIdentity sets the name and version the screen gives a program that asks which terminal it runs on.
+func (s *Screen) SetIdentity(name string) { s.identity = name }
+
+// Identity is the name and version the screen gives.
+func (s *Screen) Identity() string {
+	if s.identity == "" {
+		return DefaultIdentity
+	}
+	return s.identity
+}
+
 // capabilities are the terminfo entries a program can ask for by name. An empty value is a flag.
 var capabilities = map[string]string{
 	"TN": Name, "name": Name, "Co": "256", "colors": "256", "RGB": "8/8/8", "Tc": "", "Su": "",
@@ -169,11 +183,101 @@ var capabilities = map[string]string{
 	"Ss":     "\x1b[%p1%d q",
 	"Se":     "\x1b[2 q",
 	"Sync":   "\x1b[?2026%?%p1%{1}%-%tl%eh%;",
+	"XT":     "", "AX": "", "hs": "",
+	"setrgbf": "\x1b[38:2:%p1%d:%p2%d:%p3%dm",
+	"setrgbb": "\x1b[48:2:%p1%d:%p2%d:%p3%dm",
+	"Smol":    "\x1b[53m",
+	"Rmol":    "\x1b[55m",
+	"Cs":      "\x1b]12;%p1%s\x07",
+	"Cr":      "\x1b]112\x07",
+	"BE":      "\x1b[?2004h",
+	"BD":      "\x1b[?2004l",
+	"PS":      "\x1b[200~",
+	"PE":      "\x1b[201~",
+	"fe":      "\x1b[?1004h",
+	"fd":      "\x1b[?1004l",
+	"kxIN":    "\x1b[I",
+	"kxOUT":   "\x1b[O",
+	"E3":      "\x1b[3J",
+	"tsl":     "\x1b]2;",
+	"fsl":     "\x07",
+	"smxx":    "\x1b[9m",
+	"rmxx":    "\x1b[29m",
 }
 
-// dispatchDCS runs a complete device control string. The request it knows
-// asks for terminfo entries.
+// reportSetting answers a request for a setting: the text attributes, the cursor's shape, or the scroll region.
+func (s *Screen) reportSetting(setting string) {
+	var value string
+	switch setting {
+	case "m":
+		value = s.styleParams(s.style) + "m"
+	case " q":
+		shape := 2*int(s.shape) + 2
+		if s.blink {
+			shape--
+		}
+		value = strconv.Itoa(shape) + " q"
+	case "r":
+		value = strconv.Itoa(s.top+1) + ";" + strconv.Itoa(s.bottom+1) + "r"
+	default:
+		s.answer("\x1bP0$r\x1b\\")
+		return
+	}
+	s.answer("\x1bP1$r" + value + "\x1b\\")
+}
+
+// styleParams spells a style as the parameters that set it. A style that states nothing is a reset.
+func (s *Screen) styleParams(st Style) string {
+	var params []string
+	for _, attr := range []struct {
+		bit  Attr
+		code string
+	}{
+		{Bold, "1"}, {Faint, "2"}, {Italic, "3"}, {Underline, "4"}, {Blink, "5"}, {Reverse, "7"}, {Invisible, "8"},
+		{Strikethrough, "9"}, {Overline, "53"},
+	} {
+		switch {
+		case st.Attrs&attr.bit == 0:
+		case attr.bit == Underline && st.Attrs.Stroke() > StrokeSingle:
+			params = append(params, "4:"+strconv.Itoa(int(st.Attrs.Stroke())))
+		default:
+			params = append(params, attr.code)
+		}
+	}
+	colour := func(c Color, code string) {
+		if index, ok := c.Index(); ok {
+			params = append(params, code+":5:"+strconv.Itoa(int(index)))
+		} else if r, g, b, ok := c.RGB(); ok {
+			params = append(params, code+":2::"+strconv.Itoa(int(r))+":"+strconv.Itoa(int(g))+":"+strconv.Itoa(int(b)))
+		}
+	}
+	colour(st.Fg, "38")
+	colour(st.Bg, "48")
+	colour(s.StrokeColor(st), "58")
+	if len(params) == 0 {
+		return "0"
+	}
+	return strings.Join(params, ";")
+}
+
+// dispatchDCS runs a complete device control string. A request for terminfo entries, a request for a setting,
+// or what a multiplexer in the pane hands on unread.
 func (s *Screen) dispatchDCS() {
+	if s.passesThrough() {
+		if s.nested < 2 {
+			// The string is run as output of its own. The copy leaves the parser's buffer free for it.
+			inner := append([]byte(nil), s.osc[len(passthrough):]...)
+			s.nested++
+			_, _ = s.Write(inner)
+			s.nested--
+			s.state = stGround
+		}
+		return
+	}
+	if setting, ok := strings.CutPrefix(string(s.osc), "$q"); ok {
+		s.reportSetting(setting)
+		return
+	}
 	names, ok := strings.CutPrefix(string(s.osc), "+q")
 	if !ok {
 		return

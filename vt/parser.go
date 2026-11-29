@@ -41,8 +41,10 @@ type parser struct {
 	oscBad   bool
 	// oscBel is set while an OSC that a bell ended is run.
 	oscBel bool
-	// control is whether the string being read is a device control string, which is the kind that is kept.
-	control bool
+	// kind is the letter that opened the string being read.
+	kind byte
+	// nested counts the strings of a multiplexer that are being run inside one another.
+	nested int
 	u8      [utf8.UTFMax]byte
 	u8n     int
 	u8need  int
@@ -75,6 +77,16 @@ func (s *Screen) Write(p []byte) (int, error) {
 			i = s.csiParams(p, i)
 			continue
 		}
+		if s.state == stString && b != 0x1b && b != 0x18 && b != 0x1a {
+			// A picture is a long string, so the bytes up to the next control go in as one piece.
+			j := i + 1
+			for j < len(p) && p[j] != 0x1b && p[j] != 0x18 && p[j] != 0x1a {
+				j++
+			}
+			s.stringBytes(p[i:j])
+			i = j
+			continue
+		}
 		s.step(b)
 		i++
 	}
@@ -98,6 +110,14 @@ func (s *Screen) step(b byte) {
 			s.state = stOSCEsc
 		case stString:
 			s.state = stStringEsc
+		case stStringEsc:
+			if !s.passesThrough() {
+				s.enterEscape()
+				break
+			}
+			// A multiplexer's string doubles each escape character inside it.
+			s.stringBytes([]byte{0x1b})
+			s.state = stString
 		default:
 			s.enterEscape()
 		}
@@ -123,19 +143,53 @@ func (s *Screen) step(b byte) {
 			s.state = stGround
 		}
 	case stString:
-		if s.control && len(s.osc) < maxControl {
-			s.osc = append(s.osc, b)
-		}
+		s.stringBytes([]byte{b})
 	case stStringEsc:
 		s.enterEscape()
 		if b != '\\' {
 			s.escape(b)
-		} else {
-			s.state = stGround
-			if s.control {
-				s.dispatchDCS()
-			}
+			break
 		}
+		s.state = stGround
+		switch s.kind {
+		case 'P':
+			s.dispatchDCS()
+		case '_':
+			s.dispatchAPC()
+		}
+		if cap(s.osc) > maxOSC {
+			// The room a picture took is not kept for the short strings that follow.
+			s.osc = nil
+		}
+	}
+}
+
+// passthrough opens the device control string a multiplexer hands to its own terminal unread.
+const passthrough = "tmux;"
+
+// passesThrough reports whether the string being read is a multiplexer's.
+func (s *Screen) passesThrough() bool {
+	return s.kind == 'P' && len(s.osc) >= len(passthrough) && string(s.osc[:len(passthrough)]) == passthrough
+}
+
+// stringBytes keeps the bytes of a string of a kind that is run, up to the length its kind may have.
+func (s *Screen) stringBytes(b []byte) {
+	limit := maxControl
+	switch {
+	case s.kind == 0:
+		return
+	case s.kind == '_':
+		if len(s.osc) == 0 && b[0] != 'G' {
+			// The only application command the screen runs is a graphics command.
+			s.kind = 0
+			return
+		}
+		limit = maxPictureString
+	case s.passesThrough():
+		limit = maxPictureString
+	}
+	if room := limit - len(s.osc); room > 0 {
+		s.osc = append(s.osc, b[:min(len(b), room)]...)
 	}
 }
 
@@ -241,7 +295,10 @@ func (s *Screen) escape(b byte) {
 	case ']':
 		s.state, s.osc, s.oscBad = stOSC, s.osc[:0], false
 	case 'P', 'X', '^', '_':
-		s.state, s.osc, s.control = stString, s.osc[:0], b == 'P'
+		s.state, s.osc, s.kind = stString, s.osc[:0], 0
+		if b == 'P' || b == '_' {
+			s.kind = b
+		}
 	default:
 		s.dirty = true
 		s.escDispatch(b)

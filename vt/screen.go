@@ -100,6 +100,9 @@ type Screen struct {
 	onProgress func(Progress)
 	onNotify   func(title, body string)
 
+	gfx      graphics
+	identity string
+
 	parser
 }
 
@@ -148,6 +151,7 @@ func (s *Screen) reset() {
 		s.tabs[i] = true
 	}
 	s.parser = parser{osc: s.parser.osc[:0]}
+	s.gfx.clear()
 }
 
 func clearGrid(g *grid, st Style) {
