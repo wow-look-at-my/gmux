@@ -199,6 +199,24 @@ func TestTheMenuCellReachesTheSessionsAndTheKeys(t *testing.T) {
 	assert.Equal(t, Detached, r.client.Outcome())
 }
 
+// A menu that a key opens has no element to open under, so it opens in the middle of the screen. The same menu
+// from the pointer opens under the element that was clicked.
+func TestAMenuOpenedByAKeyIsInTheMiddleOfTheScreen(t *testing.T) {
+	r := newRig(t, 100, 30)
+	r.keys(prefixKey, "s")
+	require.Equal(t, "menu", r.client.overlay())
+	rect := r.menuAt(0).Rect
+	assert.Equal(t, (r.width-rect.W)/2, rect.X, "as many cells are free on its left as on its right")
+	assert.Equal(t, (r.height-rect.H)/2, rect.Y, "and as many rows over it as under it")
+	r.keys("esc")
+
+	x, y := r.at("session")
+	r.mouse(input.Press, input.ButtonRight, x, y)
+	rect = r.menuAt(0).Rect
+	assert.Equal(t, 1, rect.Y, "from the pointer, it opens under the session cell")
+	assert.LessOrEqual(t, rect.X, x, "and at the pointer")
+}
+
 // A pointer on its way into a submenu crosses the lines under the line that opened it. The submenu stays open, and
 // such a line takes the mark only when the pointer stops on it.
 func TestASubmenuStaysOpenWhileThePointerGoesTowardsIt(t *testing.T) {

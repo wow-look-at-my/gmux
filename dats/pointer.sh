@@ -216,6 +216,19 @@ menu_opens_a_submenu_under_the_pointer() {
 	report 35 "$x" "$line" M && shows outer "Close pane" | sed -n "${line}p" | sed 's/^ *//; s/ *$//'
 }
 
+# A menu that a key opens has no element to open under. It opens in the middle of the screen. As many cells are free
+# on its left as on its right, and as many rows over it as under it, give or take one.
+key_menu_opens_in_the_middle() {
+	gmux pane send -t outer C-b s && shows outer "╭ sessions" >/dev/null || return 1
+	top=$(gmux pane capture -t outer | grep -n -- "╭ sessions" | head -n 1 | cut -d: -f1)
+	bottom=$(gmux pane capture -t outer | grep -n -- "╰─" | head -n 1 | cut -d: -f1)
+	left=$(column "$top" "╭ sessions") || return 1
+	right=$(column "$top" "╮") || return 1
+	width=$(($(row "$windows_row" | LC_ALL=C.UTF-8 wc -m) - 1))
+	echo "free cells: $((left - 1)) left, $((width - right)) right"
+	echo "free rows: $((top - 1)) over, $((info_row - bottom)) under"
+}
+
 # A pane that gets narrower cuts its long lines, and a pane that gets wider joins them again. The menu's split
 # halves the pane, and closing the new pane gives the room back.
 reflow_on_resize() {

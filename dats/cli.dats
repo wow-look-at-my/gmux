@@ -263,6 +263,13 @@ tests:
 		stdout:
 			- "│ Window             > │\n│ Pane               > │\n│ Keyboard shortcuts   │\nopen before the pointer: 0\n│ Pane               > ││ Split right                │"
 
+	- desc: a menu that a key opens is in the middle of the screen, not at a cell nothing points at
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene key_menu_opens_in_the_middle'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "PLACEHOLDER"
+
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
 	  exit: 0
