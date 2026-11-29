@@ -6,10 +6,15 @@
 	<Property name="tabs" type="record[]" default=""/>
 	<Property name="actions" type="record[]" default=""/>
 
-	<Property name="infoColumns" type="string" default="auto,*,auto,auto,auto,*,auto,auto,auto,auto,auto"/>
+	<Property name="infoColumns" type="string" default="auto,auto,*,auto,auto,auto,*,auto,auto,auto,auto,auto"/>
 	<Property name="mode" type="string" default=""/>
+	<Property name="host" type="string" default=""/>
+	<Property name="hostLook" type="string" default="chip"/>
+	<Property name="hostTip" type="string" default=""/>
 	<Property name="dir" type="string" default=""/>
 	<Property name="command" type="string" default=""/>
+	<Property name="status" type="string" default=""/>
+	<Property name="statusLook" type="string" default="ok"/>
 	<Property name="size" type="string" default=""/>
 	<Property name="note" type="string" default=""/>
 
@@ -24,17 +29,31 @@
 	<Property name="clock" type="string" default=""/>
 
 	<Property name="menuLook" type="string" default="chip"/>
-	<Property name="menuOpen" type="bool" default="false"/>
-	<Property name="menuTitle" type="string" default=""/>
-	<Property name="menuX" type="int" default="0"/>
-	<Property name="menuY" type="int" default="0"/>
-	<Property name="menuItems" type="string[]" default=""/>
-	<Property name="menuSelected" type="int" default="-1"/>
+	<Property name="menus" type="record[]" default=""/>
 
 	<Property name="promptOpen" type="bool" default="false"/>
 	<Property name="promptTitle" type="string" default=""/>
 	<Property name="promptValue" type="string" default=""/>
 	<Property name="promptCursor" type="int" default="0"/>
+
+	<Property name="formOpen" type="bool" default="false"/>
+	<Property name="formTitle" type="string" default=""/>
+	<Property name="formError" type="string" default=""/>
+	<Property name="formName" type="string" default=""/>
+	<Property name="formNameCursor" type="int" default="0"/>
+	<Property name="formDest" type="string" default=""/>
+	<Property name="formDestCursor" type="int" default="0"/>
+	<Property name="formVia" type="string" default=""/>
+	<Property name="formViaCursor" type="int" default="0"/>
+	<Property name="formTmux" type="string" default=""/>
+	<Property name="formTmuxCursor" type="int" default="0"/>
+	<Property name="formSession" type="string" default=""/>
+	<Property name="formSessionCursor" type="int" default="0"/>
+	<Property name="formSsh" type="string" default=""/>
+	<Property name="formSshCursor" type="int" default="0"/>
+	<Property name="formLocal" type="bool" default="false"/>
+	<Property name="formGmux" type="bool" default="false"/>
+	<Property name="formMaster" type="bool" default="false"/>
 
 	<Property name="helpOpen" type="bool" default="false"/>
 	<Property name="help" type="record[]" default=""/>
@@ -74,10 +93,11 @@
 		<Property name="values" type="string[]" default=""/>
 		<Property name="max" type="string" default="0"/>
 		<Property name="text" type="string" default=""/>
+		<Property name="rows" type="int" default="1"/>
 		<Template>
 			<Grid columns="6,30,*" gap="1">
 				<Text Grid.column="0" style="dim" overflow="clip">{label}</Text>
-				<Sparkline Grid.column="1" values="{values}" max="{max}" color="{theme.accent}"/>
+				<Sparkline Grid.column="1" values="{values}" max="{max}" height="{rows}" color="{theme.accent}"/>
 				<Text Grid.column="2" overflow="clip">{text}</Text>
 			</Grid>
 		</Template>
@@ -91,6 +111,26 @@
 				<Text Grid.column="0" style="key" overflow="clip">{key}</Text>
 				<Text Grid.column="1" overflow="clip">{what}</Text>
 			</Grid>
+		</Template>
+	</DataTemplate>
+
+	<!-- One open menu: the first, or a submenu beside the line that opened it. tml.Cascade gives the values. -->
+	<DataTemplate name="MenuLevel">
+		<Property name="id" type="string" required="true"/>
+		<Property name="title" type="string" default=""/>
+		<Property name="items" type="string[]" default=""/>
+		<Property name="submenus" type="string[]" default=""/>
+		<Property name="selected" type="int" default="-1"/>
+		<Property name="first" type="int" default="0"/>
+		<Property name="x" type="int" default="0"/>
+		<Property name="y" type="int" default="0"/>
+		<Property name="anchor" type="string" default="topLeft"/>
+		<Property name="beside" type="string" default=""/>
+		<Template>
+			<Menu id="{id}" action="menu" title="{title}" items="{items}" submenus="{submenus}"
+				selected="{selected}" first="{first}"
+				accent="{theme.accent}" accentText="{theme.accentText}" style="menu"
+				Canvas.x="{x}" Canvas.y="{y}" Canvas.anchor="{anchor}" Canvas.beside="{beside}"/>
 		</Template>
 	</DataTemplate>
 
@@ -117,26 +157,33 @@
 
 				<Panes id="panes" Grid.row="1"/>
 
-				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory
-				     and the clock longest. The directory's column is cut to the room there is. -->
-				<Grid id="bar-info" Grid.row="2" style="bar" columns="{infoColumns}" collapse="9,8,3,2,7,6,10">
+				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
+				     the clock and the host longest. The directory's column is cut to the room there is. -->
+				<Grid id="bar-info" Grid.row="2" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>
-					<Hit id="dir" action="copy-dir" Grid.column="1" style="chip" if="{dir}"
+					<Hit id="host" action="host-menu" Grid.column="1" style="{hostLook}" if="{host}" tooltip="{hostTip}">
+						<Text overflow="clip">{host}</Text>
+					</Hit>
+					<Hit id="dir" action="copy-dir" Grid.column="2" style="chip" if="{dir}"
 						tooltip="The pane's directory. Click to copy it">
 						<Text overflow="path">{dir}</Text>
 					</Hit>
-					<Box Grid.column="2" style="chip" if="{command}">
-						<Text style="dim" overflow="clip">{command}</Text>
+					<!-- The mark after the program is how the last command ended, for a shell that says. -->
+					<Box Grid.column="3" style="chip" if="{command}">
+						<Stack orientation="horizontal" gap="1">
+							<Text style="dim" overflow="clip">{command}</Text>
+							<Text style="{statusLook}" if="{status}">{status}</Text>
+						</Stack>
 					</Box>
-					<Box Grid.column="3" style="chip" if="{size}">
+					<Box Grid.column="4" style="chip" if="{size}">
 						<Text style="dim" overflow="clip">{size}</Text>
 					</Box>
-					<Box Grid.column="4" style="chip.note" if="{note}">
+					<Box Grid.column="5" style="chip.note" if="{note}">
 						<Text overflow="clip">{note}</Text>
 					</Box>
-					<Hit id="stat-cpu" action="stats" Grid.column="6" style="chip" if="{cpu}"
+					<Hit id="stat-cpu" action="stats" Grid.column="7" style="chip" if="{cpu}"
 						tooltip="Processor use of the whole host. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">CPU</Text>
@@ -144,28 +191,28 @@
 							<Text overflow="clip">{cpu}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-mem" action="stats" Grid.column="7" style="chip" if="{mem}"
+					<Hit id="stat-mem" action="stats" Grid.column="8" style="chip" if="{mem}"
 						tooltip="Memory in use. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">MEM</Text>
 							<Text overflow="clip">{mem}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-gpu" action="stats" Grid.column="8" style="chip" if="{gpu}"
+					<Hit id="stat-gpu" action="stats" Grid.column="9" style="chip" if="{gpu}"
 						tooltip="Graphics processor use. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">GPU</Text>
 							<Text overflow="clip">{gpu}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-net" action="stats" Grid.column="9" style="chip" if="{net}"
+					<Hit id="stat-net" action="stats" Grid.column="10" style="chip" if="{net}"
 						tooltip="Network traffic, down and up. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">NET</Text>
 							<Text overflow="clip">{net}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="clock" action="clock" Grid.column="10" style="chip" if="{clock}"
+					<Hit id="clock" action="clock" Grid.column="11" style="chip" if="{clock}"
 						tooltip="Click to show the date">
 						<Text overflow="clip">{clock}</Text>
 					</Hit>
@@ -178,14 +225,68 @@
 				<Stack itemsSource="{statRows}" itemTemplate="StatRow"/>
 			</Popup>
 
-			<Menu id="menu" action="menu" title="{menuTitle}" items="{menuItems}" selected="{menuSelected}"
-				accent="{theme.accent}" accentText="{theme.accentText}" style="menu" if="{menuOpen}"
-				Canvas.x="{menuX}" Canvas.y="{menuY}"/>
+			<!-- The open menu and its submenus are a layer of their own, so a submenu sits beside its menu. -->
+			<Canvas itemsSource="{menus}" itemTemplate="MenuLevel"/>
 
 			<Popup id="prompt" title="{promptTitle}" style="menu" width="44" if="{promptOpen}">
 				<Stack gap="1">
 					<Textbox id="prompt-input" action="prompt" value="{promptValue}" cursor="{promptCursor}" width="*"/>
 					<Text style="dim">enter accepts, esc cancels</Text>
+				</Stack>
+			</Popup>
+
+			<!-- A host, named or changed. Tab moves through it, and enter in a field saves it. -->
+			<Popup id="form" title="{formTitle}" style="menu" width="66" if="{formOpen}">
+				<Stack>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">name</Text>
+						<Textbox id="form-name" action="form-save" Grid.column="1" width="*" value="{formName}"
+							cursor="{formNameCursor}" placeholder="web"
+							tooltip="What you call the host. With nothing else set it is also the ssh destination"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">ssh destination</Text>
+						<Textbox id="form-dest" action="form-save" Grid.column="1" width="*" value="{formDest}"
+							cursor="{formDestCursor}" placeholder="the name"
+							tooltip="Where ssh connects, such as user@example.com. Your ssh config applies"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">or a command</Text>
+						<Textbox id="form-via" action="form-save" Grid.column="1" width="*" value="{formVia}"
+							cursor="{formViaCursor}" placeholder="docker exec -i box"
+							tooltip="A command that runs a command on the host, in place of ssh. Split at spaces"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">tmux command</Text>
+						<Textbox id="form-tmux" action="form-save" Grid.column="1" width="*" value="{formTmux}"
+							cursor="{formTmuxCursor}" placeholder="tmux"
+							tooltip="The tmux command on the host, such as tmux -L work. Split at spaces"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">tmux session</Text>
+						<Textbox id="form-session" action="form-save" Grid.column="1" width="*" value="{formSession}"
+							cursor="{formSessionCursor}" placeholder="gmux"
+							tooltip="The tmux session on the host that holds the windows gmux makes"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">ssh command</Text>
+						<Textbox id="form-ssh" action="form-save" Grid.column="1" width="*" value="{formSsh}"
+							cursor="{formSshCursor}" placeholder="ssh"
+							tooltip="The ssh command with options of yours, such as ssh -F ~/.ssh/work. Split at spaces"/>
+					</Grid>
+					<Checkbox id="form-local" action="form-toggle" label="it is this machine's own tmux" checked="{formLocal}"
+						tooltip="Reach the tmux of this machine, with no ssh"/>
+					<Checkbox id="form-gmux" action="form-toggle" label="a gmux there keeps the programs, not tmux"
+						checked="{formGmux}" tooltip="The host runs a gmux of its own, which you installed there"/>
+					<Checkbox id="form-master" action="form-toggle" label="gmux keeps an ssh master of its own for it"
+						checked="{formMaster}" tooltip="For a host whose ssh config sets no ControlMaster"/>
+					<Text style="failed" if="{formError}">{formError}</Text>
+					<Stack orientation="horizontal" gap="1">
+						<Button id="form-save" action="form-save" label="Save" variant="primary"
+							tooltip="Write the host to your hosts file"/>
+						<Button id="form-cancel" action="form-cancel" label="Cancel" tooltip="Change nothing"/>
+						<Text style="dim">tab moves, enter in a field saves, esc cancels</Text>
+					</Stack>
 				</Stack>
 			</Popup>
 

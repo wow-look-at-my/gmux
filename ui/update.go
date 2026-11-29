@@ -8,11 +8,17 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
+	"github.com/wow-look-at-my/tml/input"
 )
 
 // Update takes one message. It keeps every key and pointer event that belongs to a pane or to a command. It
 // leaves the view's own controls to the focus ring.
 func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
+	// Whatever the message changed, the terminal hears of it once the message is dealt with.
+	defer c.sync(p)
+	if c.heard(p, msg) {
+		return false
+	}
 	switch msg := msg.(type) {
 	case tml.Resize:
 		c.width, c.height = msg.Width, msg.Height
@@ -24,7 +30,7 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 			return false
 		}
 		if pane := c.mux.ActivePane(c.session); pane != nil {
-			pane.Paste(msg.Text)
+			c.paste(pane, msg.Text)
 		}
 		return true
 	case tml.Mouse:
@@ -38,6 +44,18 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Copy(msg.text)
 	case disarmMsg:
 		c.disarm()
+	case menuRestMsg:
+		// The pointer stopped on a line it crossed on the way to a submenu, so the line takes the mark now.
+		if c.menu == nil || c.menu != msg.menu || !c.menu.Rest() {
+			p.Unchanged()
+		}
+	case bellMsg:
+		p.Bell()
+		p.Unchanged()
+	case notifyMsg:
+		c.notified(p, msg)
+	case remoteSessionsMsg:
+		c.remoteSessions(p, msg)
 	case closeMsg:
 		c.quit(p, msg.why)
 	}
@@ -53,9 +71,17 @@ func (c *Client) ended(p *tml.Program, s *mux.Session) {
 
 // key routes one key press.
 func (c *Client) key(p *tml.Program, key tml.Key) bool {
+	if key.Action == input.Release || key.Modifier() {
+		// Only a program that asked for such keys reads them, and nothing here acts on one.
+		if pane := c.mux.ActivePane(c.session); pane != nil && c.overlay() == "" && !c.prefix {
+			pane.Key(key)
+		}
+		p.Unchanged()
+		return true
+	}
 	name := key.String()
 	switch c.overlay() {
-	case "prompt":
+	case "prompt", "form":
 		if name == "esc" {
 			c.closeOverlay()
 			return true
@@ -85,6 +111,10 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 		c.prefix = true
 		return true
 	}
+	if action := directAction(key); action != "" {
+		c.act(p, action)
+		return true
+	}
 	pane := c.mux.ActivePane(c.session)
 	if pane == nil {
 		return true
@@ -95,7 +125,7 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 	if c.pageKey(pane, name) {
 		return true
 	}
-	if !pane.Key(key) && !hadPrefix {
+	if !c.typeKey(pane, key) && !hadPrefix {
 		// A typed key changes nothing the client draws. What the program answers is pane output, with a frame of its own.
 		p.Unchanged()
 	}
@@ -157,17 +187,13 @@ func (c *Client) scrollKey(pane *mux.Pane, name string) bool {
 	return true
 }
 
-// menuKey moves through an open menu.
+// menuKey moves through an open menu and its submenus. A key the menu has no use for closes it.
 func (c *Client) menuKey(p *tml.Program, name string) {
-	m := c.menu
-	switch name {
-	case "up", "k", "shift+tab":
-		m.hover = (max(m.hover, 0) - 1 + len(m.items)) % len(m.items)
-	case "down", "j", "tab":
-		m.hover = (m.hover + 1) % len(m.items)
-	case "enter", "space":
-		c.pick(p, m.hover)
-	default:
+	picked, taken := c.menu.Key(name)
+	switch {
+	case picked != nil:
+		c.pick(p, *picked)
+	case !taken:
 		c.closeOverlay()
 	}
 }
@@ -182,7 +208,13 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		if c.ask != nil && event.ID == "prompt-input" {
 			c.ask.value, c.ask.cursor = event.Value, event.Cursor
 		}
+		c.formChanged(event)
 	case tml.Scrolled:
+		if c.menu != nil {
+			// The wheel moves a menu with more lines than rows.
+			c.menu.Scroll(event)
+			return
+		}
 		// The wheel over the window row turns through the windows.
 		if event.ID == "session" || event.ID == idMore || event.ID == "bar-windows" ||
 			strings.HasPrefix(event.ID, tabPrefix) || strings.HasPrefix(event.ID, closePrefix) {
@@ -202,12 +234,18 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 		}
 		return
 	}
-	if event.ID == menuID {
-		// The menu is one element. Its row under the click is the item, and a click on its border is none.
-		if index := c.menuItemOn(event.Y); index >= 0 {
-			c.pick(p, index)
-		}
+	if c.form != nil {
+		c.formActivated(p, event)
 		return
+	}
+	if c.menu != nil {
+		// A click on a line with a submenu keeps the menu open, and a click on a border picks nothing.
+		if picked, taken := c.menu.Activate(event); taken {
+			if picked != nil {
+				c.pick(p, *picked)
+			}
+			return
+		}
 	}
 	if event.Action == "" || c.overlay() != "" {
 		return
@@ -227,18 +265,18 @@ func (c *Client) contextMenu(event tml.Event) {
 		return
 	}
 	// The menu opens under the element, so the element stays in view.
-	x, y := target.Rect.X+max(0, event.X), target.Rect.Y+target.Rect.H
+	where := under(target.Rect.X+max(0, event.X), target.Rect.Y+target.Rect.H)
 	switch {
 	case strings.HasPrefix(event.ID, tabPrefix):
 		index, err := strconv.Atoi(strings.TrimPrefix(event.ID, tabPrefix))
 		if err == nil {
-			c.windowMenu(index, x, y)
+			c.windowMenu(index, where)
 		}
 	case event.ID == "session":
-		c.sessionMenu(x, y)
+		c.sessionMenu(where)
 	case event.ID == idMore:
-		c.windowList(x, y)
+		c.windowList(where)
 	case event.ID == idMainMenu:
-		c.mainMenu(x, y)
+		c.mainMenu(where)
 	}
 }

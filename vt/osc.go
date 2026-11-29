@@ -12,7 +12,9 @@ import (
 func (s *Screen) oscByte(b byte) {
 	switch {
 	case b == 0x07:
+		s.oscBel = true
 		s.dispatchOSC()
+		s.oscBel = false
 		s.state = stGround
 	case b < 0x20:
 	case len(s.osc) >= maxOSC:
@@ -22,7 +24,7 @@ func (s *Screen) oscByte(b byte) {
 	}
 }
 
-// dispatchOSC runs a complete OSC. The emulator never answers an OSC.
+// dispatchOSC runs a complete OSC.
 func (s *Screen) dispatchOSC() {
 	if s.oscBad {
 		return
@@ -35,10 +37,25 @@ func (s *Screen) dispatchOSC() {
 	switch n {
 	case 0, 2:
 		s.setTitle(string(data))
+	case 4:
+		s.paletteColor(string(data))
 	case 7:
 		s.setCwd(string(data))
+	case 8:
+		// The target follows the link's own parameters.
+		if _, target, ok := bytes.Cut(data, []byte{';'}); ok {
+			s.setLink(string(target))
+		}
+	case 9:
+		s.conemu(string(data))
+	case 10, 11, 12:
+		s.dynamicColor(n, string(data))
 	case 52:
 		s.clipboard(data)
+	case 133:
+		s.shellMark(string(data))
+	case 777:
+		s.desktopNotify(string(data))
 	}
 }
 

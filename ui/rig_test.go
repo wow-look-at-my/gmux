@@ -44,20 +44,37 @@ type rig struct {
 	now           time.Time
 }
 
-func newRig(t *testing.T, width, height int) *rig { return newRigWith(t, width, height, 0) }
+func newRig(t *testing.T, width, height int) *rig {
+	t.Helper()
+	return newRigOn(t, width, height, mux.Config{}, nil)
+}
 
-// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do.
+// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do. Its tests count rows, so
+// its shell is the plain one.
 func newRigWith(t *testing.T, width, height, gutter int) *rig {
 	t.Helper()
+	return newRigOn(t, width, height, mux.Config{Gutter: gutter, Shell: plainShell()}, nil)
+}
+
+// newRigOn is a rig whose multiplexer has a configuration, and whose client reaches some hosts. A configuration
+// that names no shell takes /bin/sh.
+func newRigOn(t *testing.T, width, height int, cfg mux.Config, hosts Hosts) *rig {
+	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	r.mux = mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 500, Gutter: gutter})
+	if cfg.Shell == "" {
+		cfg.Shell = "/bin/sh"
+	}
+	cfg.Scrollback = 500
+	r.mux = mux.New(cfg)
 	t.Cleanup(r.mux.Close)
 	var err error
 	r.session, err = r.mux.NewSession(mux.SessionOptions{
 		Name: "main", Env: append(os.Environ(), "PS1=$ ", "ENV="), Spawn: mux.Spawn{Dir: t.TempDir()},
 	})
 	require.NoError(t, err)
-	r.client, err = New(Options{Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Now: func() time.Time { return r.now }})
+	r.client, err = New(Options{
+		Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Hosts: hosts, Now: func() time.Time { return r.now },
+	})
 	require.NoError(t, err)
 	r.program, err = tml.NewProgram(r.client.View(), r.client, tml.ProgramOptions{
 		Input: strings.NewReader(""), Output: io.Discard, Width: width, Height: height,
@@ -158,10 +175,20 @@ func (r *rig) clickOn(id string) {
 // item is a cell of an item of the open menu, counted from the first.
 func (r *rig) item(n int) (x, y int) {
 	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
+	rect := r.menuAt(r.client.menu.Depth() - 1).Rect
+	return rect.X + 2, rect.Y + 1 + n
+}
+
+// menuAt is where the open menu at a depth is drawn. The first menu is at the first depth, and the last is the
+// submenu that opened last.
+func (r *rig) menuAt(depth int) tml.Target {
+	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
 	r.frame()
-	target, ok := r.client.View().UI().Target(menuID)
-	require.True(r.t, ok, "no menu on screen")
-	return target.Rect.X + 2, target.Rect.Y + 1 + n
+	target, ok := r.client.View().UI().Target(r.client.menu.ID(depth))
+	require.True(r.t, ok, "no menu at depth %d on screen", depth)
+	return target
 }
 
 func (r *rig) clickItem(n int) {
@@ -187,7 +214,7 @@ func (r *rig) reader(setup string) {
 }
 
 func (r *rig) typeLine(line string) {
-	r.mux.ActivePane(r.session).Input([]byte(line + "\n"))
+	r.mux.ActivePane(r.session).Type([]byte(line + "\n"))
 }
 
 // windows is the names of the session's windows, the active one in brackets.
@@ -202,6 +229,26 @@ func (r *rig) windows() string {
 		}
 	}
 	return strings.Join(names, " ")
+}
+
+// plainShell is a shell that leaves the line to the terminal.
+func plainShell() string {
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		return "/bin/dash"
+	}
+	return "/bin/sh"
+}
+
+// historyFills waits until a pane keeps so many lines above its screen.
+func (r *rig) historyFills(pane *mux.Pane, lines int) {
+	r.t.Helper()
+	deadline := time.Now().Add(wait)
+	for pane.Info().History != lines {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("the pane keeps %d lines of history, want %d:\n%s", pane.Info().History, lines, pane.Capture())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (r *rig) eventually(cond func() bool, msg string) {

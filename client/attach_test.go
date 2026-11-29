@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,6 +137,36 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	}
 }
 
+// The client and the terminal talk past the frame: the key reports, the focus, and the name of the window.
+func TestAttachTalksToTheTerminal(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	done := attach(socket, server.Request{Create: true, Name: "talk", Env: env()}, term)
+	term.Shows(" talk ")
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == vt.KeysDisambiguate && modes.FocusEvents && modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the client asks for plain key reports, the focus and the colour scheme")
+	require.Eventually(t, func() bool { return strings.HasSuffix(term.Title(), " — talk") },
+		ttytest.Wait, 10*time.Millisecond, "the window is named after the session: %q", term.Title())
+
+	// A program that asks for more gets it from the terminal, and reads a key the form cannot say.
+	term.Send("printf '\\033[>3u'; stty raw -echo; echo reader-is-\"up\"; cat -v\r")
+	term.Shows("reader-is-up")
+	require.Eventually(t, func() bool { return term.Modes().Keyboard == vt.KeysDisambiguate|vt.KeysEvents },
+		ttytest.Wait, 10*time.Millisecond, "the terminal is asked for what the program reads")
+	term.Send("\x1b[13;2u\x1b[97;5:3u\x1b[O")
+	term.Shows("^[[13;2u^[[97;5:3u")
+
+	term.Send("\x02d")
+	r := await(t, done)
+	require.NoError(t, r.err)
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == 0 && !modes.FocusEvents && !modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the terminal gets its keys back")
+}
+
 func TestATerminalThatGoesAwayStopsCountingForTheSize(t *testing.T) {
 	_, socket := serve(t)
 	small := ttytest.Open(t, 80, 24)
@@ -157,12 +188,12 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 	term.Shows("≡")
 	x, y := term.Find("≡")
 	term.Click(x, y)
-	term.Shows("Split down")
+	term.Shows("Keyboard shortcuts")
 
 	// The clock paints a frame each second. A mark that waits for the clock is late on most of these moves.
 	const soon = 250 * time.Millisecond
 	for range 4 {
-		for _, item := range []string{"Split right", "Split down"} {
+		for _, item := range []string{"Session", "Keyboard shortcuts"} {
 			x, y := term.Find(item)
 			plain := term.Style(x, y)
 			term.Move(x, y)
@@ -170,6 +201,14 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 				"the mark did not reach %q", item)
 		}
 	}
+
+	// The pointer on a line with a submenu opens it beside the line, with no click.
+	x, y = term.Find("Pane")
+	term.Move(x, y)
+	term.Shows("Close pane")
+	sx, sy := term.Find("Split right")
+	assert.Equal(t, y, sy, "the first line of the submenu is on the row of the line that opened it")
+	assert.Greater(t, sx, x, "and the submenu is on its right")
 }
 
 func TestAttachEndsWhenTheServerCloses(t *testing.T) {

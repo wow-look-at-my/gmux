@@ -18,7 +18,7 @@ func TestLayoutsOfARealWindow(t *testing.T) {
 		second := l.one(Cmd{"split-window", "-d", "-h", "-t", first, "-P", "-F", "#{pane_id}", "--", "sleep", "600"})
 		l.one(Cmd{"split-window", "-d", "-v", "-t", second, "--", "sleep", "600"})
 
-		text := l.state(window, "#{window_layout}")
+		text := l.one(Cmd{"display-message", "-p", "-t", window, "#{window_layout}"})
 		c, err := ParseLayout(text)
 		require.NoError(t, err)
 		assert.Equal(t, text, FormatLayout(c))
@@ -44,7 +44,7 @@ func TestLayoutsOfARealWindow(t *testing.T) {
 		mine := FormatLayout(tr.Cells(c.Rect()))
 		require.NotEqual(t, text, mine)
 		l.one(Cmd{"select-layout", "-t", window, mine})
-		assert.Equal(t, mine, l.state(window, "#{window_layout}"))
+		assert.Equal(t, mine, l.one(Cmd{"display-message", "-p", "-t", window, "#{window_layout}"}))
 	})
 }
 

@@ -21,7 +21,68 @@ jobs:
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
+      # The tests drive a real tmux: the runner's own, the oldest release gmux supports, and the release Homebrew installs.
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.2a
+          key: tmux-3.2a-${{ runner.os }}-${{ runner.arch }}
+      - run: sh ci/tmux.sh 3.2a "${{ runner.temp }}/tmux-3.2a"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.8
+          key: tmux-3.8-${{ runner.os }}-${{ runner.arch }}
+      - run: sh ci/tmux.sh 3.8 "${{ runner.temp }}/tmux-3.8"
       # gmux needs pseudo-terminals, which Windows does not have. The Windows payload stays in the set because the release build cannot read the build info of an executable built without it.
       - uses: wow-look-at-my/go-toolchain@lkgb
+        env:
+          GMUX_TEST_TMUX: ${{ runner.temp }}/tmux-3.2a/bin/tmux:${{ runner.temp }}/tmux-3.8/bin/tmux
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+
+  # Every test on a Mac, as the cosmo APE a mac downloads: ptys, the attach over a unix socket.
+  macos:
+    if: github.event.repository.visibility == 'public'
+    runs-on: macos-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      # The tests drive a real tmux, and the runner has none.
+      - run: brew install tmux
+      - uses: wow-look-at-my/actions@secret-server#latest
+      - if: env.PRIVATE_ORG_REPO_READ != ''
+        run: git config --global url."https://x-access-token:${PRIVATE_ORG_REPO_READ}@github.com/wow-look-at-my/".insteadOf "https://github.com/wow-look-at-my/"
+      # A change that needs a toolchain change rides a go-toolchain branch of the same name. The tests run on that build first, when there is one. The build of the default branch still decides the job.
+      - id: branch
+        if: github.ref_name != github.event.repository.default_branch
+        uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
+        with:
+          project: go-toolchain
+          branch: ${{ github.ref_name }}
+          required: false
+      - if: steps.branch.outputs.downloaded == 'true'
+        run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/go-toolchain-branch"
+          mkdir -p "$bin"
+          mv "${{ steps.branch.outputs.path }}" "$bin/go-toolchain"
+          chmod +x "$bin/go-toolchain"
+          ln -s "$bin/go-toolchain" "$bin/go"
+          PATH="$bin:$PATH" go test ./...
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+      - id: download
+        uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
+        with:
+          project: go-toolchain
+      - run: |
+          set -euo pipefail
+          bin="$RUNNER_TEMP/go-toolchain-bin"
+          mkdir -p "$bin"
+          mv "${{ steps.download.outputs.path }}" "$bin/go-toolchain"
+          chmod +x "$bin/go-toolchain"
+          # Under the name go the toolchain binary acts as the go command, and it builds for the cosmo target.
+          ln -s "$bin/go-toolchain" "$bin/go"
+          echo "$bin" >> "$GITHUB_PATH"
+      - run: go test ./...
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

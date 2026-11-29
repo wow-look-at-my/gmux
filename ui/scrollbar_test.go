@@ -11,6 +11,9 @@ import (
 	"github.com/wow-look-at-my/tml/input"
 )
 
+// fillHistory prints many lines. With the prompt it stays on one row of the pane.
+const fillHistory = "i=0;while [ $i -lt 58 ];do echo line-$i;i=$((i+1));done"
+
 // gutterColumn is the last column of the window area, top to bottom: where
 // the pane's scrollbar is drawn.
 func (r *rig) gutterColumn() string {
@@ -28,9 +31,9 @@ func TestAPaneWithHistoryShowsAScrollbar(t *testing.T) {
 	require.Equal(t, 59, pane.Info().Cols, "the terminal leaves the gutter free")
 	assert.Equal(t, strings.Repeat(" ", 10), r.gutterColumn(), "a pane with nothing to scroll back to has no bar")
 
-	r.typeLine("i=0; while [ $i -lt 58 ]; do echo line-$i; i=$((i+1)); done")
+	r.typeLine(fillHistory)
 	r.shows("line-57")
-	r.eventually(func() bool { return pane.Info().History == 50 }, "the history never filled")
+	r.historyFills(pane, 50)
 	assert.Equal(t, "│││││││││█", r.gutterColumn(), "the live screen is the end of the bar")
 
 	pane.ScrollTo(50)
@@ -42,9 +45,9 @@ func TestAPaneWithHistoryShowsAScrollbar(t *testing.T) {
 func TestThePointerMovesAPanesScrollbar(t *testing.T) {
 	r := newRigWith(t, 60, 12, Gutter)
 	pane := r.mux.ActivePane(r.session)
-	r.typeLine("i=0; while [ $i -lt 58 ]; do echo line-$i; i=$((i+1)); done")
+	r.typeLine(fillHistory)
 	r.shows("line-57")
-	r.eventually(func() bool { return pane.Info().History == 50 }, "the history never filled")
+	r.historyFills(pane, 50)
 	bar := r.width - 1
 
 	// A press on the track brings the thumb under the pointer.
@@ -72,7 +75,7 @@ func TestThePointerMovesAPanesScrollbar(t *testing.T) {
 func TestAFullScreenProgramHasNoScrollbar(t *testing.T) {
 	r := newRigWith(t, 60, 12, Gutter)
 	pane := r.mux.ActivePane(r.session)
-	r.typeLine("i=0; while [ $i -lt 58 ]; do echo line-$i; i=$((i+1)); done")
+	r.typeLine(fillHistory)
 	r.shows("line-57")
 	r.reader(`printf '\033[?1049h'; `)
 	r.eventually(func() bool { return pane.Modes().AltScreen }, "never full screen")

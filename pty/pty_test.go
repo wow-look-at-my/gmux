@@ -3,6 +3,7 @@ package pty
 import (
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -55,7 +56,11 @@ func TestWriteReachesTheChildAndResizeReachesTheTerminal(t *testing.T) {
 	require.NoError(t, err)
 	defer p.Close()
 
-	require.NoError(t, p.Resize(120, 40))
+	_, _, known := CellSize(p.master)
+	assert.False(t, known, "a terminal nobody told its pixels says none")
+	require.NoError(t, p.Resize(120, 40, 960, 640))
+	width, height, known := CellSize(p.master)
+	assert.Equal(t, []any{8, 16, true}, []any{width, height, known})
 	_, err = p.Write([]byte("hello\n"))
 	require.NoError(t, err)
 
@@ -116,10 +121,10 @@ func TestForegroundAndDescribeNameTheRunningJob(t *testing.T) {
 	proc, err := Describe(pgrp)
 	require.NoError(t, err)
 	assert.NotEmpty(t, proc.Name)
-	resolved, err := os.Readlink("/proc/self/cwd")
+	// macOS keeps the temporary directory behind a symbolic link, and the kernel reports the real path.
+	resolved, err := filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
-	assert.NotEmpty(t, resolved)
-	assert.Equal(t, dir, proc.Dir)
+	assert.Equal(t, resolved, proc.Dir)
 }
 
 func TestDescribeReportsAProcessThatIsGone(t *testing.T) {

@@ -26,6 +26,8 @@ type Cursor struct {
 // Options configures a Screen.
 type Options struct {
 	Scrollback int // lines of history for the primary screen; zero means the default, negative means none
+	// Codepoints measures each code point alone, as a terminal without the grapheme cluster mode does.
+	Codepoints bool
 }
 
 const defaultScrollback = 10000
@@ -80,6 +82,26 @@ type Screen struct {
 
 	graphemes []string
 	gindex    map[string]uint16
+	exts      []styleExt
+	extIndex  map[styleExt]uint16
+
+	// keys holds the key report flags of the primary screen and of the alternate one.
+	keys [2]keyStack
+	// clusters is whether a reset turns the measure by grapheme cluster on.
+	clusters bool
+	scheme   uint8
+	onColor  func(slot int) (r, g, b uint8, ok bool)
+
+	// mark waits for the next cell printed.
+	mark       Mark
+	exit       int
+	exited     bool
+	progress   Progress
+	onProgress func(Progress)
+	onNotify   func(title, body string)
+
+	gfx      graphics
+	identity string
 
 	parser
 }
@@ -91,7 +113,7 @@ func New(cols, rows int, opts Options) *Screen {
 	if n == 0 {
 		n = defaultScrollback
 	}
-	s := &Screen{cols: cols, rows: rows}
+	s := &Screen{cols: cols, rows: rows, clusters: !opts.Codepoints}
 	s.hist.max = max(n, 0)
 	s.pri = newGrid(cols, rows)
 	s.alt = newGrid(cols, rows)
@@ -119,7 +141,9 @@ func (s *Screen) reset() {
 	s.gl = 0
 	s.saved = [2]savedCursor{}
 	s.top, s.bottom = 0, s.rows-1
-	s.modes = Modes{AutoWrap: true}
+	s.modes = Modes{AutoWrap: true, Clusters: s.clusters}
+	s.keys = [2]keyStack{}
+	s.mark, s.exit, s.exited = 0, 0, false
 	s.cursorOn, s.shape, s.blink = true, CursorBlock, false
 	s.lastRune, s.lastWidth = 0, 0
 	s.tabs = make([]bool, s.cols)
@@ -127,6 +151,7 @@ func (s *Screen) reset() {
 		s.tabs[i] = true
 	}
 	s.parser = parser{osc: s.parser.osc[:0]}
+	s.gfx.clear()
 }
 
 func clearGrid(g *grid, st Style) {
@@ -218,6 +243,12 @@ func (s *Screen) OnTitle(fn func(string)) { s.onTitle = fn }
 
 // OnClipboard sets the function that receives decoded clipboard set requests.
 func (s *Screen) OnClipboard(fn func(data []byte)) { s.onClip = fn }
+
+// SetClusters says whether the terminal that shows the screen measures text
+// by grapheme cluster.
+func (s *Screen) SetClusters(on bool) {
+	s.clusters, s.modes.Clusters = on, on
+}
 
 // Version increases on every Write or Resize that changed visible state.
 func (s *Screen) Version() uint64 { return s.version }

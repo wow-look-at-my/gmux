@@ -46,6 +46,9 @@ func (s *Screen) Resize(cols, rows int) {
 		s.saved[i].y = min(max(s.saved[i].y, 0), rows-1)
 	}
 	s.version++
+	if s.modes.Resizes {
+		s.reportSize()
+	}
 }
 
 func (s *Screen) resizePrimary(rows int, cy *int) {

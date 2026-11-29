@@ -1,0 +1,394 @@
+package link
+
+import (
+	"bufio"
+	"context"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"syscall"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/mux"
+)
+
+const (
+	// wait is how long a test waits for a link to get somewhere.
+	wait = 10 * time.Second
+	tick = 5 * time.Millisecond
+	// retry is the time between starts in a test.
+	retry = 20 * time.Millisecond
+	// calm is how long a test watches for something that must not happen.
+	calm = 300 * time.Millisecond
+)
+
+// script is the command that runs a script of testdata with its arguments.
+func script(t *testing.T, name string, args ...string) []string {
+	t.Helper()
+	path, err := filepath.Abs(filepath.Join("testdata", name))
+	require.NoError(t, err)
+	return append([]string{"sh", path}, args...)
+}
+
+// starts counts the lines a script appended to the counter in dir.
+func starts(dir string) int {
+	data, _ := os.ReadFile(filepath.Join(dir, "starts"))
+	return strings.Count(string(data), "\n")
+}
+
+// gone reports whether no process has the id.
+func gone(pid int) bool { return syscall.Kill(pid, 0) == syscall.ESRCH }
+
+// pid is the process id of the running transport, or zero when none runs.
+func (l *Link) pid() int {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.cur == nil || !l.cur.running {
+		return 0
+	}
+	return l.cur.pid
+}
+
+// settled reports whether every attempt is over.
+func (l *Link) settled() bool {
+	l.mu.Lock()
+	last := l.last
+	l.mu.Unlock()
+	if last == nil {
+		return true
+	}
+	select {
+	case <-last.finished:
+		return true
+	default:
+		return false
+	}
+}
+
+// lineDriver reads lines from the remote command. The first line is the other side's answer.
+type lineDriver struct {
+	argv []string
+	// send is what the driver writes to the remote command once it answers.
+	send string
+
+	mu    sync.Mutex
+	lines []string
+}
+
+func (d *lineDriver) Command() []string { return d.argv }
+
+func (d *lineDriver) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
+	scanner := bufio.NewScanner(in)
+	for first := true; scanner.Scan(); first = false {
+		if first {
+			up()
+			if _, err := io.WriteString(out, d.send); err != nil {
+				return err
+			}
+		}
+		d.mu.Lock()
+		d.lines = append(d.lines, scanner.Text())
+		d.mu.Unlock()
+		if ctx.Err() != nil {
+			return nil
+		}
+	}
+	return nil
+}
+
+func (d *lineDriver) read() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.lines)
+}
+
+// rig is a link under test, and every state it reported.
+type rig struct {
+	t    *testing.T
+	link *Link
+
+	mu     sync.Mutex
+	states []State
+}
+
+func newRig(t *testing.T, argv []string, o Options) *rig {
+	r := &rig{t: t}
+	o.Transport = Transport{Kind: "local"}
+	o.Driver = &lineDriver{argv: argv, send: "hello\n"}
+	o.Notify = func(s State) {
+		r.mu.Lock()
+		r.states = append(r.states, s)
+		r.mu.Unlock()
+	}
+	if o.Retry == 0 {
+		o.Retry = retry
+	}
+	r.link = New(o)
+	t.Cleanup(r.link.Close)
+	return r
+}
+
+func (r *rig) driver() *lineDriver { return r.link.o.Driver.(*lineDriver) }
+
+// reported is every state the link reported, in order.
+func (r *rig) reported() []State {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return slices.Clone(r.states)
+}
+
+// first is the first reported state that matches, and whether there is one.
+func (r *rig) first(match func(State) bool) (State, bool) {
+	for _, s := range r.reported() {
+		if match(s) {
+			return s, true
+		}
+	}
+	return State{}, false
+}
+
+// count is how many reported states match.
+func (r *rig) count(match func(State) bool) int {
+	n := 0
+	for _, s := range r.reported() {
+		if match(s) {
+			n++
+		}
+	}
+	return n
+}
+
+// waitFor waits until the link's state matches.
+func (r *rig) waitFor(what string, match func(State) bool) {
+	r.t.Helper()
+	require.EventuallyWithT(r.t, func(c *assert.CollectT) {
+		s := r.link.State()
+		assert.True(c, match(s), "the link is not %s: it is %+v, and its console shows %q", what, s, r.link.Console().Text())
+	}, wait, tick)
+}
+
+func phase(p Phase) func(State) bool { return func(s State) bool { return s.Phase == p } }
+
+func prompting(s State) bool { return s.Phase == Connecting && s.Prompt }
+
+func TestTransportCommand(t *testing.T) {
+	remote := []string{"tmux", "-C", "new-session", "-s", "my work", "it's", ""}
+	assert.Equal(t, remote, Transport{Kind: "local"}.Command(remote))
+	assert.Equal(t,
+		[]string{"docker", "exec", "-i", "box", "tmux", "-C", "new-session", "-s", "my work", "it's", ""},
+		Transport{Kind: "command", Argv: []string{"docker", "exec", "-i", "box"}}.Command(remote))
+	assert.Equal(t,
+		[]string{"ssh", "-T", "user@box", "--", "tmux", "-C", "new-session", "-s", "'my work'", `'it'\''s'`, "''"},
+		Transport{Kind: "ssh", Dest: "user@box"}.Command(remote))
+	assert.Equal(t, []string{"ssh", "-T", "box", "--", "a/b.c:d,e=f+g%h@i_j-k"},
+		Transport{Kind: "ssh", Dest: "box"}.Command([]string{"a/b.c:d,e=f+g%h@i_j-k"}))
+	assert.Nil(t, Transport{Kind: "carrier pigeon"}.Command(remote))
+}
+
+func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
+	own := Transport{Kind: "ssh", Dest: "box", SSH: []string{"ssh", "-F", "/etc/work"}, Options: []string{"-o", "ControlMaster=auto"}}
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-T", "box", "--", "tmux", "-V"},
+		own.Command([]string{"tmux", "-V"}))
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-O", "stop", "box"}, own.StopMaster())
+	assert.Equal(t, []string{"ssh", "-O", "stop", "box"}, Transport{Kind: "ssh", Dest: "box"}.StopMaster())
+	assert.Nil(t, Transport{Kind: "local"}.StopMaster())
+}
+
+func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
+	r := newRig(t, script(t, "up.sh"), Options{})
+	assert.Equal(t, Idle, r.link.State().Phase)
+	r.link.Connect()
+	r.waitFor("up", phase(Up))
+
+	require.Eventually(t, func() bool { return slices.Contains(r.driver().read(), "hello") }, wait, tick,
+		"what the driver wrote never came back through cat")
+	assert.Equal(t, "ready", r.driver().read()[0])
+	s := r.link.State()
+	assert.True(t, s.EverUp)
+	assert.False(t, s.Prompt)
+	assert.Equal(t, None, s.Failure)
+	phases := []Phase{}
+	for _, s := range r.reported() {
+		phases = append(phases, s.Phase)
+	}
+	assert.Equal(t, []Phase{Connecting, Up}, phases)
+
+	pid := r.link.pid()
+	require.Positive(t, pid)
+	r.link.Close()
+	require.Eventually(t, func() bool { return gone(pid) }, wait, tick, "the transport outlived Close")
+	assert.Equal(t, Idle, r.link.State().Phase)
+	r.link.Connect()
+	assert.Equal(t, Idle, r.link.State().Phase, "a closed link started again")
+}
+
+func TestThePromptTakesWhatTheUserTypes(t *testing.T) {
+	dir := t.TempDir()
+	var wakes atomic.Int32
+	r := newRig(t, script(t, "prompt.sh", dir), Options{Wake: func() { wakes.Add(1) }})
+	r.link.Connect()
+	r.waitFor("prompting", prompting)
+	assert.Contains(t, r.link.Console().Text(), "Password:")
+	assert.Positive(t, wakes.Load())
+
+	r.link.Console().Input([]byte("secret\r"))
+	r.waitFor("up", phase(Up))
+	s := r.link.State()
+	assert.False(t, s.Prompt)
+	assert.True(t, s.EverUp)
+	assert.Equal(t, 1, starts(dir))
+	assert.Equal(t, 1, r.count(func(s State) bool { return s.Prompt }), "the prompt was reported more than once")
+}
+
+func TestAWrongPasswordWaitsForTheUser(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, script(t, "prompt.sh", dir), Options{})
+	r.link.Connect()
+	r.waitFor("prompting", prompting)
+	r.link.Console().Input([]byte("wrong\r"))
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Auth, s.Failure)
+	assert.Equal(t, "Permission denied (publickey,password).", s.Message)
+	assert.False(t, s.Prompt)
+
+	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link repeated a sign-in by itself")
+	assert.Equal(t, Waiting, r.link.State().Phase)
+
+	r.link.Console().Input([]byte("\r"))
+	r.waitFor("prompting again", prompting)
+	assert.Equal(t, 2, starts(dir))
+	require.Never(t, func() bool { return starts(dir) > 2 }, calm, tick, "one key started more than one attempt")
+	assert.Contains(t, r.link.Console().Text(), "Permission denied")
+}
+
+func TestARefusedConnectionRetriesForever(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, script(t, "refused.sh", dir), Options{})
+	r.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) >= 4 }, wait, tick, "the link stopped starting")
+
+	assert.Contains(t, []Phase{Retrying, Connecting}, r.link.State().Phase)
+	_, waited := r.first(phase(Waiting))
+	assert.False(t, waited, "a network failure waited for the user")
+	retrying, ok := r.first(phase(Retrying))
+	require.True(t, ok)
+	assert.Equal(t, Network, retrying.Failure)
+	assert.Equal(t, "ssh: connect to host box port 22: Connection refused", retrying.Message)
+	assert.False(t, retrying.EverUp)
+}
+
+func TestADroppedConnectionComesBackByItself(t *testing.T) {
+	r := newRig(t, script(t, "up.sh"), Options{})
+	r.link.Connect()
+	r.waitFor("up", phase(Up))
+	pid := r.link.pid()
+	require.Positive(t, pid)
+
+	require.NoError(t, syscall.Kill(pid, syscall.SIGKILL))
+	require.Eventually(t, func() bool { _, ok := r.first(phase(Retrying)); return ok }, wait, tick,
+		"the link never noticed the drop")
+	r.waitFor("up again", phase(Up))
+	assert.True(t, r.link.State().EverUp)
+	assert.NotEqual(t, pid, r.link.pid())
+
+	retrying, _ := r.first(phase(Retrying))
+	assert.Equal(t, Network, retrying.Failure)
+	assert.Equal(t, "the connection ended", retrying.Message)
+	assert.True(t, retrying.EverUp)
+}
+
+func TestASilentTransportIsNoAnswer(t *testing.T) {
+	r := newRig(t, script(t, "silent.sh"), Options{Patience: 50 * time.Millisecond})
+	r.link.Connect()
+	require.Eventually(t, func() bool { return r.count(phase(Connecting)) >= 2 }, wait, tick, "the link never retried")
+
+	retrying, ok := r.first(phase(Retrying))
+	require.True(t, ok)
+	assert.Equal(t, Network, retrying.Failure)
+	assert.Equal(t, "no answer", retrying.Message)
+}
+
+func TestAMissingCommandWaitsForTheUser(t *testing.T) {
+	r := newRig(t, script(t, "missing.sh"), Options{})
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Missing, s.Failure)
+	assert.Equal(t, "sh: 1: tmux: not found", s.Message)
+}
+
+func TestAHostThatCannotWaitForTheTransportEndsTheAttempt(t *testing.T) {
+	r := newRig(t, script(t, "silent.sh"), Options{})
+	var leader atomic.Int64
+	r.link.awaitExit = func(pid int) error {
+		leader.Store(int64(pid))
+		return syscall.ENOSYS
+	}
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Unknown, s.Failure)
+	assert.Equal(t, "wait for the transport: function not implemented", s.Message)
+	require.Eventually(t, r.link.settled, wait, tick, "the attempt never ended")
+	require.NotZero(t, leader.Load())
+	assert.True(t, gone(int(leader.Load())), "the transport still runs")
+}
+
+func TestStopReturnsWhenTheHostCannotWaitForTheTransport(t *testing.T) {
+	p, err := start(script(t, "silent.sh"), func(int) error { return syscall.ENOSYS })
+	require.NoError(t, err)
+	defer p.master.Close()
+	defer p.stdin.Close()
+	defer p.stdout.Close()
+	stopped := make(chan struct{})
+	go func() {
+		p.stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(wait):
+		t.Fatal("stop never returned")
+	}
+	assert.ErrorIs(t, p.waitErr, syscall.ENOSYS)
+	assert.Equal(t, -1, p.status)
+}
+
+func TestDisconnectStopsTheRetries(t *testing.T) {
+	dir := t.TempDir()
+	r := newRig(t, script(t, "refused.sh", dir), Options{})
+	r.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) >= 2 }, wait, tick, "the link stopped starting")
+
+	r.link.Disconnect()
+	assert.Equal(t, Idle, r.link.State().Phase)
+	require.Eventually(t, r.link.settled, wait, tick, "the last attempt never ended")
+	stopped := starts(dir)
+	require.Never(t, func() bool { return starts(dir) > stopped }, calm, tick, "the link started after Disconnect")
+	assert.Equal(t, Idle, r.link.State().Phase)
+
+	r.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) > stopped }, wait, tick, "Connect did not start the link")
+}
+
+func TestTheConsoleDrawsTheTransportsTerminal(t *testing.T) {
+	r := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{})
+	r.link.Connect()
+	r.waitFor("prompting", prompting)
+
+	var text string
+	r.link.Console().Draw(func(f mux.Frame) {
+		text = f.Screen.String()
+		assert.Zero(t, f.Offset)
+		assert.False(t, f.Selected)
+	})
+	assert.Contains(t, text, "Password:")
+}

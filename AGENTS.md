@@ -1,6 +1,6 @@
 # gmux
 
-A tmux-like terminal multiplexer. The binary is `gmux` (`cmd/gmux`). The interface is tml. The host readings are simple-stats-api's sources run in-process.
+A terminal multiplexer whose panes run on this machine or on other hosts, where tmux keeps them alive between connections. The binary is `gmux` (`cmd/gmux`). The interface is tml. The host readings are simple-stats-api's sources run in-process.
 
 ## Build and test
 
@@ -12,32 +12,46 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 
 ## Processes
 
-- The **server** owns the sessions and the ptys. A client starts it on demand (`client.Start`), through `/bin/sh`, in a session of its own.
+- The **server** owns the sessions, the ptys and the links to other hosts. A client starts it on demand (`client.Start`), through `/bin/sh`, in a session of its own. It saves the sessions with remote panes, and restores them when it starts.
 - A **client** connects to the server's unix socket and passes its terminal's file descriptors over it. The server then runs a `tml.Program` straight on that terminal. The client only waits, and reports a resize.
 - They share the `mux.Mux`.
 
 ## Packages
 
-- `vt/` — the terminal emulator: parser, grid, scrollback, modes. Not goroutine-safe: the pane locks.
+- `vt/` — the terminal emulator: parser, grid, scrollback, modes, pictures. Not goroutine-safe: the pane locks.
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
+- `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
+- `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
+- `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use.
 - `layout/` — the split tree of one window and its geometry. Pure.
 - `keys/` — tml input values back into the bytes a program reads.
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
 - `stats/` — the host readings as the bar writes them.
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
-- `server/` — the socket protocol, the requests, the attach.
+- `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
+- `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
+- `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
+
+skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, resync, ssh masters, save and restore, mirrors, and the tmux facts the code relies on.
 
 ## Invariants
 
 - A watcher given to `Mux.Watch` must not block and must not call back into the multiplexer.
+- `mux` imports no host code: a remote program is a `Backend` from `mux.Hosts`. Lock order: `Mux.mu`, a pane, a host, a remote program. A backend calls its `Sink` with none of its own locks held.
+- gmux writes nothing on a remote host and runs only `tmux` there. It sets options only on its own session and windows, and a mirror sets none on the user's session.
+- Never send `refresh-client -A '%P:off'`: it crashes tmux. A resync pauses and continues the pane.
+- A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
 - Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
 - The window row is the first row of the screen and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
-- The bars never give a click to a pane's program. Everything a pane's menu does is also in the menu of the window row (`Client.mainMenu`), for a program that takes the pointer.
+- The bars never give a click to a pane's program. The menu of the window row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
+- A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
+- A line that opens a submenu ends in no `…`. A line that asks for more in a prompt or a form ends in `…`.
+- A menu of fixed items fits a short terminal when it is at its longest, and so does each submenu. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end. A menu of a list, such as the hosts, can have more items than rows. The `tml.Cascade` then shows them from a first item on: the keys keep the marked item in view. The wheel moves the list (`ui/menuscroll_test.go`).
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
 - Every cell of a bar has a `tooltip`.
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
@@ -45,11 +59,27 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - A pointer move inside one element asks tml for no frame. A move that changes what the element draws sends `frameMsg`.
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.
 - A pane's terminal is narrower than the pane by `ui.Gutter`, the column of its scrollbar. The server sets `mux.Config.Gutter`.
+- A pane can show in several windows (`mux/share.go`). `Pane.windows` lists them, its own first, and is replaced under `Mux.mu`, not changed in place: the pane's goroutines read it with no lock. Code that reads `Pane.window` holds `Mux.mu`.
+- A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
+- The menus do everything a command does to a session, a window, a pane, a host or the server. `cli/menus_test.go` lists each command with its menu item, and fails on a command with no line.
+- The host form (`ui/hostform.go`) names a host and changes one. The id of each element in it starts with `form`.
+- `Client.sync` (`ui/outer.go`) runs after every message. It is the one place that tells the outer terminal of a change: title, directory, progress, key reports, focus.
+- What the outer terminal reports goes to the multiplexer (`mux/terminal.go`), and every pane answers from it. A fact nobody reported gets no answer.
+- A pane's keys take the form its program asked for (`keys.Encode`). The outer terminal is asked for those reports and no more (`keys.Outer`).
+- A key with no prefix is an entry of `ui.direct`. `gmux ghostty config` prints that same list.
+- A mark of a shell is on the cell that was printed after it (`vt.Cell.Mark`). It moves with the text.
+- A pane's `TERM` is one every host has (`vt.Name`). What a pane can do past it is told on this machine only, through `TERMINFO`. Nothing about the terminal is written on another host.
+- A picture in a pane is cells (`vt/graphics.go`): each cell names its picture and its place, so a picture scrolls and goes with the text. A program's own placeholder cells are read the same way (`vt.Screen.PictureAt`).
+- A screen speaks the graphics protocol only while its terminal is known to show pictures (`mux.SetPictures`). On any other terminal a program gets no answer, and draws what it draws there.
+- `Client.sync` sends the terminal each picture its panes show, one time (`ui/pictures.go`). The pane's widget draws placeholder cells and never a picture's bytes.
+- A program on another host names no file this server reads: only a local pane reads a picture from a file (`mux.readPicture`).
+- A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
 ## Tests
 
 - Go tests start real shells on real ptys. `ui` tests drive a `Client` with no terminal and read frames back.
+- Tests that drive tmux run against the tmux on `PATH` and each binary in `GMUX_TEST_TMUX`. CI builds tmux 3.2a and 3.8 for it.
 - `client` and `cli` tests attach through `internal/ttytest`.
-- `dats/cli.dats` is the command-line contract. Each test gets a server of its own through `dats/with-socket.sh`.
+- `dats/cli.dats` is the command-line contract. Each test gets a server of its own through `dats/with-socket.sh`, whose `tmuxhost` registers a host on a private tmux server.
