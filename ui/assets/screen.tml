@@ -29,17 +29,7 @@
 	<Property name="clock" type="string" default=""/>
 
 	<Property name="menuLook" type="string" default="chip"/>
-<<<<<<< HEAD
 	<Property name="menus" type="record[]" default=""/>
-=======
-	<Property name="menuOpen" type="bool" default="false"/>
-	<Property name="menuTitle" type="string" default=""/>
-	<Property name="menuX" type="int" default="0"/>
-	<Property name="menuY" type="int" default="0"/>
-	<Property name="menuItems" type="string[]" default=""/>
-	<Property name="menuSelected" type="int" default="-1"/>
-	<Property name="menuFirst" type="int" default="0"/>
->>>>>>> origin/master
 
 	<Property name="promptOpen" type="bool" default="false"/>
 	<Property name="promptTitle" type="string" default=""/>
@@ -235,14 +225,8 @@
 				<Stack itemsSource="{statRows}" itemTemplate="StatRow"/>
 			</Popup>
 
-<<<<<<< HEAD
 			<!-- The open menu and its submenus are a layer of their own, so a submenu sits beside its menu. -->
 			<Canvas itemsSource="{menus}" itemTemplate="MenuLevel"/>
-=======
-			<Menu id="menu" action="menu" title="{menuTitle}" items="{menuItems}" selected="{menuSelected}" first="{menuFirst}"
-				accent="{theme.accent}" accentText="{theme.accentText}" style="menu" if="{menuOpen}"
-				Canvas.x="{menuX}" Canvas.y="{menuY}"/>
->>>>>>> origin/master
 
 			<Popup id="prompt" title="{promptTitle}" style="menu" width="44" if="{promptOpen}">
 				<Stack gap="1">

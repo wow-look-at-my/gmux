@@ -116,7 +116,6 @@ func (c *Client) overlayMouse(p *tml.Program, event tml.Mouse) bool {
 	over := c.hit(event.X, event.Y)
 	inside := strings.HasPrefix(over, "prompt") || strings.HasPrefix(over, formID) || over == "help-box"
 	if c.menu != nil {
-<<<<<<< HEAD
 		inside = c.menu.Owns(over)
 		// The pointer marks the line it is on, as the keys do, and opens the
 		// submenu of a line that has one.
@@ -124,26 +123,6 @@ func (c *Client) overlayMouse(p *tml.Program, event tml.Mouse) bool {
 			p.Send(frameMsg{})
 		}
 		c.restMenu(p)
-=======
-		// The wheel over a menu with more items than rows moves through them.
-		first := c.menu.first
-		if event.Action == input.Wheel && over == menuID {
-			step := -1
-			if event.Button == input.WheelDown {
-				step = 1
-			}
-			c.scrollMenu(step)
-		}
-		// The pointer marks the item it is on, as the keys do.
-		if on := c.menuItemAt(event.X, event.Y); on != c.menu.hover || first != c.menu.first {
-			c.menu.hover = on
-			// The menu is one element. The focus ring sees no change in a move inside it, so the frame is asked for here.
-			p.Send(frameMsg{})
-		}
-		if event.Action == input.Wheel {
-			return true
-		}
->>>>>>> origin/master
 	}
 	if event.Action == input.Press && (!inside || c.help) {
 		c.closeOverlay()
