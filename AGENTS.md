@@ -30,7 +30,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
-- `terminfo/` — the terminfo entry of a pane, and its install with `tic`.
+- `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.

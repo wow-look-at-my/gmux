@@ -157,8 +157,8 @@ func (s *Screen) reportScheme() {
 	}
 }
 
-// Name is the terminal type the emulator answers to.
-const Name = "gmux-256color"
+// Name is the terminal type the emulator answers to. Every host has its entry.
+const Name = "xterm-256color"
 
 // capabilities are the terminfo entries a program can ask for by name. An empty value is a flag.
 var capabilities = map[string]string{

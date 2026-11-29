@@ -10,6 +10,7 @@ chmod +x "$work/gmux"
 export GMUX_SOCKET="$work/s.sock"
 export GMUX_CONFIG="$work/hosts.json"
 export XDG_STATE_HOME="$work/state"
+export XDG_CACHE_HOME="$work/cache"
 export SHELL=/bin/sh
 export PS1='$ '
 unset GMUX

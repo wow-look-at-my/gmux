@@ -282,23 +282,30 @@ func TestTheGroupsHoldTheCommands(t *testing.T) {
 	}
 }
 
-func TestThePanesTermIsGmuxsOwnWhereItCanBeInstalled(t *testing.T) {
-	t.Serial("the test replaces the seam that installs the terminfo entry")
+func TestThePanesTermIsOneEveryHostHas(t *testing.T) {
+	t.Serial("the test replaces the seam that builds the terminfo entry")
 	newHarness(t)
 	var logged []string
 	logf := func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
 
-	assert.Equal(t, mux.DefaultTerm, paneTerm(logf))
-	require.Len(t, logged, 1, "a host that gets the entry every host has is told why")
-	assert.Contains(t, logged[0], "panes get TERM=xterm-256color, because the gmux-256color entry is not installed: a test installs no entry")
+	term, entries := paneTerm(logf)
+	assert.Equal(t, mux.DefaultTerm, term)
+	assert.Equal(t, mux.DefaultTerm, terminfo.Name, "the entry gmux adds to is the one a pane names")
+	assert.Empty(t, entries)
+	require.Len(t, logged, 1, "a host whose entry gmux could not add to is told why")
+	assert.Contains(t, logged[0], "panes read the xterm-256color entry of this host as it is, because gmux could not add to it: a test installs no entry")
 
-	installEntry = func() (string, error) { return terminfo.Name, nil }
-	assert.Equal(t, "gmux-256color", paneTerm(logf))
+	installEntry = func() (string, error) { return "/the/richer/entry", nil }
+	term, entries = paneTerm(logf)
+	assert.Equal(t, "xterm-256color", term, "the name stays the one a host gmux only reaches has too")
+	assert.Equal(t, "/the/richer/entry", entries)
 	assert.Len(t, logged, 1)
 
 	t.Setenv(TermEnv, "screen-256color")
-	installEntry = func() (string, error) { panic("a TERM the user set installs nothing") }
-	assert.Equal(t, "screen-256color", paneTerm(logf))
+	installEntry = func() (string, error) { panic("a TERM the user set builds nothing") }
+	term, entries = paneTerm(logf)
+	assert.Equal(t, "screen-256color", term)
+	assert.Empty(t, entries)
 }
 
 func TestGhosttyConfigPrintsTheBindingsTheClientReads(t *testing.T) {

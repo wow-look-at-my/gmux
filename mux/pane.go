@@ -167,11 +167,22 @@ func (p *Pane) run() {
 
 // environ is the environment of a pane's program: the session's, with the terminal's own variables set.
 func (m *Mux) environ(s *Session, p *Pane) []string {
+	names := []string{"TERM", "COLORTERM", "GMUX", "GMUX_PANE"}
 	set := map[string]string{
 		"TERM":      m.cfg.Term,
 		"COLORTERM": "truecolor",
 		"GMUX":      m.cfg.Socket,
 		"GMUX_PANE": strconv.Itoa(p.ID),
+	}
+	if dir := m.cfg.Terminfo; dir != "" {
+		names = append(names, "TERMINFO")
+		set["TERMINFO"] = dir
+		// The entries the session read before stay in reach, after the pane's own. The empty last place is the
+		// host's database.
+		if old := lookupEnv(s.env, "TERMINFO"); old != "" && old != dir {
+			names = append(names, "TERMINFO_DIRS")
+			set["TERMINFO_DIRS"] = old + ":" + lookupEnv(s.env, "TERMINFO_DIRS")
+		}
 	}
 	env := make([]string, 0, len(s.env)+len(set))
 	for _, entry := range s.env {
@@ -180,10 +191,21 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 			env = append(env, entry)
 		}
 	}
-	for _, name := range []string{"TERM", "COLORTERM", "GMUX", "GMUX_PANE"} {
+	for _, name := range names {
 		env = append(env, name+"="+set[name])
 	}
 	return env
+}
+
+// lookupEnv is the value of a variable in an environment, or nothing.
+func lookupEnv(env []string, name string) string {
+	value := ""
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, name+"="); ok {
+			value = v
+		}
+	}
+	return value
 }
 
 // holdsFrame reports whether the program asked for its output to be shown as one frame, and that frame is still
