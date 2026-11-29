@@ -121,7 +121,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 - gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
-- "New window on…" and "Split right on…" in the menus pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
+- "On a host…" in the menus lists "New window on…", "Split right on…", "Split down on…" and "Float a new pane on…". These pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
 
 ## Platforms

@@ -137,8 +137,11 @@ func (c *Client) mainMenu(x, y int) {
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
 	}
-	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
-	items = append(items, c.floatItems()...)
+	// The host picks of a new pane share one line, so the menu still fits a short terminal.
+	if c.hosts != nil {
+		items = append(items, menuItem{"On a host…", "spawn-menu"})
+	}
+	items = append(items, c.floatItems(false)...)
 	items = append(items, c.moveItems()...)
 	items = append(items, c.shareItems()...)
 	items = append(items, c.typingItems()...)
@@ -169,14 +172,14 @@ func (c *Client) mainMenu(x, y int) {
 }
 
 // floatItems float a new pane, or float or tile the active one. A mirror of a tmux session has none: tmux has no
-// floating pane.
-func (c *Client) floatItems() []menuItem {
+// floating pane. hosts says whether a pane on a host the user picks is offered here, or under the host picks.
+func (c *Client) floatItems(hosts bool) []menuItem {
 	if !c.mux.CanFloat(c.session) {
 		return nil
 	}
 	view := c.mux.View(c.session)
 	items := []menuItem{{"Float a new pane", "float"}}
-	if !c.mux.Mirrored(c.session) {
+	if hosts && !c.mux.Mirrored(c.session) {
 		// The host of a mirror starts its own programs.
 		items = append(items, c.hostItems("float")...)
 	}
@@ -207,7 +210,7 @@ func (c *Client) paneMenu(x, y int) {
 		{"Split down", "split-down"},
 	}
 	items = append(items, c.hostItems("split-right", "split-down")...)
-	items = append(items, c.floatItems()...)
+	items = append(items, c.floatItems(true)...)
 	items = append(items, c.moveItems()...)
 	items = append(items, c.shareItems()...)
 	items = append(items, c.typingItems()...)
