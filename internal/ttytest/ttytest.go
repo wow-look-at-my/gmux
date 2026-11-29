@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
@@ -95,17 +96,17 @@ func (s *Screen) Pictures() []vt.Picture {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var found []vt.Picture
-	seen := map[uint32]bool{}
+	seen := set.New[uint32]()
 	_, rows := s.vt.Size()
 	for y := range rows {
 		var left vt.PictureCell
 		for _, c := range s.vt.Row(y) {
 			at, ok := s.vt.PictureAt(c, left)
 			left = at
-			if !ok || seen[at.Key] {
+			if !ok || seen.Contains(at.Key) {
 				continue
 			}
-			seen[at.Key] = true
+			seen.Add(at.Key)
 			if picture, ok := s.vt.Picture(at.Key); ok {
 				found = append(found, picture)
 			}

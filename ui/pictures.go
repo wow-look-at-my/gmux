@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/vt"
 	"github.com/wow-look-at-my/tml"
@@ -82,12 +83,12 @@ const firstPictureID = 16
 
 // freeID is the lowest id no picture in the terminal has.
 func (pics *pictures) freeID() uint32 {
-	used := make(map[uint32]bool, len(pics.sent))
+	used := set.New[uint32]()
 	for _, shown := range pics.sent {
-		used[shown.id] = true
+		used.Add(shown.id)
 	}
 	id := uint32(firstPictureID)
-	for used[id] {
+	for used.Contains(id) {
 		id++
 	}
 	return id
