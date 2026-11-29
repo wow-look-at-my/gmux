@@ -89,6 +89,12 @@ That adds key bindings to Ghostty that make its own shortcuts act on gmux. This 
 
 A pane's `TERM` is `xterm-256color`, on this machine and on every host you reach from a pane, because every host has that entry. What a pane can do past it (true colour, underline shapes and colours, the clipboard, the cursor shape) is in a copy of the entry that gmux builds with `infocmp` and `tic`. When its server starts. Programs on this machine read the copy through `TERMINFO`. gmux puts no entry on another host. Set `GMUX_TERM` before the server starts to give panes another `TERM`.
 
+A pane shows pictures. A program that speaks the kitty graphics protocol draws them in a pane as it does in Ghostty. A picture scrolls with the text around it. gmux hands each picture to the terminal around it. That terminal has to draw the protocol's placeholder cells: Ghostty and kitty do. gmux reads that from the terminal's own variables. Set `GMUX_PICTURES=1` where it guesses incorrect, for example in a terminal you reach over ssh, and `GMUX_PICTURES=0` to turn pictures off.
+
+On such a terminal a pane answers a program that asks which terminal it runs on with Ghostty's name. A program that reads `TERM_PROGRAM` finds it there. Programs pick what they do by that name. A pane can do what Ghostty can.
+
+A close that ends something asks first. Closing a tab or a pane whose program is more than a shell at its prompt opens a menu at the pointer. Its first item closes, so a second click in the same place goes through. The commands of a script ask nothing.
+
 ## Scripting
 
 ```bash

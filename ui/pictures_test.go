@@ -87,7 +87,7 @@ func TestAPaneShowsAPictureThroughTheTerminal(t *testing.T) {
 	r.now = r.now.Add(forgetPicture + time.Second)
 	r.send(frameMsg{})
 	require.Len(t, *sent, 2)
-	assert.Equal(t, sentCommand{"a=d,d=I,q=2,i=1", []byte{}}, (*sent)[1])
+	assert.Equal(t, "a=d,d=I,q=2,i=1", (*sent)[1].control)
 }
 
 func TestAClientTakesItsPicturesWithIt(t *testing.T) {

@@ -17,7 +17,7 @@ import (
 // Name is the terminal type of a pane.
 const Name = vt.Name
 
-// extras holds the capabilities a pane has past the entry of a host, one to a line.
+// extras are the capabilities a pane adds.
 //
 //go:embed extras.terminfo
 var extras string
