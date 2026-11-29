@@ -56,7 +56,11 @@ func TestWriteReachesTheChildAndResizeReachesTheTerminal(t *testing.T) {
 	require.NoError(t, err)
 	defer p.Close()
 
-	require.NoError(t, p.Resize(120, 40))
+	_, _, known := CellSize(p.master)
+	assert.False(t, known, "a terminal nobody told its pixels says none")
+	require.NoError(t, p.Resize(120, 40, 960, 640))
+	width, height, known := CellSize(p.master)
+	assert.Equal(t, []any{8, 16, true}, []any{width, height, known})
 	_, err = p.Write([]byte("hello\n"))
 	require.NoError(t, err)
 

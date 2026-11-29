@@ -58,6 +58,23 @@ func TestAProgramAsksWhetherTheTerminalShowsPictures(t *testing.T) {
 	assert.Equal(t, "after", s.String(), "the text after the string prints")
 }
 
+func TestAScreenWhoseTerminalShowsNoPicturesKnowsNoProtocol(t *testing.T) {
+	s := New(10, 4, Options{})
+	got := replies(s)
+	s.SetPictures(false)
+	s.Write([]byte(graphic("i=31,s=1,v=1,a=q,f=24", []byte{1, 2, 3}) + graphic("a=T,f=100,i=5", png(20, 40)) + "text"))
+	assert.Empty(t, *got, "the program gets no answer, and draws what it draws on a terminal with no pictures")
+	assert.False(t, s.HasPictures())
+	assert.Equal(t, "text", s.String())
+
+	// The fact outlives a reset, which is the program's and not the terminal's.
+	s.Write([]byte("\x1bc" + graphic("i=31,s=1,v=1,a=q,f=24", []byte{1, 2, 3})))
+	assert.Empty(t, *got)
+	s.SetPictures(true)
+	s.Write([]byte(graphic("i=31,s=1,v=1,a=q,f=24", []byte{1, 2, 3})))
+	assert.Len(t, *got, 1)
+}
+
 func TestAPictureTakesTheCellsItsPixelsCover(t *testing.T) {
 	s := New(6, 4, Options{})
 	got := replies(s)

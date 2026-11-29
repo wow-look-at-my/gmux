@@ -79,7 +79,12 @@ type graphics struct {
 	payload               []byte
 	onFile                func(medium byte, name string, size, offset int) ([]byte, error)
 	onReply               func([]byte)
+	// off is set for a screen whose terminal shows no pictures.
+	off bool
 }
+
+// SetPictures says whether the terminal that draws the screen shows pictures.
+func (s *Screen) SetPictures(on bool) { s.gfx.off = !on }
 
 // command is one graphics command: its keys, by letter.
 type command struct {
@@ -169,17 +174,16 @@ func (s *Screen) Picture(key uint32) (Picture, bool) {
 // AdoptPictures takes the pictures of a screen. The placeholders a program
 // printed find their pictures again.
 func (s *Screen) AdoptPictures(from *Screen) {
-	width, height := s.gfx.cellWidth, s.gfx.cellHeight
-	onFile, onReply := s.gfx.onFile, s.gfx.onReply
+	mine := s.gfx
 	s.gfx = from.gfx
 	s.gfx.pending, s.gfx.payload = nil, nil
-	s.gfx.cellWidth, s.gfx.cellHeight, s.gfx.onFile, s.gfx.onReply = width, height, onFile, onReply
+	s.gfx.cellWidth, s.gfx.cellHeight, s.gfx.onFile, s.gfx.onReply, s.gfx.off = mine.cellWidth, mine.cellHeight, mine.onFile, mine.onReply, mine.off
 	from.gfx = graphics{}
 }
 
 // clear drops every picture. What the screen was told of its terminal stays.
 func (g *graphics) clear() {
-	*g = graphics{cellWidth: g.cellWidth, cellHeight: g.cellHeight, onFile: g.onFile, onReply: g.onReply, lastKey: g.lastKey}
+	*g = graphics{cellWidth: g.cellWidth, cellHeight: g.cellHeight, onFile: g.onFile, onReply: g.onReply, off: g.off, lastKey: g.lastKey}
 }
 
 func (g *graphics) virtualKey(id, place uint32) (uint32, bool) {
@@ -192,7 +196,7 @@ func (g *graphics) virtualKey(id, place uint32) (uint32, bool) {
 
 // dispatchAPC runs a complete application command. The one it knows is a graphics command.
 func (s *Screen) dispatchAPC() {
-	if len(s.osc) == 0 || s.osc[0] != 'G' {
+	if len(s.osc) == 0 || s.osc[0] != 'G' || s.gfx.off {
 		return
 	}
 	g := &s.gfx
