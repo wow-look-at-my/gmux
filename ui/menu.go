@@ -14,6 +14,7 @@ import (
 // menuItem is one line of a menu. It runs an action, or it opens a submenu.
 type menuItem = tml.MenuItem
 
+<<<<<<< HEAD
 // item is a line that runs an action.
 func item(label, action string) menuItem { return menuItem{Label: label, Action: action} }
 
@@ -24,6 +25,17 @@ func submenu(label string, items []menuItem) menuItem { return menuItem{Label: l
 type spot struct {
 	x, y int
 	set  bool
+=======
+// menu is a list of actions opened at a cell of the screen.
+type menu struct {
+	title string
+	x, y  int
+	items []menuItem
+	// hover is the item the keys or the pointer are on, or negative.
+	hover int
+	// first is the item on the menu's first row. It is past the start only while the menu has more items than rows.
+	first int
+>>>>>>> origin/master
 }
 
 // under is the cell a menu opens at.
@@ -59,6 +71,7 @@ func (c *Client) closeOverlay() {
 	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
 }
 
+<<<<<<< HEAD
 // menuRest is how long the pointer stays on a line before the line takes the mark.
 const menuRest = 300 * time.Millisecond
 
@@ -74,6 +87,43 @@ func (c *Client) restMenu(p *tml.Program) {
 	if c.menu != nil && c.menu.Aiming() {
 		c.cancelRest = p.After(menuRest, menuRestMsg{menu: c.menu})
 	}
+=======
+// menuRows is how many items the open menu has room to show. A menu no frame has drawn yet shows them all.
+func (c *Client) menuRows() int {
+	if c.menu == nil {
+		return 0
+	}
+	if target, ok := c.view.UI().Target(menuID); ok && target.Rect.H > 2 {
+		return min(len(c.menu.items), target.Rect.H-2)
+	}
+	return len(c.menu.items)
+}
+
+// scrollMenu moves the open menu's first shown item by some items, and holds it between the ends.
+func (c *Client) scrollMenu(by int) {
+	m := c.menu
+	m.first = max(0, min(m.first+by, len(m.items)-c.menuRows()))
+}
+
+// revealItem scrolls the open menu so that its marked item shows.
+func (c *Client) revealItem() {
+	m, rows := c.menu, c.menuRows()
+	switch {
+	case m.hover < 0:
+	case m.hover < m.first:
+		m.first = m.hover
+	case m.hover >= m.first+rows:
+		m.first = m.hover - rows + 1
+	}
+}
+
+// menuItemOn is the item on a row of the open menu's box, or negative.
+func (c *Client) menuItemOn(row int) int {
+	if c.menu == nil || row < 1 || row > c.menuRows() {
+		return -1
+	}
+	return c.menu.first + row - 1
+>>>>>>> origin/master
 }
 
 // pick closes the menu and runs the action of the line that was picked.
@@ -84,8 +134,23 @@ func (c *Client) pick(p *tml.Program, picked menuItem) {
 
 // overlayProps adds what the menu, the prompt and the help draw from.
 func (c *Client) overlayProps(props tml.Props) {
+<<<<<<< HEAD
 	if c.menu != nil {
 		props["menus"] = c.menu.Levels()
+=======
+	if m := c.menu; m != nil {
+		labels := make([]string, len(m.items))
+		for i, item := range m.items {
+			labels[i] = item.label
+		}
+		props["menuOpen"] = sema.BoolValue(true)
+		props["menuTitle"] = sema.StringValue(m.title)
+		props["menuX"] = sema.StringValue(strconv.Itoa(m.x))
+		props["menuY"] = sema.StringValue(strconv.Itoa(m.y))
+		props["menuItems"] = sema.ListValue(labels)
+		props["menuSelected"] = sema.StringValue(strconv.Itoa(m.hover))
+		props["menuFirst"] = sema.StringValue(strconv.Itoa(m.first))
+>>>>>>> origin/master
 	}
 	if a := c.ask; a != nil {
 		props["promptOpen"] = sema.BoolValue(true)

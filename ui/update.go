@@ -189,11 +189,25 @@ func (c *Client) scrollKey(pane *mux.Pane, name string) bool {
 
 // menuKey moves through an open menu and its submenus. A key the menu has no use for closes it.
 func (c *Client) menuKey(p *tml.Program, name string) {
+<<<<<<< HEAD
 	picked, taken := c.menu.Key(name)
 	switch {
 	case picked != nil:
 		c.pick(p, *picked)
 	case !taken:
+=======
+	m := c.menu
+	switch name {
+	case "up", "k", "shift+tab":
+		m.hover = (max(m.hover, 0) - 1 + len(m.items)) % len(m.items)
+		c.revealItem()
+	case "down", "j", "tab":
+		m.hover = (m.hover + 1) % len(m.items)
+		c.revealItem()
+	case "enter", "space":
+		c.pick(p, m.hover)
+	default:
+>>>>>>> origin/master
 		c.closeOverlay()
 	}
 }
@@ -238,6 +252,7 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 		c.formActivated(p, event)
 		return
 	}
+<<<<<<< HEAD
 	if c.menu != nil {
 		// A click on a line with a submenu keeps the menu open, and a click on a border picks nothing.
 		if picked, taken := c.menu.Activate(event); taken {
@@ -245,6 +260,14 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 				c.pick(p, *picked)
 			}
 			return
+=======
+	if event.ID == menuID {
+		// The menu is one element, and it names the item under the click itself. A click on its border names none.
+		if item, ok := strings.CutPrefix(event.Part, "item:"); ok {
+			if index, err := strconv.Atoi(item); err == nil {
+				c.pick(p, index)
+			}
+>>>>>>> origin/master
 		}
 	}
 	if event.Action == "" || c.overlay() != "" {
