@@ -40,6 +40,8 @@ func (p *Pane) Replace(snap Snapshot) {
 		screen.Resize(p.cols, p.rows)
 	}
 	p.bind(screen)
+	// The placeholders a program printed are in the new screen, and they name pictures the one keeps.
+	screen.AdoptPictures(p.screen)
 	p.screen = screen
 	p.offset = min(p.offset, screen.HistoryLen())
 	p.sel = selection{}

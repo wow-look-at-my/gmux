@@ -30,10 +30,11 @@ var serverRunCmd = &cobra.Command{
 		if path == "" {
 			path = socket()
 		}
+		term, entries := paneTerm(logger.Printf)
 		srv := server.New(server.Options{
 			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(),
 			SSHConfig: hosts.DefaultSSHConfig(), StateFile: server.StatePath(path), Logf: logger.Printf,
-			Mux: mux.Config{Term: paneTerm(logger.Printf)},
+			Mux: mux.Config{Term: term, Terminfo: entries},
 		})
 		if err := srv.Listen(); err != nil {
 			// A second server started in the same moment has nothing to do: the first one answers.
@@ -47,24 +48,25 @@ var serverRunCmd = &cobra.Command{
 	},
 }
 
-// installEntry puts gmux's terminfo entry in the user's database. A test replaces it.
+// installEntry builds the richer terminfo entry and returns its directory. A test replaces it.
 var installEntry = terminfo.Install
 
-// TermEnv names the variable that sets the TERM of every pane, for a host where gmux's own entry is no use.
+// TermEnv names the variable that sets the TERM of every pane.
 const TermEnv = "GMUX_TERM"
 
-// paneTerm is the TERM a pane's program sees: what the user set, else gmux's own entry once it is installed. A
-// host where it cannot be installed gets the entry every host has, and the log says why.
-func paneTerm(logf func(string, ...any)) string {
+// paneTerm is the TERM a pane's program sees, and the directory a program on this machine reads the entry from.
+// The TERM is one every host has, so a program on a host gmux only reaches still starts. A TERM the user set
+// stands alone. An empty directory leaves the host's own entry, and the log says why.
+func paneTerm(logf func(string, ...any)) (term, entries string) {
 	if term := os.Getenv(TermEnv); term != "" {
-		return term
+		return term, ""
 	}
-	name, err := installEntry()
+	dir, err := installEntry()
 	if err != nil {
-		logf("panes get TERM=%s, because the %s entry is not installed: %v", mux.DefaultTerm, terminfo.Name, err)
-		return mux.DefaultTerm
+		logf("panes read the %s entry of this host as it is, because gmux could not add to it: %v", terminfo.Name, err)
+		return terminfo.Name, ""
 	}
-	return name
+	return terminfo.Name, dir
 }
 
 func init() {

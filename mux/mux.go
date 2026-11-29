@@ -24,8 +24,10 @@ type Config struct {
 	Shell string
 	// Scrollback is how many lines of history a pane keeps.
 	Scrollback int
-	// Term is the TERM a pane's program sees.
+	// Term is the TERM a pane's program sees, here and on every other host.
 	Term string
+	// Terminfo is a directory a program on this machine reads Term's entry from. Empty leaves the host's own entry.
+	Terminfo string
 	// Socket is the server's address, exported to a pane's program as GMUX.
 	Socket string
 	// Gutter is the columns at the right edge of every pane that its terminal does not use.

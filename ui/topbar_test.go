@@ -51,6 +51,8 @@ func TestEachTabClosesItsOwnWindow(t *testing.T) {
 	assert.Equal(t, closePrefix+"1", r.client.hover, "the press is on the close cell, not on its tab")
 	assert.Equal(t, "×", r.frame().At(x, y).Text)
 	r.mouse(input.Release, input.ButtonLeft, x, y)
+	// The window runs a program, so the close asks first.
+	r.clickItem(0)
 	require.Eventually(t, func() bool { return r.windows() == "[sh] edit" }, wait, 5*time.Millisecond,
 		"the window of the tab never closed: %s", r.windows())
 	windows, _ = r.bars()
@@ -58,6 +60,7 @@ func TestEachTabClosesItsOwnWindow(t *testing.T) {
 
 	// A click on the close cell is not a click on its tab: the window on screen does not change first.
 	r.clickOn(closePrefix + "1")
+	r.clickItem(0)
 	r.eventually(func() bool { return r.windows() == "[sh]" }, "the second window never closed")
 }
 
@@ -73,6 +76,7 @@ func TestTheCloseCellOfTheTabOnScreenClosesIt(t *testing.T) {
 	r.mouse(input.Press, input.ButtonLeft, x, y)
 	assert.Equal(t, closePrefix+"2", r.client.hover)
 	r.mouse(input.Release, input.ButtonLeft, x, y)
+	r.clickItem(0)
 	require.Eventually(t, func() bool { return len(strings.Fields(r.windows())) == 2 }, wait, 5*time.Millisecond,
 		"the window on screen never closed: %s", r.windows())
 	assert.NotContains(t, r.windows(), "edit")

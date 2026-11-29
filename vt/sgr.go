@@ -52,6 +52,10 @@ func (s *Screen) sgr() {
 			st.Attrs = (st.Attrs &^ Underline).withStroke(StrokeDefault)
 		case p == 59:
 			s.setStrokeColor(0)
+		case p == 53:
+			st.Attrs |= Overline
+		case p == 55:
+			st.Attrs &^= Overline
 		case p == 25:
 			st.Attrs &^= Blink
 		case p == 27:

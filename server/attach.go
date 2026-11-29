@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/ui"
 	"github.com/wow-look-at-my/tml"
 )
@@ -20,6 +21,14 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 		fail(errors.New("an attach hands over the terminal's input and output"))
 		return
 	}
+	// What the terminal can show is the client's to say, and a new session's first program starts with it.
+	s.mux.SetTerminal(req.Env)
+	measure := func() {
+		if width, height, ok := pty.CellSize(files[1]); ok {
+			s.mux.SetCellSize(width, height)
+		}
+	}
+	measure()
 	session, err := s.sessionFor(req)
 	if err != nil {
 		fail(err)
@@ -32,6 +41,7 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 
 	options := ui.Options{
 		Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme, Hosts: s.hosts,
+		Pictures: mux.ShowsPictures(req.Env),
 		// The client's own program ends with the server, so the end runs apart from it.
 		StopServer: func(keepRemote bool) {
 			go func() {
@@ -76,6 +86,8 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 				client.Close(program, ui.Detached)
 				return
 			}
+			// A new size, or a new font, is a new size of a cell.
+			measure()
 			client.Wake(program)
 		}
 	}()

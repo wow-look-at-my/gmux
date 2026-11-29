@@ -45,6 +45,7 @@ func (c *Client) sync(p *tml.Program) {
 	if c.quitting {
 		return
 	}
+	c.syncPictures(p)
 	pane := c.mux.ActivePane(c.session)
 	focused := pane
 	if !c.focus {

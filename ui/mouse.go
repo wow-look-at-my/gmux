@@ -146,7 +146,9 @@ func (c *Client) barMouse(p *tml.Program, event tml.Mouse) bool {
 	}
 	switch event.Button {
 	case input.ButtonMiddle:
-		c.mux.KillWindow(c.session, index)
+		if !c.askToClose(c.mux.Running(c.session, index), "really-kill-window:"+strconv.Itoa(index), under(event.X, event.Y+1)) {
+			c.mux.KillWindow(c.session, index)
+		}
 		return true
 	case input.ButtonLeft:
 		if c.click.press(c.now(), event.X, event.Y) == 2 {

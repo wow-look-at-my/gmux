@@ -35,6 +35,12 @@ type Modes struct {
 	SchemeEvents bool
 	// Keyboard is the flags of the kitty keyboard protocol the program asked for.
 	Keyboard int
+	// Resizes reports each new size of the screen to the program.
+	Resizes bool
+	// MousePixels reports the pointer in pixels, in the extended form.
+	MousePixels bool
+	// OtherKeys is how far the program asked for keys held with a modifier to be told apart from the plain ones.
+	OtherKeys int
 }
 
 // The private mode numbers DECSET and DECRST take.
@@ -51,6 +57,7 @@ const (
 	modeMouseAny       = 1003
 	modeFocus          = 1004
 	modeMouseSGR       = 1006
+	modeMousePixels    = 1016
 	modeAltClear       = 1047
 	modeSaveCursor     = 1048
 	modeAltSave        = 1049
@@ -58,6 +65,7 @@ const (
 	modeSync           = 2026
 	modeClusters       = 2027
 	modeScheme         = 2031
+	modeResizes        = 2048
 )
 
 // The ANSI mode numbers SM and RM take.
@@ -104,6 +112,8 @@ func (s *Screen) privateMode(n int, on bool) {
 		}
 	case modeMouseSGR:
 		s.modes.MouseSGR = on
+	case modeMousePixels:
+		s.modes.MousePixels = on
 	case modeFocus:
 		s.modes.FocusEvents = on
 	case modeBracketedPaste:
@@ -114,7 +124,20 @@ func (s *Screen) privateMode(n int, on bool) {
 		s.modes.Clusters = on
 	case modeScheme:
 		s.modes.SchemeEvents = on
+	case modeResizes:
+		s.modes.Resizes = on
+		if on {
+			// The program hears the size it starts from.
+			s.reportSize()
+		}
 	}
+}
+
+// reportSize tells the program the size of the screen in cells and in pixels.
+func (s *Screen) reportSize() {
+	width, height, _ := s.CellSize()
+	s.answer("\x1b[48;" + strconv.Itoa(s.rows) + ";" + strconv.Itoa(s.cols) + ";" +
+		strconv.Itoa(s.rows*height) + ";" + strconv.Itoa(s.cols*width) + "t")
 }
 
 func mouseFor(n int) MouseMode {
@@ -205,6 +228,8 @@ func (s *Screen) modeState(n int, private bool) int {
 		v = s.modes.Mouse == mouseFor(n)
 	case n == modeMouseSGR:
 		v = s.modes.MouseSGR
+	case n == modeMousePixels:
+		v = s.modes.MousePixels
 	case n == modeFocus:
 		v = s.modes.FocusEvents
 	case n == modeBracketedPaste:
@@ -215,6 +240,8 @@ func (s *Screen) modeState(n int, private bool) int {
 		v = s.modes.Clusters
 	case n == modeScheme:
 		v = s.modes.SchemeEvents
+	case n == modeResizes:
+		v = s.modes.Resizes
 	default:
 		return unknown
 	}

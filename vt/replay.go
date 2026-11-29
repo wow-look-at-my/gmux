@@ -83,9 +83,14 @@ func (s *Screen) replayRow(b *strings.Builder, cells []Cell, pen Style, wrapped 
 		if c.Width == 0 {
 			continue
 		}
-		if c.Style != pen {
-			b.WriteString(sgr(c.Style))
-			pen = c.Style
+		style := c.Style
+		if c.r == placed {
+			// The colours of a picture's cell name the picture, which the other screen does not have.
+			style = Style{}
+		}
+		if style != pen {
+			b.WriteString(sgr(style))
+			pen = style
 		}
 		b.WriteString(s.Text(c))
 	}
@@ -150,7 +155,7 @@ func sgr(st Style) string {
 		code string
 	}{
 		{Bold, "1"}, {Faint, "2"}, {Italic, "3"}, {Underline, "4"}, {Blink, "5"}, {Reverse, "7"}, {Invisible, "8"},
-		{Strikethrough, "9"},
+		{Strikethrough, "9"}, {Overline, "53"},
 	} {
 		if st.Attrs&a.attr != 0 {
 			params = append(params, a.code)

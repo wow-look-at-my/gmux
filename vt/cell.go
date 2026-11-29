@@ -76,6 +76,9 @@ func (a Attr) Stroke() Stroke { return Stroke(a & strokeMask >> strokeShift) }
 
 func (a Attr) withStroke(s Stroke) Attr { return a&^strokeMask | Attr(s)<<strokeShift }
 
+// Overline is a line over the text. It takes the bit above the shape of the underline.
+const Overline Attr = 1 << (strokeShift + 3)
+
 // Style is the colours and attributes of a cell.
 type Style struct {
 	Fg, Bg Color
@@ -138,7 +141,7 @@ func (s *Screen) Text(c Cell) string {
 		return ""
 	case c.g != 0 && int(c.g) <= len(s.graphemes):
 		return s.graphemes[c.g-1]
-	case c.r == 0:
+	case c.r == 0, c.r == placed:
 		return " "
 	case c.r < 0x80:
 		return asciiText[c.r]

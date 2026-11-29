@@ -18,7 +18,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 
 ## Packages
 
-- `vt/` — the terminal emulator: parser, grid, scrollback, modes. Not goroutine-safe: the pane locks.
+- `vt/` — the terminal emulator: parser, grid, scrollback, modes, pictures. Not goroutine-safe: the pane locks.
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
 - `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
 - `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
@@ -30,7 +30,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
-- `terminfo/` — the terminfo entry of a pane, and its install with `tic`.
+- `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
@@ -70,6 +70,12 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A pane's keys take the form its program asked for (`keys.Encode`). The outer terminal is asked for those reports and no more (`keys.Outer`).
 - A key with no prefix is an entry of `ui.direct`. `gmux ghostty config` prints that same list.
 - A mark of a shell is on the cell that was printed after it (`vt.Cell.Mark`). It moves with the text.
+- A pane's `TERM` is one every host has (`vt.Name`). What a pane can do past it is told on this machine only, through `TERMINFO`. Nothing about the terminal is written on another host.
+- A picture in a pane is cells (`vt/graphics.go`): each cell names its picture and its place, so a picture scrolls and goes with the text. A program's own placeholder cells are read the same way (`vt.Screen.PictureAt`).
+- A screen speaks the graphics protocol only while its terminal is known to show pictures (`mux.SetPictures`). On any other terminal a program gets no answer, and draws what it draws there.
+- `Client.sync` sends the terminal each picture its panes show, one time (`ui/pictures.go`). The pane's widget draws placeholder cells and never a picture's bytes.
+- A program on another host names no file this server reads: only a local pane reads a picture from a file (`mux.readPicture`).
+- A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
 ## Tests
 

@@ -133,10 +133,13 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.StepWindow(s, number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
-	case "kill-window":
+	case "kill-window", "really-kill-window":
 		index := c.activeWindow()
 		if arg != "" {
 			index = number(arg)
+		}
+		if name == "kill-window" && c.askToClose(c.mux.Running(s, index), "really-kill-window:"+strconv.Itoa(index), where) {
+			break
 		}
 		c.mux.KillWindow(s, index)
 	case "move-window":
@@ -179,7 +182,10 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.shareMenu(where)
 	case "unshare-pane":
 		c.report(p, c.mux.UnsharePane(s))
-	case "kill-pane":
+	case "kill-pane", "really-kill-pane":
+		if name == "kill-pane" && c.askToClose(c.mux.Running(s, -1), "really-kill-pane", where) {
+			break
+		}
 		c.mux.KillPane(s)
 	default:
 		c.actClient(p, name, arg, where)
@@ -282,6 +288,18 @@ func (c *Client) renameWindow(arg string) {
 	c.openPrompt("rename window", info.Windows[index].Name, func(_ *tml.Program, value string) {
 		c.mux.RenameWindow(c.session, index, value)
 	})
+}
+
+// askToClose opens a menu that asks before a close ends what runs, and reports whether it did. A close that ends
+// nothing but a shell at its prompt asks nothing. The menu's one item closes, which is the second click. A click
+// elsewhere, or escape, keeps what runs.
+func (c *Client) askToClose(running []string, really string, where spot) bool {
+	if len(running) == 0 {
+		return false
+	}
+	what := strings.Join(running, ", ")
+	c.openMenu(what+" still runs", where, []menuItem{item("Close, and end "+what, really)})
+	return true
 }
 
 // activeWindow is the index of the window on screen.

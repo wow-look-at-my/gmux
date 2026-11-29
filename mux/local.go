@@ -3,6 +3,7 @@
 package mux
 
 import (
+	"sync"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/pty"
@@ -13,6 +14,11 @@ type localBackend struct {
 	pty  *pty.Pty
 	sink Sink
 	done chan struct{}
+
+	// size guards the size of the terminal: its cells, and the pixels of one cell.
+	size                  sync.Mutex
+	cols, rows            int
+	cellWidth, cellHeight int
 }
 
 // startLocal starts a program on a new terminal, and sends its output to sink.
@@ -21,7 +27,7 @@ func startLocal(cmd pty.Command, sink Sink) (*localBackend, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &localBackend{pty: started, sink: sink, done: make(chan struct{})}
+	b := &localBackend{pty: started, sink: sink, done: make(chan struct{}), cols: cmd.Cols, rows: cmd.Rows}
 	go b.read()
 	return b, nil
 }
@@ -54,7 +60,24 @@ func (b *localBackend) Write(p []byte) error {
 	return err
 }
 
-func (b *localBackend) Resize(cols, rows int) { _ = b.pty.Resize(cols, rows) }
+func (b *localBackend) Resize(cols, rows int) {
+	b.size.Lock()
+	defer b.size.Unlock()
+	b.cols, b.rows = cols, rows
+	_ = b.pty.Resize(cols, rows, cols*b.cellWidth, rows*b.cellHeight)
+}
+
+// SetCellSize tells the terminal how many pixels a cell is. A program reads the size of its terminal in pixels
+// from there.
+func (b *localBackend) SetCellSize(width, height int) {
+	b.size.Lock()
+	defer b.size.Unlock()
+	if width <= 0 || height <= 0 || width == b.cellWidth && height == b.cellHeight {
+		return
+	}
+	b.cellWidth, b.cellHeight = width, height
+	_ = b.pty.Resize(b.cols, b.rows, b.cols*width, b.rows*height)
+}
 
 // Close hangs the terminal up.
 func (b *localBackend) Close() {
@@ -86,7 +109,7 @@ func (b *localBackend) Process() Process {
 	if err != nil {
 		return Process{}
 	}
-	return Process{Name: described.Name, Dir: described.Dir}
+	return Process{Name: described.Name, Dir: described.Dir, Job: pgrp != b.pty.Pid()}
 }
 
 func (b *localBackend) Host() string { return "" }

@@ -57,6 +57,8 @@ type Pane struct {
 	inMu     sync.Mutex
 	in       []byte
 	inSignal chan struct{}
+	// typed is set once a user sent the program anything.
+	typed atomic.Bool
 }
 
 // startPane starts a program on a new terminal of the given size. The caller holds the multiplexer's lock.
@@ -86,6 +88,7 @@ func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
 		p.mu.Unlock()
 		return nil, err
 	}
+	backend.SetCellSize(m.cellSize())
 	p.attach(backend)
 	p.mu.Unlock()
 	p.run()
@@ -154,6 +157,13 @@ func (p *Pane) bind(screen *vt.Screen) {
 	if p.backend != nil && p.backend.Answers() {
 		screen.OnReply(p.Input)
 	}
+	// A picture is the pane's own business on every host: no tmux there answers for one.
+	screen.OnPictureReply(p.Input)
+	screen.OnPictureFile(nil)
+	if p.backend != nil && p.backend.Host() == "" {
+		// Only a program on this machine names a file this server can read.
+		screen.OnPictureFile(readPicture)
+	}
 }
 
 // run starts the goroutines that feed the program its input and take the pane away once the program ends.
@@ -167,11 +177,28 @@ func (p *Pane) run() {
 
 // environ is the environment of a pane's program: the session's, with the terminal's own variables set.
 func (m *Mux) environ(s *Session, p *Pane) []string {
+	names := []string{"TERM", "COLORTERM", "GMUX", "GMUX_PANE"}
 	set := map[string]string{
 		"TERM":      m.cfg.Term,
 		"COLORTERM": "truecolor",
 		"GMUX":      m.cfg.Socket,
 		"GMUX_PANE": strconv.Itoa(p.ID),
+	}
+	if dir := m.cfg.Terminfo; dir != "" {
+		names = append(names, "TERMINFO")
+		set["TERMINFO"] = dir
+		// The entries the session read before stay in reach, after the pane's own. The empty last place is the
+		// host's database.
+		if old := lookupEnv(s.env, "TERMINFO"); old != "" && old != dir {
+			names = append(names, "TERMINFO_DIRS")
+			set["TERMINFO_DIRS"] = old + ":" + lookupEnv(s.env, "TERMINFO_DIRS")
+		}
+	}
+	if identity := m.identity(); identity != vt.DefaultIdentity && lookupEnv(s.env, "TERM_PROGRAM") == "" {
+		// A program that picks what it can do by these names.
+		name, version, _ := strings.Cut(identity, " ")
+		names = append(names, "TERM_PROGRAM", "TERM_PROGRAM_VERSION")
+		set["TERM_PROGRAM"], set["TERM_PROGRAM_VERSION"] = name, version
 	}
 	env := make([]string, 0, len(s.env)+len(set))
 	for _, entry := range s.env {
@@ -180,10 +207,21 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 			env = append(env, entry)
 		}
 	}
-	for _, name := range []string{"TERM", "COLORTERM", "GMUX", "GMUX_PANE"} {
+	for _, name := range names {
 		env = append(env, name+"="+set[name])
 	}
 	return env
+}
+
+// lookupEnv is the value of a variable in an environment, or nothing.
+func lookupEnv(env []string, name string) string {
+	value := ""
+	for _, entry := range env {
+		if v, ok := strings.CutPrefix(entry, name+"="); ok {
+			value = v
+		}
+	}
+	return value
 }
 
 // holdsFrame reports whether the program asked for its output to be shown as one frame, and that frame is still
@@ -273,6 +311,12 @@ func (p *Pane) write() {
 	}
 }
 
+// Type queues bytes a user sent for the program to read. A pane somebody typed into may run what they started.
+func (p *Pane) Type(b []byte) {
+	p.typed.Store(true)
+	p.Input(b)
+}
+
 // Input queues bytes for the program to read.
 func (p *Pane) Input(b []byte) {
 	if len(b) == 0 {
@@ -291,10 +335,14 @@ func (p *Pane) Input(b []byte) {
 // pane's lock.
 func (p *Pane) keyModes() keys.Modes {
 	modes := p.screen.Modes()
-	return keys.Modes{
+	encoding := keys.Modes{
 		AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR,
-		Keyboard: modes.Keyboard,
+		Keyboard: modes.Keyboard, OtherKeys: modes.OtherKeys, MousePixels: modes.MousePixels,
 	}
+	if width, height, known := p.screen.CellSize(); known {
+		encoding.CellWidth, encoding.CellHeight = width, height
+	}
+	return encoding
 }
 
 // Key sends a key press to the program, and returns the view to the live screen. It reports whether that changed
@@ -306,6 +354,7 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 		console.Input(keys.Encode(key, keys.Modes{}))
 		return false
 	}
+	p.typed.Store(true)
 	modes := p.keyModes()
 	if key.Action == input.Release || key.Modifier() {
 		// Such a key types nothing, so the view stays where it is.
@@ -332,7 +381,7 @@ func (p *Pane) Paste(text string) {
 	modes := p.keyModes()
 	p.offset = 0
 	p.mu.Unlock()
-	p.Input(keys.Paste(text, modes))
+	p.Type(keys.Paste(text, modes))
 }
 
 // console is the connection's terminal while the connection waits for the

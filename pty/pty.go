@@ -95,15 +95,31 @@ func Open(cols, rows int) (master, slave *os.File, err error) {
 	return master, slave, nil
 }
 
-// SetSize tells a terminal its size through its controlling end. The request is Linux's on every host: the cosmo
-// runtime turns it into Apple's on macOS, and answers Apple's own number with ENOSYS.
-func SetSize(master *os.File, cols, rows int) error {
-	ws := &unix.Winsize{Col: uint16(max(1, cols)), Row: uint16(max(1, rows))}
+// SetSize tells a terminal its size through its controlling end.
+func SetSize(master *os.File, cols, rows int) error { return SetSizePixels(master, cols, rows, 0, 0) }
+
+// SetSizePixels tells a terminal its size in cells and in pixels. Zero pixels is a size nobody knows.
+func SetSizePixels(master *os.File, cols, rows, width, height int) error {
+	pixels := func(n int) uint16 { return uint16(min(max(n, 0), 1<<16-1)) }
+	ws := &unix.Winsize{Col: uint16(max(1, cols)), Row: uint16(max(1, rows)), Xpixel: pixels(width), Ypixel: pixels(height)}
 	err := control(master, func(fd int) error { return unix.IoctlSetWinsize(fd, unix.TIOCSWINSZ, ws) })
 	if err != nil {
 		return fmt.Errorf("pty: set the terminal size: %w", err)
 	}
 	return nil
+}
+
+// CellSize reads how many pixels one cell of a terminal is. ok is false for a terminal that does not say.
+func CellSize(terminal *os.File) (width, height int, ok bool) {
+	var ws *unix.Winsize
+	err := control(terminal, func(fd int) (err error) {
+		ws, err = unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+		return err
+	})
+	if err != nil || ws.Col == 0 || ws.Row == 0 || ws.Xpixel == 0 || ws.Ypixel == 0 {
+		return 0, 0, false
+	}
+	return int(ws.Xpixel) / int(ws.Col), int(ws.Ypixel) / int(ws.Row), true
 }
 
 // control runs fn on the descriptor without taking the file out of the poller.
@@ -147,7 +163,9 @@ func (p *Pty) Read(b []byte) (int, error) {
 func (p *Pty) Write(b []byte) (int, error) { return p.master.Write(b) }
 
 // Resize tells the terminal its size, and the kernel tells the child.
-func (p *Pty) Resize(cols, rows int) error { return SetSize(p.master, cols, rows) }
+func (p *Pty) Resize(cols, rows, width, height int) error {
+	return SetSizePixels(p.master, cols, rows, width, height)
+}
 
 // Pid is the child's process id.
 func (p *Pty) Pid() int { return p.cmd.Process.Pid }

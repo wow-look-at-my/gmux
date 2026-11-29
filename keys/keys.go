@@ -17,6 +17,11 @@ type Modes struct {
 	MouseSGR bool
 	// Keyboard is the flags of the kitty keyboard protocol the program asked for. Zero is the form every program reads.
 	Keyboard int
+	// OtherKeys is xterm's way to tell a key held with a modifier from the plain one: off, where the plain form has no word. This holds for the key.
+	OtherKeys int
+	// MousePixels reports the pointer in pixels.
+	MousePixels           bool
+	CellWidth, CellHeight int
 }
 
 // The flags of the kitty keyboard protocol.
@@ -98,6 +103,9 @@ func Encode(key input.Key, modes Modes) []byte {
 		}
 		return []byte(seq + "~")
 	}
+	if other := otherKey(key, modes.OtherKeys); other != nil {
+		return other
+	}
 	if key.Code == input.KeyTab && key.Mod == input.Shift {
 		return []byte(csi + "Z")
 	}
@@ -109,6 +117,50 @@ func Encode(key input.Key, modes Modes) []byte {
 		body = esc + body
 	}
 	return []byte(body)
+}
+
+// otherKey is a character key held with a modifier, in the form xterm gives it. This holds when a program asks for
+// the keys to be told apart. It is nil for a key the plain form says well enough at that level.
+func otherKey(key input.Key, level int) []byte {
+	if level <= 0 || key.Mod&^input.Shift == 0 && key.Code != input.KeyEnter && key.Code != input.KeyTab &&
+		key.Code != input.KeyEscape && key.Code != input.KeyBackspace {
+		return nil
+	}
+	if key.Mod == 0 {
+		return nil
+	}
+	code := key.Code
+	switch code {
+	case input.KeyEnter:
+		code = '\r'
+	case input.KeyTab:
+		code = '\t'
+	case input.KeyEscape:
+		code = 0x1b
+	case input.KeyBackspace:
+		code = 0x7f
+	case input.KeySpace:
+		code = ' '
+	default:
+		if code <= 0 || code > 0x10ffff || private(code) {
+			return nil
+		}
+	}
+	if level == 1 {
+		// The plain form has a word for alt with a character, for ctrl with a letter, and for the shifted tab.
+		ctrl, rest := key.Mod&input.Ctrl != 0, key.Mod&^(input.Ctrl|input.Alt)
+		named := key.Code == input.KeyEnter || key.Code == input.KeyTab || key.Code == input.KeyEscape || key.Code == input.KeyBackspace
+		switch {
+		case key.Code == input.KeyTab && key.Mod == input.Shift:
+			return nil
+		case !named && rest == 0 && (!ctrl || control(key.Code) != ""):
+			return nil
+		}
+	}
+	if key.Mod&input.Shift != 0 && key.Shifted != 0 {
+		code = key.Shifted
+	}
+	return []byte(csi + "27;" + strconv.Itoa(modifier(key.Mod)) + ";" + strconv.Itoa(int(code)) + "~")
 }
 
 // named encodes an arrow, home, end or one of the first function keys.
@@ -207,7 +259,16 @@ func Mouse(event input.Mouse, x, y int, modes Modes) []byte {
 	if event.Mod&input.Ctrl != 0 {
 		bits |= 16
 	}
-	if modes.MouseSGR {
+	if modes.MousePixels && modes.CellWidth > 0 && modes.CellHeight > 0 {
+		// The terminal reports the pointer by cell, so the pixel reported is the middle of the cell.
+		final := "M"
+		if event.Action == input.Release {
+			final = "m"
+		}
+		px, py := x*modes.CellWidth+modes.CellWidth/2, y*modes.CellHeight+modes.CellHeight/2
+		return []byte(csi + "<" + strconv.Itoa(bits) + ";" + strconv.Itoa(px+1) + ";" + strconv.Itoa(py+1) + final)
+	}
+	if modes.MouseSGR || modes.MousePixels {
 		final := "M"
 		if event.Action == input.Release {
 			final = "m"

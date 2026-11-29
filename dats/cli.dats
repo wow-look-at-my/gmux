@@ -99,26 +99,40 @@ tests:
 			- "dats-42"
 
 	- desc: a pane's program sees a terminal and the multiplexer's variables, with the TERM the user set
-	  cmd: dats/with-socket.sh 'GMUX_TERM=xterm-256color; export GMUX_TERM; gmux session new -d -s t && gmux pane send -t t "test -t 0 && echo term=\$TERM pane=\$GMUX_PANE" Enter && shows t pane=1'
+	  cmd: dats/with-socket.sh 'GMUX_TERM=vt100; export GMUX_TERM; gmux session new -d -s t && gmux pane send -t t "test -t 0 && echo term=\$TERM pane=\$GMUX_PANE entries=:\$TERMINFO:" Enter && shows t pane=1'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "term=xterm-256color pane=1"
+			- "term=vt100 pane=1 entries=::"
 
-	- desc: a pane's TERM is gmux's own entry on a host whose tic takes it
-	  cmd: dats/with-socket.sh 'mkdir "$work/bin" && printf "#!/bin/sh\nexit 0\n" > "$work/bin/tic" && chmod +x "$work/bin/tic" && PATH="$work/bin:$PATH" && gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM" Enter && shows t term=g'
+	- desc: a pane's TERM is the entry every host has, and a program on this machine reads gmux's capabilities under it
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM shapes=\$(infocmp -x | grep -c Smulx=) entries=\${TERMINFO#\$XDG_CACHE_HOME}" Enter && shows t entries='
 	  exit: 0
 	  outputs:
 		stdout:
-			- "term=gmux-256color"
+			- "term=xterm-256color shapes=1 entries=/gmux/terminfo"
 
-	- desc: a host whose tic refuses the entry gets the TERM every host has, and the server's log says why
-	  cmd: dats/with-socket.sh 'mkdir "$work/bin" && printf "#!/bin/sh\necho refused >&2\nexit 1\n" > "$work/bin/tic" && chmod +x "$work/bin/tic" && PATH="$work/bin:$PATH" && gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM" Enter && shows t term=x && cat "$GMUX_SOCKET.log"'
+	- desc: a program whose terminal type is named anew still finds the entries of the host
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "TERM=vt100 infocmp -1 | grep -c ^vt100 | sed s/^/found=/" Enter && shows t found=1'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "term=xterm-256color"
-			- "the gmux-256color entry is not installed: tic: exit status 1: refused"
+			- "found=1"
+
+	- desc: a host whose tic refuses the entry keeps its own, and the server's log says why
+	  cmd: dats/with-socket.sh 'mkdir "$work/bin" && printf "#!/bin/sh\necho refused >&2\nexit 1\n" > "$work/bin/tic" && chmod +x "$work/bin/tic" && PATH="$work/bin:$PATH" && gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM entries=:\$TERMINFO:" Enter && shows t term=x && cat "$GMUX_SOCKET.log"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "term=xterm-256color entries=::"
+			- "panes read the xterm-256color entry of this host as it is, because gmux could not add to it: tic: exit status 1: refused"
+
+	- desc: a program on another host gets the TERM every host has and no directory of this machine
+	  cmd: dats/with-socket.sh 'tmuxhost box && gmux session new -d -s t --host box && gmux pane send -t t "echo term=\$TERM entries=:\$TERMINFO: colour=\$COLORTERM" Enter && shows t colour=t'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "term=xterm-256color entries=:: colour=truecolor"
 
 	- desc: the ghostty group prints the key bindings that drive gmux from Ghostty
 	  cmd: dats/with-socket.sh 'gmux ghostty config'

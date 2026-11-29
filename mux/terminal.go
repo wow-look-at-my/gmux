@@ -32,6 +32,27 @@ type outside struct {
 	colors   map[int][3]uint8
 	dark     tristate
 	clusters tristate
+	pictures tristate
+	// identity is the name a pane gives for the terminal, and cell the pixels of one of its cells.
+	identity string
+	cell     [2]int
+}
+
+// SetPictures records whether the terminal shows pictures. A program in a pane that asks is then answered. One
+// on a terminal that shows none gets no answer and draws what it draws there.
+func (m *Mux) SetPictures(on bool) {
+	m.out.mu.Lock()
+	changed := m.out.pictures != tri(on)
+	m.out.pictures = tri(on)
+	m.out.mu.Unlock()
+	if !changed {
+		return
+	}
+	for _, p := range m.everyPane() {
+		p.mu.Lock()
+		p.screen.SetPictures(on)
+		p.mu.Unlock()
+	}
 }
 
 // SetColor records one colour of the terminal: a palette index, or one of the vt.Slot values. A program in a pane
@@ -105,11 +126,14 @@ func (m *Mux) SetClusters(on bool) {
 // describe gives a new pane's screen what is known of the terminal. The caller holds the multiplexer's lock.
 func (m *Mux) describe(screen *vt.Screen) {
 	m.out.mu.Lock()
-	dark := m.out.dark
+	dark, pictures, identity, cell := m.out.dark, m.out.pictures, m.out.identity, m.out.cell
 	m.out.mu.Unlock()
 	if dark != unknown {
 		screen.SetScheme(dark == yes)
 	}
+	screen.SetPictures(pictures == yes)
+	screen.SetIdentity(identity)
+	screen.SetCellSize(cell[0], cell[1])
 	screen.OnColor(m.color)
 }
 

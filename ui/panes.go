@@ -231,7 +231,7 @@ func (w *panes) pane(c cell.Canvas, pane mux.PaneView, gutter int) {
 		}
 		cols, rows := f.Screen.Size()
 		for y := range min(height, rows) {
-			w.row(c, f, y, y, width)
+			w.row(c, f, pane.Pane.ID, y, y, width)
 		}
 		if gutter > 0 {
 			w.scrollbar(c, f, pane.Active, width, height)
@@ -316,7 +316,8 @@ func (w *panes) console(c cell.Canvas, link mux.LinkInfo, active bool, width, he
 		// The rows up to the cursor show. A pane shorter than the console loses the top ones.
 		start := max(0, cursor.Y+1-rows)
 		for y := 0; y < rows && start+y < total; y++ {
-			w.row(c, f, start+y, 1+y, width)
+			// The console of a link is no pane, and shows no picture.
+			w.row(c, f, 0, start+y, 1+y, width)
 		}
 		if link.Prompt {
 			w.cursor(c, cursor, active, 1-start)
@@ -328,15 +329,28 @@ func (w *panes) console(c cell.Canvas, link mux.LinkInfo, active bool, width, he
 }
 
 // row draws row src of a frame on row dst of the canvas.
-func (w *panes) row(c cell.Canvas, f mux.Frame, src, dst, width int) {
+func (w *panes) row(c cell.Canvas, f mux.Frame, pane, src, dst, width int) {
 	cells := f.Row(src)
 	textLine := f.Line(src)
 	line := w.line[:0]
+	var left vt.PictureCell
 	for x := 0; x < len(cells) && x < width; x++ {
 		src := cells[x]
 		if src.Width == 0 {
 			continue
 		}
+		if src.IsPicture() {
+			// The cell shows a part of a picture, which the terminal draws in the placeholder.
+			at, ok := f.Screen.PictureAt(src, left)
+			left = at
+			glyph := cell.Glyph{Text: " ", Width: 1}
+			if ok {
+				glyph = w.client.pictureGlyph(pane, at)
+			}
+			line = append(line, glyph)
+			continue
+		}
+		left = vt.PictureCell{}
 		style := w.style(f.Screen, src.Style)
 		if f.InSelection(x, textLine) {
 			style = style.Reverse(!style.Has(cell.Reverse))
