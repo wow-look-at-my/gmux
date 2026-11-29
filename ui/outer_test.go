@@ -288,9 +288,10 @@ func TestPromptsAndOutputFromTheKeysAndTheMenu(t *testing.T) {
 		labels = append(labels, item.label)
 	}
 	assert.Contains(t, labels, "Previous prompt")
+	// The menu is taller than this screen, so the item is picked by its place and not by a click.
 	for n, label := range labels {
 		if label == "Copy last output" {
-			r.clickItem(n)
+			r.client.pick(r.program, n)
 		}
 	}
 	assert.NotEmpty(t, r.client.clip)
