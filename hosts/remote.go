@@ -227,42 +227,46 @@ func (r *remote) created(c *tmuxctl.Client, results []tmuxctl.Result) {
 		r.finish(-1, "tmux did not say which window it made")
 		return
 	}
-	r.mu.Lock()
-	r.starting, r.started = false, true
-	closed := r.closed
-	queued := r.queued
-	r.queued = nil
-	cols, rows := r.cols, r.rows
-	r.mu.Unlock()
-	r.h.bind(r, window, pane)
+	tag := r.h.tag(r.key)
+	var closed bool
+	// The size and the keys that waited for the window go to tmux in the step that binds it. A size or a key that
+	// comes while tmux makes the window is then neither lost nor sent out of order.
+	r.h.bind(r, window, pane, func() {
+		r.starting, r.started = false, true
+		if closed = r.closed; closed {
+			return
+		}
+		queued := r.queued
+		r.queued = nil
+		_ = c.Send(nil,
+			tmuxctl.Cmd{"set-option", "-w", "-t", window, tagOption, tag},
+			tmuxctl.Cmd{"set-option", "-w", "-t", window, "remain-on-exit", "off"},
+			resizeWindow(window, r.cols, r.rows),
+		)
+		if len(queued) > 0 {
+			sendKeys(c, pane, queued)
+		}
+	})
 	if closed {
 		_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", window})
-		return
-	}
-	_ = c.Send(nil,
-		tmuxctl.Cmd{"set-option", "-w", "-t", window, tagOption, r.h.tag(r.key)},
-		tmuxctl.Cmd{"set-option", "-w", "-t", window, "remain-on-exit", "off"},
-		resizeWindow(window, cols, rows),
-	)
-	if len(queued) > 0 {
-		sendKeys(c, pane, queued)
 	}
 }
 
 // rebind takes the window a connection found for the program, and reads the program's screen again.
 func (r *remote) rebind(c *tmuxctl.Client, window, pane string, cols, rows int) {
-	r.mu.Lock()
-	r.started, r.starting = true, false
-	closed := r.closed
-	want := [2]int{r.cols, r.rows}
-	r.mu.Unlock()
-	r.h.bind(r, window, pane)
+	var closed bool
+	r.h.bind(r, window, pane, func() {
+		r.started, r.starting = true, false
+		if closed = r.closed; closed {
+			return
+		}
+		if r.cols != cols || r.rows != rows {
+			_ = c.Send(nil, resizeWindow(window, r.cols, r.rows))
+		}
+	})
 	if closed {
 		_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", window})
 		return
-	}
-	if want != [2]int{cols, rows} {
-		_ = c.Send(nil, resizeWindow(window, want[0], want[1]))
 	}
 	r.resyncOn(c)
 }

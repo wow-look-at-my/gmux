@@ -114,7 +114,7 @@ func inWindow(event tml.Mouse) tml.Mouse {
 // overlayMouse leaves a menu or a prompt its own clicks, and closes it on a press anywhere else.
 func (c *Client) overlayMouse(p *tml.Program, event tml.Mouse) bool {
 	over := c.hit(event.X, event.Y)
-	inside := over == menuID || strings.HasPrefix(over, "prompt") || over == "help-box"
+	inside := over == menuID || strings.HasPrefix(over, "prompt") || strings.HasPrefix(over, formID) || over == "help-box"
 	if c.menu != nil {
 		// The pointer marks the item it is on, as the keys do.
 		if on := c.menuItemAt(event.X, event.Y); on != c.menu.hover {

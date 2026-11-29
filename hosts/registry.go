@@ -133,6 +133,9 @@ func (h Host) Check() error {
 	if (len(h.SSH) > 0 || h.OwnMaster) && h.Kind != "" && h.Kind != "ssh" {
 		return errors.New("only an ssh host has an ssh command or a control master")
 	}
+	if h.Dest != "" && h.Kind != "" && h.Kind != "ssh" {
+		return errors.New("only an ssh host has a destination")
+	}
 	switch h.Kind {
 	case "", "ssh", "local":
 	case "command":

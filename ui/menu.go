@@ -27,7 +27,7 @@ const menuID = "menu"
 // openMenu shows a menu at a cell.
 func (c *Client) openMenu(title string, x, y int, items []menuItem) {
 	c.menu = &menu{title: title, x: x, y: y, items: items, hover: -1}
-	c.ask, c.help = nil, false
+	c.ask, c.form, c.help = nil, nil, false
 }
 
 // prompt asks for one line of text.
@@ -40,12 +40,12 @@ type prompt struct {
 // openPrompt asks for a line, starting from a value the user can edit.
 func (c *Client) openPrompt(title, value string, accept func(p *tml.Program, value string)) {
 	c.ask = &prompt{title: title, value: value, cursor: len([]rune(value)), accept: accept}
-	c.menu, c.help = nil, false
+	c.menu, c.form, c.help = nil, nil, false
 }
 
 // closeOverlay takes away whatever is drawn over the window.
 func (c *Client) closeOverlay() {
-	c.menu, c.ask, c.help = nil, nil, false
+	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
 }
 
 // menuItemOn is the item on a row of the open menu's box, or negative. The first and the last row are the border.
@@ -94,6 +94,7 @@ func (c *Client) overlayProps(props tml.Props) {
 		props["promptValue"] = sema.StringValue(a.value)
 		props["promptCursor"] = sema.StringValue(strconv.Itoa(a.cursor))
 	}
+	c.formProps(props)
 	if c.help {
 		lines := make([]map[string]sema.Value, 0, len(bindings))
 		for _, b := range bindings {
@@ -127,37 +128,30 @@ func (c *Client) windowMenu(index, x, y int) {
 // mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
 // clicks, so this menu is there when the program in a pane takes the pointer for itself.
 func (c *Client) mainMenu(x, y int) {
-	zoom := "Zoom the pane"
-	if c.mux.View(c.session).Zoomed {
-		zoom = "Show every pane"
-	}
 	items := []menuItem{
 		{"New window", "new-window"},
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
 	}
-	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
-	items = append(items, c.floatItems()...)
-	items = append(items, c.moveItems()...)
-	items = append(items, c.shareItems()...)
-	items = append(items, c.typingItems()...)
-	items = append(items, []menuItem{
-		{zoom, "zoom"},
-		{"Even out panes", "equalize"},
-		{"Close pane", "kill-pane"},
-		{"Scroll back", "scroll"},
-		{"Previous prompt", "prompt:-1"},
-		{"Copy last output", "copy-output"},
-	}...)
-	if c.clip != "" {
-		items = append(items, menuItem{"Paste", "paste"})
+	// The host picks of a new pane share one line, and so does what is done to
+	// the pane in focus.
+	if c.hosts != nil {
+		items = append(items, menuItem{"On a host…", "spawn-menu"})
 	}
 	items = append(items,
+		menuItem{"Pane…", "pane-menu"},
+		menuItem{"Close pane", "kill-pane"},
 		menuItem{"Rename window…", "rename-window"},
 		menuItem{"Sessions…", "sessions"},
-		menuItem{"Detach", "detach"},
-		menuItem{"Keys…", "help"},
 	)
+	if c.hosts != nil {
+		items = append(items, menuItem{"Hosts…", "hosts"})
+	}
+	items = append(items, menuItem{"Detach", "detach"})
+	if c.stopServer != nil {
+		items = append(items, menuItem{"Stop gmux…", "stop-menu"})
+	}
+	items = append(items, menuItem{"Keys…", "help"})
 	c.openMenu("gmux", x, y, items)
 }
 
@@ -193,8 +187,12 @@ func (c *Client) moveItems() []menuItem {
 	return []menuItem{{"Move to a new window", "move-pane"}, {"Move to…", "move-menu"}}
 }
 
-// paneMenu is the actions on the active pane, opened in the window.
+// paneMenu is the actions on the active pane, opened in the window, or from the main menu.
 func (c *Client) paneMenu(x, y int) {
+	zoom := "Zoom"
+	if c.mux.View(c.session).Zoomed {
+		zoom = "Show every pane"
+	}
 	items := []menuItem{
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
@@ -205,7 +203,7 @@ func (c *Client) paneMenu(x, y int) {
 	items = append(items, c.shareItems()...)
 	items = append(items, c.typingItems()...)
 	items = append(items, []menuItem{
-		{"Zoom", "zoom"},
+		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
 	}...)
@@ -232,9 +230,11 @@ func (c *Client) sessionMenu(x, y int) {
 		}
 		items = append(items, menuItem{label, "switch-session:" + strconv.Itoa(info.ID)})
 	}
+	items = append(items, menuItem{"New session", "new-session"})
+	items = append(items, c.hostItems("new-session")...)
 	items = append(items,
-		menuItem{"New session", "new-session"},
 		menuItem{"Rename…", "rename-session"},
+		menuItem{"End this session…", "end-session"},
 		menuItem{"Detach", "detach"},
 	)
 	c.openMenu("sessions", x, y, items)

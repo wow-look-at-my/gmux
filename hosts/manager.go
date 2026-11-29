@@ -24,6 +24,8 @@ import (
 type Options struct {
 	// Registry reads the hosts the user named.
 	Registry func() (Registry, error)
+	// Save writes the hosts the user named. Nil is a server whose hosts cannot change.
+	Save func(Registry) error
 	// Owner names this server on every host, so that servers never take each other's windows.
 	Owner string
 	// Scrollback is how many lines of history a host keeps for each program. Zero is a default.
@@ -40,6 +42,16 @@ type Options struct {
 	ControlDir string
 	// BeatLimit is how long a host may stay silent before its connection counts as dead. Zero is a default.
 	BeatLimit time.Duration
+	// PauseAfter is how old the output tmux holds for this server may get before tmux pauses the pane. tmux counts whole seconds.
+	PauseAfter time.Duration
+}
+
+// pauseAfter is the default of Options.PauseAfter.
+const pauseAfter = 5 * time.Second
+
+// pauseFlag is the client flag that sets how soon tmux pauses a pane this server falls behind on.
+func (o Options) pauseFlag() string {
+	return "pause-after=" + strconv.Itoa(max(1, int(o.PauseAfter/time.Second)))
 }
 
 // defaultScrollback is the history a host keeps for each program when Options.Scrollback is zero.
@@ -57,6 +69,9 @@ type Manager struct {
 	held    []*host
 	// mirrors are the links that show sessions of the user's.
 	mirrors []*host
+
+	// editMu makes one change of the user's hosts at a time.
+	editMu sync.Mutex
 }
 
 // New makes a manager. It reaches no host until a program asks for one.
@@ -75,6 +90,9 @@ func New(o Options) *Manager {
 	}
 	if o.BeatLimit <= 0 {
 		o.BeatLimit = beatLimit
+	}
+	if o.PauseAfter <= 0 {
+		o.PauseAfter = pauseAfter
 	}
 	return &Manager{o: o, hosts: map[string]*host{}}
 }

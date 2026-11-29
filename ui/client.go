@@ -44,6 +44,8 @@ type Options struct {
 	Stats Stats
 	// Hosts is nil on a server that reaches no other host.
 	Hosts Hosts
+	// StopServer ends the server, and with it every session. keepRemote leaves the programs on other hosts running.
+	StopServer func(keepRemote bool)
 	// Light draws the bars for a terminal with a light background.
 	Light bool
 	// FixedTheme keeps the bars as Light says. Without it they follow the colour scheme the terminal reports.
@@ -94,6 +96,8 @@ type Client struct {
 	anchored         bool
 	menu             *menu
 	ask              *prompt
+	form             *hostForm
+	stopServer       func(keepRemote bool)
 	help             bool
 	note             string
 	// noteUntil is when the note leaves the bar.
@@ -116,7 +120,7 @@ type Client struct {
 func New(opts Options) (*Client, error) {
 	c := &Client{
 		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, hosts: opts.Hosts, now: opts.Now,
-		fixed: opts.FixedTheme, focus: true,
+		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer,
 		// The program asks for these key reports as it takes the terminal.
 		out: outer{keyboard: keys.Outer(0)},
 	}
@@ -279,6 +283,8 @@ func (c *Client) overlay() string {
 	switch {
 	case c.ask != nil:
 		return "prompt"
+	case c.form != nil:
+		return "form"
 	case c.menu != nil:
 		return "menu"
 	case c.help:

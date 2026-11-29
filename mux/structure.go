@@ -20,7 +20,7 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 	if !m.alive(s) {
 		return Structure{}, false
 	}
-	st.Active = s.active
+	st.Active, st.Gutter = s.active, s.gutter
 	for _, w := range s.windows {
 		area := w.frame.Area
 		if area.Empty() {
@@ -77,12 +77,15 @@ func (m *Mux) WindowIndex(s *Session, id int) int {
 	return -1
 }
 
-// FocusPane shows a pane's window and gives the pane the focus.
+// FocusPane shows a pane's window and gives the pane the focus. The window on screen stays when it shows the pane:
+// a pane can show in several windows.
 func (m *Mux) FocusPane(s *Session, p *Pane) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	on := s.window()
+	here := on != nil && on.panes[layout.ID(p.ID)] == p
 	for i, w := range s.windows {
-		if w.panes[layout.ID(p.ID)] != p {
+		if w.panes[layout.ID(p.ID)] != p || (here && w != on) {
 			continue
 		}
 		if i != s.active {

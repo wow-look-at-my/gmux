@@ -32,6 +32,13 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 
 	options := ui.Options{
 		Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme, Hosts: s.hosts,
+		// The client's own program ends with the server, so the end runs apart from it.
+		StopServer: func(keepRemote bool) {
+			go func() {
+				s.wind(keepRemote)
+				s.Close()
+			}()
+		},
 	}
 	if s.stats != nil {
 		options.Stats = s.stats

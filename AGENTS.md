@@ -48,7 +48,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
 - The window row is the first row of the screen and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
-- The bars never give a click to a pane's program. Everything a pane's menu does is also in the menu of the window row (`Client.mainMenu`), for a program that takes the pointer.
+- The bars never give a click to a pane's program. The menu of the window row (`Client.mainMenu`) opens the pane's menu from its "Pane…" item, for a program that takes the pointer.
+- A menu of fixed items fits a short terminal when it is at its longest. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end.
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
 - Every cell of a bar has a `tooltip`.
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
@@ -60,6 +61,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
+- The menus do everything a command does to a session, a window, a pane, a host or the server. `cli/menus_test.go` lists each command with its menu item, and fails on a command with no line.
+- The host form (`ui/hostform.go`) names a host and changes one. The id of each element in it starts with `form`.
 - `Client.sync` (`ui/outer.go`) runs after every message. It is the one place that tells the outer terminal of a change: title, directory, progress, key reports, focus.
 - What the outer terminal reports goes to the multiplexer (`mux/terminal.go`), and every pane answers from it. A fact nobody reported gets no answer.
 - A pane's keys take the form its program asked for (`keys.Encode`). The outer terminal is asked for those reports and no more (`keys.Outer`).
