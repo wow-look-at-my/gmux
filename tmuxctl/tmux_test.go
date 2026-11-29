@@ -163,7 +163,28 @@ func (l *live) state(pane, format string) string {
 func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		// A program's arguments are where the keeper's words end up.
+		for _, word := range []string{
+			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
+			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%1:pause",
+		} {
+			// An option stores the word as tmux read it, and a format reads it back with nothing escaped.
+			got := l.do(
+				Cmd{"set-option", "-t", l.session, "@word", word},
+				Cmd{"display-message", "-p", "#{@word}"},
+			)
+			require.False(t, got[0].Err, got[0].Error())
+			assert.Equal(t, []string{word}, got[1].Lines, word)
+		}
+		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
+		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")
+	})
+}
+
+// TestQuotedWordsReachAProgramUnchanged sends the same words as a program's arguments, which is where the words of
+// a command end up.
+func TestQuotedWordsReachAProgramUnchanged(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
 		for _, word := range []string{
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
 			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%if", "%3:pause",
@@ -174,8 +195,6 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 			require.Eventually(t, func() bool { return strings.Contains(l.rec.out(paneNumber(t, pane)), want) },
 				wait, 10*time.Millisecond, "%q reaches the program as one argument", word)
 		}
-		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
-		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")
 	})
 }
 
