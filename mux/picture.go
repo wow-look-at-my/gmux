@@ -12,6 +12,7 @@ import (
 
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/vt"
+	"github.com/wow-look-at-my/tml/cell"
 )
 
 const PicturesEnv = "GMUX_PICTURES"
@@ -22,6 +23,10 @@ const knownVersion = "1.2.0"
 // ShowsPictures reports whether the terminal with this environment draws the pictures of the kitty graphics
 // protocol in placeholder cells. This is how a pane's pictures reach it.
 func ShowsPictures(env []string) bool {
+	// A cell names its picture by a colour of the palette.
+	if cell.DetectProfile(func(name string) string { return lookupEnv(env, name) }, true) > cell.ANSI256 {
+		return false
+	}
 	switch lookupEnv(env, PicturesEnv) {
 	case "1":
 		return true

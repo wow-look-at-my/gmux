@@ -29,6 +29,10 @@ func TestTheTerminalsVariablesSayWhetherItShowsPictures(t *testing.T) {
 		{[]string{"TERM_PROGRAM=ghostty", "TERM_PROGRAM_VERSION=9.8.7"}, true, "ghostty 9.8.7"},
 		{[]string{"TERM=xterm-256color", PicturesEnv + "=1"}, true, "ghostty " + knownVersion},
 		{[]string{"TERM=xterm-ghostty", PicturesEnv + "=0"}, false, "gmux"},
+		// A terminal that is written fewer colours than the palette has gets no picture, whatever it says.
+		{[]string{"TERM=linux", PicturesEnv + "=1"}, false, "gmux"},
+		{[]string{"TERM=xterm-ghostty", "NO_COLOR=1"}, false, "gmux"},
+		{[]string{"TERM=linux", "TERM=xterm-256color", PicturesEnv + "=1"}, true, "ghostty " + knownVersion},
 	} {
 		assert.Equal(t, c.shows, ShowsPictures(c.env), "%v", c.env)
 		assert.Equal(t, c.identity, identityOf(c.env), "%v", c.env)

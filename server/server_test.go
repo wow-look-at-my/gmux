@@ -188,4 +188,6 @@ func TestLookupReadsAnEnvironmentList(t *testing.T) {
 	assert.Equal(t, "truecolor", get("COLORTERM"))
 	assert.Equal(t, "", get("EMPTY"))
 	assert.Equal(t, "", get("MISSING"))
+	assert.Equal(t, "xterm", lookup([]string{"TERM=linux", "TERM=xterm"})("TERM"),
+		"the last entry of a name stands, as for a program started with the list")
 }
