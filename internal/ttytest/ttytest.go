@@ -2,6 +2,7 @@
 package ttytest
 
 import (
+	"encoding/base64"
 	"os"
 	"strconv"
 	"strings"
@@ -28,6 +29,9 @@ type Screen struct {
 
 	mu sync.Mutex
 	vt *vt.Screen
+	// clipboard is what the terminal's clipboard holds, and shared is whether it tells a program that asks.
+	clipboard string
+	shared    bool
 }
 
 // Open opens a terminal of the given size and starts reading what is drawn on it.
@@ -38,6 +42,13 @@ func Open(t testing.TB, cols, rows int) *Screen {
 	s := &Screen{t: t, master: master, TTY: slave, vt: vt.New(cols, rows, vt.Options{})}
 	// The terminal answers what the program on it asks, as a real one does.
 	s.vt.OnReply(func(b []byte) { _, _ = master.Write(b) })
+	s.vt.OnClipboard(func(data []byte) { s.clipboard = string(data) })
+	s.vt.OnClipboardAsk(func(selection, end string) {
+		if s.shared {
+			held := base64.StdEncoding.EncodeToString([]byte(s.clipboard))
+			_, _ = master.Write([]byte("\x1b]52;" + selection + ";" + held + end))
+		}
+	})
 	t.Cleanup(func() {
 		master.Close()
 		slave.Close()
@@ -67,6 +78,20 @@ func (s *Screen) Feed(b []byte) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.vt.Write(b)
+}
+
+// SetClipboard puts a text in the terminal's clipboard.
+func (s *Screen) SetClipboard(text string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.clipboard, s.shared = text, true
+}
+
+// Clipboard is what the terminal's clipboard holds.
+func (s *Screen) Clipboard() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.clipboard
 }
 
 // Text is what the screen shows.

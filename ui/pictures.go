@@ -23,10 +23,11 @@ type pictureOf struct {
 	key  uint32
 }
 
-// shownPicture is a picture the terminal holds: the id it has there, and when a pane last showed it.
+// shownPicture is a picture the terminal holds: the id it has there.
 type shownPicture struct {
 	id   uint32
 	seen time.Time
+	step uint64
 }
 
 // pictures is what the client's terminal holds of the pictures in the panes.
@@ -57,17 +58,26 @@ func (c *Client) syncPictures(p *tml.Program) {
 	view := c.mux.View(c.session)
 	for _, shown := range append(append([]mux.PaneView(nil), view.Panes...), view.Floats...) {
 		pane := shown.Pane
-		fresh := pane.Pictures(func(key uint32) bool {
+		news := pane.Pictures(func(key uint32) (uint64, bool) {
 			known := pics.sent[pictureOf{pane.ID, key}]
-			if known != nil {
-				known.seen = now
+			if known == nil {
+				return 0, false
 			}
-			return known != nil
+			known.seen = now
+			return known.step, true
 		})
-		for _, picture := range fresh {
-			id := pics.freeID()
-			pics.sent[pictureOf{pane.ID, picture.Key}] = &shownPicture{id: id, seen: now}
-			pics.send(transmit(id, picture), picture.Data)
+		for _, picture := range news {
+			of := pictureOf{pane.ID, picture.Key}
+			if picture.Fresh {
+				pics.sent[of] = &shownPicture{id: pics.freeID(), seen: now}
+				pics.send(transmit(pics.sent[of].id, picture.Picture), picture.Data)
+			}
+			// The terminal plays the animation. It gets each step as the program sent it, for its own picture.
+			shown := pics.sent[of]
+			for _, step := range picture.Steps {
+				pics.send(step.Control+",q=2,i="+strconv.FormatUint(uint64(shown.id), 10), step.Data)
+				shown.step = step.Seq
+			}
 		}
 	}
 	for of, shown := range pics.sent {

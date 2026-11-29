@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
 // fake is a backend whose program the test plays.
@@ -117,7 +118,7 @@ func TestReplaceSwapsTheScreen(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{})
 	p := fakePane(m, s, newFake(false))
-	p.Output([]byte("\x1b[?2004hold text"))
+	p.Output([]byte("\x1b[?2004h\x1b]4;3;#00ff00\x07old text"))
 	for range 40 {
 		p.Output([]byte("line\r\n"))
 	}
@@ -131,7 +132,9 @@ func TestReplaceSwapsTheScreen(t *testing.T) {
 	p.mu.Lock()
 	cols, rows := p.screen.Size()
 	offset, history := p.offset, p.screen.HistoryLen()
+	green := p.screen.Shown(vt.Indexed(3), false)
 	p.mu.Unlock()
+	assert.Equal(t, vt.RGB(0, 0xff, 0), green, "the colours the program set carry over: no capture holds them")
 	assert.Equal(t, [2]int{p.cols, p.rows}, [2]int{cols, rows}, "the screen takes the pane's size")
 	assert.LessOrEqual(t, offset, history, "the view stays inside the history")
 	assert.True(t, p.Modes().BracketedPaste, "bracketed paste carries over")

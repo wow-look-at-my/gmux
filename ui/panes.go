@@ -275,7 +275,16 @@ func (w *panes) cursor(c cell.Canvas, cursor vt.Cursor, active bool, top int) {
 		return
 	}
 	c.Restyle(cursor.X, top+cursor.Y, 1, 1, func(drawn cell.Cell) cell.Style {
-		return drawn.Style.Reverse(!drawn.Style.Has(cell.Reverse))
+		if cursor.Color.IsDefault() {
+			return drawn.Style.Reverse(!drawn.Style.Has(cell.Reverse))
+		}
+		// A cursor the program coloured is a block of that colour. The text on it takes the cell's background.
+		style := drawn.Style.Reverse(false)
+		if style.Bg != (cell.Color{}) {
+			style.Fg = style.Bg
+		}
+		style.Bg = colour(cursor.Color)
+		return style
 	})
 }
 
@@ -394,6 +403,11 @@ const (
 
 // style is a terminal style as a canvas style.
 func (w *panes) style(screen *vt.Screen, src vt.Style) cell.Style {
+	recoloured := screen.Recoloured()
+	if recoloured {
+		// The program gave its terminal colours of its own. They are this pane's, so they are drawn as they are.
+		src.Fg, src.Bg = screen.Shown(src.Fg, false), screen.Shown(src.Bg, true)
+	}
 	if src == (vt.Style{}) {
 		return cell.Style{}
 	}
@@ -401,7 +415,11 @@ func (w *panes) style(screen *vt.Screen, src vt.Style) cell.Style {
 		// The colour of an underline and the target of a link belong to one screen, so no other may find them.
 		style := w.plain(src).Hyperlink(screen.Link(src))
 		if src.Attrs&vt.Underline != 0 {
-			style = style.Underlined(cell.Stroke(src.Attrs.Stroke()), colour(screen.StrokeColor(src)))
+			stroke := screen.StrokeColor(src)
+			if recoloured && !stroke.IsDefault() {
+				stroke = screen.Shown(stroke, false)
+			}
+			style = style.Underlined(cell.Stroke(src.Attrs.Stroke()), colour(stroke))
 		}
 		return style
 	}

@@ -115,9 +115,11 @@ type Client struct {
 	statsOpen bool
 	longClock bool
 	// clip is the text copied last, which the middle button pastes.
-	clip  string
-	drag  drag
-	click clickTracker
+	clip string
+	// clipAsks are the questions about the clipboard that the terminal was asked for a pane, oldest first.
+	clipAsks []clipAsked
+	drag     drag
+	click    clickTracker
 
 	paceMu  sync.Mutex
 	pending bool
@@ -179,6 +181,8 @@ type (
 	endedMsg struct{ session *mux.Session }
 	// clipboardMsg is a program in a pane setting the clipboard.
 	clipboardMsg struct{ text string }
+	// clipAskMsg is a program in a pane asking what the clipboard holds.
+	clipAskMsg struct{ pane *mux.Pane }
 	// disarmMsg ends the time a repeatable key may follow the prefix without it.
 	disarmMsg struct{}
 	// closeMsg is the server ending the client, and why.
@@ -208,6 +212,10 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 		case mux.Clipboard:
 			if event.Session == c.shown() {
 				p.Send(clipboardMsg{text: event.Text})
+			}
+		case mux.ClipboardAsk:
+			if event.Session == c.shown() {
+				p.Send(clipAskMsg{pane: event.Pane})
 			}
 		case mux.Bell:
 			if event.Session == c.shown() {

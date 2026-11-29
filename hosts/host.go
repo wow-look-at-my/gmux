@@ -60,6 +60,8 @@ type host struct {
 	mirror *mirrorTarget
 	// gmux is set while the connection there is now is to a gmux rather than to tmux.
 	gmux bool
+	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
+	clipboard bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -171,7 +173,8 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s did not say its version: %s", h.cfg.Name, r[0].Error()))
 			return
 		}
-		version, session, _ := strings.Cut(r[0].Lines[0], "\t")
+		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "")
+		version, session, clipboard := fields[0], fields[1], fields[2] == "on"
 		gmux := strings.HasPrefix(version, "gmux")
 		if !gmux && !supported(version) {
 			h.fail(c, fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", h.cfg.Name, version, minimumTmux))
@@ -182,14 +185,14 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.mu.Lock()
-		h.version, h.session, h.gmux = version, session, gmux
+		h.version, h.session, h.gmux, h.clipboard = version, session, gmux, clipboard
 		h.mu.Unlock()
 		if h.mirror != nil {
 			h.prepareMirror(c)
 			return
 		}
 		h.prepare(c, session)
-	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}"})
+	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}"})
 }
 
 // prepare sets gmux's options on its own session, and lists the windows there. Every option is the session's: gmux

@@ -100,6 +100,23 @@ func TestOSCClipboard(t *testing.T) {
 	s.Write([]byte("\x1b]52;c;aGVsbG8=\x07"))
 }
 
+func TestAProgramAsksWhatTheClipboardHolds(t *testing.T) {
+	s := New(10, 1, Options{})
+	var asked [][2]string
+	s.OnClipboardAsk(func(selection, end string) { asked = append(asked, [2]string{selection, end}) })
+	set := 0
+	s.OnClipboard(func([]byte) { set++ })
+	s.Write([]byte("\x1b]52;c;?\x07\x1b]52;;?\x1b\\\x1b]52;pc;?\x07\x1b]52;c;aGk=\x07"))
+	assert.Equal(t, [][2]string{{"c", "\x07"}, {"", "\x1b\\"}, {"pc", "\x07"}}, asked,
+		"with the selection it named and the end it used")
+	assert.Equal(t, 1, set, "a question sets nothing")
+
+	s.Write([]byte("\x1b]52;x!;?\x07\x1b]52;cccccccccc;?\x07\x1b]52;?\x07"))
+	assert.Len(t, asked, 3, "a selection that is none gets no answer")
+	s.OnClipboardAsk(nil)
+	s.Write([]byte("\x1b]52;c;?\x07"))
+}
+
 func TestBell(t *testing.T) {
 	s := New(10, 1, Options{})
 	bells := 0

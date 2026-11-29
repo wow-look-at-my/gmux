@@ -135,6 +135,8 @@ func (c *Client) heard(p *tml.Program, msg tml.Msg) bool {
 		// A new scheme is a new palette.
 		p.RequestColors(palette()...)
 	case tml.KeyboardReport:
+	case tml.ClipboardReport:
+		c.answerClipboard(msg.Text)
 	default:
 		return false
 	}

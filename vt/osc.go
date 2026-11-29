@@ -54,6 +54,10 @@ func (s *Screen) dispatchOSC() {
 		s.setPointer(string(data))
 	case 52:
 		s.clipboard(data)
+	case 104:
+		s.resetPalette(string(data))
+	case 110, 111, 112:
+		s.setColor(109-n, 0)
 	case 133:
 		s.shellMark(string(data))
 	case 777:
@@ -100,10 +104,22 @@ func (s *Screen) setCwd(v string) {
 	s.cwd = u.Path
 }
 
-// clipboard decodes a set request of the form selection;base64.
+// clipboard decodes a request of the form selection;base64 that sets the clipboard, and hands on a question
+// about what it holds.
 func (s *Screen) clipboard(data []byte) {
-	_, payload, ok := bytes.Cut(data, []byte{';'})
-	if !ok || s.onClip == nil || string(payload) == "?" {
+	selection, payload, ok := bytes.Cut(data, []byte{';'})
+	if !ok {
+		return
+	}
+	if string(payload) == "?" {
+		// The answer names the selection, so only the letters of one go back to the program.
+		named := len(bytes.Trim(selection, "cpqs01234567")) == 0 && len(selection) <= 8
+		if s.onClipAsk != nil && named {
+			s.onClipAsk(string(selection), s.terminator())
+		}
+		return
+	}
+	if s.onClip == nil {
 		return
 	}
 	dec, err := base64.StdEncoding.DecodeString(string(payload))

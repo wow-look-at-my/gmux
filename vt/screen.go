@@ -21,6 +21,8 @@ type Cursor struct {
 	Visible bool
 	Shape   CursorShape
 	Blink   bool
+	// Color is the colour the program gave the cursor, or the zero colour for the terminal's own.
+	Color Color
 }
 
 // Options configures a Screen.
@@ -75,6 +77,7 @@ type Screen struct {
 	onBell     func()
 	onTitle    func(string)
 	onClip     func([]byte)
+	onClipAsk  func(selection, end string)
 	reply      []byte
 
 	version uint64
@@ -91,6 +94,7 @@ type Screen struct {
 	clusters bool
 	scheme   uint8
 	onColor  func(slot int) (r, g, b uint8, ok bool)
+	colours  colours
 
 	// mark waits for the next cell printed.
 	mark       Mark
@@ -154,6 +158,7 @@ func (s *Screen) reset() {
 	s.parser = parser{osc: s.parser.osc[:0]}
 	s.gfx.clear()
 	s.pointer = ""
+	s.colours = colours{}
 }
 
 func clearGrid(g *grid, st Style) {
@@ -222,7 +227,7 @@ func (s *Screen) HistoryWrapped(i int) bool {
 
 // Cursor returns the cursor state.
 func (s *Screen) Cursor() Cursor {
-	return Cursor{X: s.x, Y: s.y, Visible: s.cursorOn, Shape: s.shape, Blink: s.blink}
+	return Cursor{X: s.x, Y: s.y, Visible: s.cursorOn, Shape: s.shape, Blink: s.blink, Color: s.colours.get(SlotCursor)}
 }
 
 // Modes returns the terminal modes.
@@ -245,6 +250,9 @@ func (s *Screen) OnTitle(fn func(string)) { s.onTitle = fn }
 
 // OnClipboard sets the function that receives decoded clipboard set requests.
 func (s *Screen) OnClipboard(fn func(data []byte)) { s.onClip = fn }
+
+// OnClipboardAsk sets the function called when a program asks what the clipboard holds.
+func (s *Screen) OnClipboardAsk(fn func(selection, end string)) { s.onClipAsk = fn }
 
 // SetClusters says whether the terminal that shows the screen measures text
 // by grapheme cluster.

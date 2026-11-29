@@ -83,6 +83,17 @@ func (m *Mux) identity() string {
 	return m.out.identity
 }
 
+// named are the variables a program reads the terminal's name from, when the pane has a name programs know.
+// A program picks what it can do by them.
+func (m *Mux) named() []string {
+	identity := m.identity()
+	if identity == vt.DefaultIdentity {
+		return nil
+	}
+	name, version, _ := strings.Cut(identity, " ")
+	return []string{"TERM_PROGRAM=" + name, "TERM_PROGRAM_VERSION=" + version}
+}
+
 // cellSizer is a backend whose program reads the size of its terminal in pixels from the terminal itself.
 type cellSizer interface {
 	SetCellSize(width, height int)
@@ -119,16 +130,26 @@ func (m *Mux) cellSize() (width, height int) {
 	return m.out.cell[0], m.out.cell[1]
 }
 
-// Pictures are the pictures the pane's view shows now that known does not hold yet. A client sends them to its
-// terminal before it draws the pane.
-func (p *Pane) Pictures(known func(key uint32) bool) []vt.Picture {
+// PictureNews is what a client's terminal lacks of one picture a pane shows.
+type PictureNews struct {
+	// Picture is whole for a picture the terminal does not hold. For one it holds, only the key is set.
+	vt.Picture
+	Fresh bool
+	// Steps are the steps of the picture's animation the terminal has not played.
+	Steps []vt.PictureStep
+}
+
+// Pictures is the news of the pictures the pane's view shows now. held says whether the client's terminal holds
+// a picture, and the last step of its animation it played. A client sends the news to its terminal before it
+// draws the pane.
+func (p *Pane) Pictures(held func(key uint32) (step uint64, ok bool)) []PictureNews {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if !p.screen.HasPictures() {
 		return nil
 	}
 	frame := Frame{Screen: p.screen, Offset: p.offset}
-	var found []vt.Picture
+	var found []PictureNews
 	seen := set.New[uint32]()
 	for y := range p.rows {
 		var left vt.PictureCell
@@ -143,11 +164,15 @@ func (p *Pane) Pictures(known func(key uint32) bool) []vt.Picture {
 				continue
 			}
 			seen.Add(at.Key)
-			if known(at.Key) {
+			step, has := held(at.Key)
+			if has {
+				if steps := p.screen.Animation(at.Key, step); len(steps) > 0 {
+					found = append(found, PictureNews{Picture: vt.Picture{Key: at.Key}, Steps: steps})
+				}
 				continue
 			}
 			if picture, ok := p.screen.Picture(at.Key); ok {
-				found = append(found, picture)
+				found = append(found, PictureNews{Picture: picture, Fresh: true, Steps: p.screen.Animation(at.Key, 0)})
 			}
 		}
 	}

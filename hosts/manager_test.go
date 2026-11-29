@@ -75,6 +75,64 @@ func TestARemotePaneRunsItsProgramUnderTmux(t *testing.T) {
 	})
 }
 
+func TestARemoteProgramReadsTheNameOfTheTerminal(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		_, plain := remoteSession(t, m, "echo :${TERM_PROGRAM-none}:; exec cat")
+		shows(t, plain, ":")
+		assert.NotContains(t, plain.Capture(), ":ghostty", "a terminal nobody named gives no name")
+
+		m.SetTerminal([]string{"TERM=xterm-ghostty", "TERM_PROGRAM=ghostty", "TERM_PROGRAM_VERSION=1.3.9"})
+		_, named := remoteSession(t, m, "echo :$TERM_PROGRAM $TERM_PROGRAM_VERSION:; exec cat")
+		shows(t, named, ":ghostty 1.3.9:")
+	})
+}
+
+func TestARemoteProgramReadsTheClipboard(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		// tmux keeps a program's question to itself, so the pane takes it to the clients' terminals.
+		srv := tmuxtest.NewServer(t, bin)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		asked := make(chan *mux.Pane, 4)
+		defer m.Watch(func(e mux.Event) {
+			if e.Kind == mux.ClipboardAsk {
+				asked <- e.Pane
+			}
+		})()
+		_, p := remoteSession(t, m, `stty raw -echo; printf '\033]52;c;?\007'; exec cat -v`)
+		select {
+		case from := <-asked:
+			assert.Same(t, p, from)
+		case <-time.After(wait):
+			t.Fatal("the question of the remote program never reached a client")
+		}
+		require.True(t, p.AnswerClipboard("held"))
+		shows(t, p, "^[]52;c;aGVsZA==^G")
+	})
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		// A tmux that is set to answer does, from its own buffer. A second answer would be typed into the program.
+		srv := tmuxtest.NewServer(t, bin)
+		_, err := srv.Run("new-session", "-d", "-s", "theirs", "sleep 600")
+		require.NoError(t, err)
+		_, err = srv.Run("set-option", "-s", "set-clipboard", "on")
+		require.NoError(t, err)
+		_, err = srv.Run("set-buffer", "hello")
+		require.NoError(t, err)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		asked := make(chan *mux.Pane, 4)
+		defer m.Watch(func(e mux.Event) {
+			if e.Kind == mux.ClipboardAsk {
+				asked <- e.Pane
+			}
+		})()
+		_, p := remoteSession(t, m, `stty raw -echo; printf '\033]52;c;?\007'; exec cat -v`)
+		shows(t, p, "aGVsbG8=^G")
+		assert.Empty(t, asked, "the pane leaves the question to tmux")
+		assert.False(t, p.AnswerClipboard("held"))
+	})
+}
+
 func TestInputBeforeTheHostAnswersReachesTheProgram(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)
