@@ -167,10 +167,11 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
 			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%1:pause",
 		} {
-			// An option stores the word as tmux read it, and a format reads it back with nothing escaped.
+			// An option stores the word as tmux read it, and show-options -v prints it
+			// back as it is stored.
 			got := l.do(
 				Cmd{"set-option", "-t", l.session, "@word", word},
-				Cmd{"display-message", "-p", "#{@word}"},
+				Cmd{"show-options", "-v", "-t", l.session, "@word"},
 			)
 			require.False(t, got[0].Err, got[0].Error())
 			assert.Equal(t, []string{word}, got[1].Lines, word)

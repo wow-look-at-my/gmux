@@ -387,15 +387,20 @@ func (h *host) add(r *remote) {
 	h.poke()
 }
 
-// bind records the ids of a program's window on the connection there is now.
-func (h *host) bind(r *remote, window, pane string) {
+// bind records the ids of a program's window on the connection there is now. bound, when given, runs in the same
+// step under the program's lock. What it sends reaches tmux first: a size or a key that comes later finds the
+// program bound, and goes to tmux after it.
+func (h *host) bind(r *remote, window, pane string, bound func()) {
 	number, _ := tmuxctl.PaneID(pane)
 	h.mu.Lock()
 	h.byPane[number] = r
 	h.mu.Unlock()
 	r.mu.Lock()
+	defer r.mu.Unlock()
 	r.window, r.pane, r.paneNumber, r.bound = window, pane, number, true
-	r.mu.Unlock()
+	if bound != nil {
+		bound()
+	}
 }
 
 // forget lets go of a program that ended.

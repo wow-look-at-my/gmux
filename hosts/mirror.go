@@ -99,7 +99,7 @@ func (h *host) mirrorPane(number int, sink mux.Sink) (mux.Backend, error) {
 	r.started = true
 	h.add(r)
 	if c := h.current(); c != nil {
-		h.bind(r, "", "%"+strconv.Itoa(number))
+		h.bind(r, "", "%"+strconv.Itoa(number), nil)
 		r.resyncOn(c)
 	}
 	return r, nil
@@ -201,7 +201,7 @@ func (h *host) rebindMirror(c *tmuxctl.Client, numbers []int) {
 		}
 		h.mu.Unlock()
 		if found != nil {
-			h.bind(found, "", "%"+strconv.Itoa(n))
+			h.bind(found, "", "%"+strconv.Itoa(n), nil)
 			found.resyncOn(c)
 		}
 	}
