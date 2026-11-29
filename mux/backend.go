@@ -70,6 +70,8 @@ type LinkInfo struct {
 	State   LinkState
 	Since   time.Time
 	Message string
+	// Prompt is set while the connection asks the user something on its console, such as a password.
+	Prompt bool
 	// Console is the terminal of the connection, where its prompts and errors show. Nil for a local pane.
 	Console Console
 }
@@ -78,4 +80,25 @@ type LinkInfo struct {
 type Console interface {
 	Draw(fn func(Frame))
 	Input(b []byte)
+}
+
+// LocalHost names this machine in a Spawn. An empty host there means the host of the active pane.
+const LocalHost = "local"
+
+// RemoteSpawn is a program to start on another host.
+type RemoteSpawn struct {
+	// Command is the program and its arguments. Empty runs the host's shell.
+	Command []string
+	// Dir is the working directory on the host. Empty is the host's choice.
+	Dir string
+	// Env is what the pane sets for the program. It is never the client's environment.
+	Env        []string
+	Cols, Rows int
+}
+
+// Hosts starts programs on other hosts. Spawn and Adopt run under the multiplexer's lock and never block.
+type Hosts interface {
+	Spawn(host string, spawn RemoteSpawn, sink Sink) (Backend, error)
+	// Adopt takes back a program that a server started earlier on a host, by its key.
+	Adopt(host, key string, spawn RemoteSpawn, sink Sink) (Backend, error)
 }

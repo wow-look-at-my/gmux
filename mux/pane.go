@@ -3,8 +3,10 @@
 package mux
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -25,9 +27,12 @@ const drainGrace = 50 * time.Millisecond
 
 // Pane is one program on a terminal.
 type Pane struct {
-	ID      int
-	mux     *Mux
-	window  *Window
+	ID  int
+	mux *Mux
+	// window is the pane's own window: the first of windows. The multiplexer's lock guards it.
+	window *Window
+	// windows is every window that shows the pane, its own first.
+	windows atomic.Pointer[[]*Window]
 	backend Backend
 
 	// visible is set while the pane's window is the one its session shows.
@@ -44,6 +49,10 @@ type Pane struct {
 	startDir  string
 	syncSince time.Time
 	link      LinkInfo
+	taps      map[int]func([]byte)
+	tapID     int
+	// focused is the clients whose terminal has the focus while this pane has it.
+	focused map[int]bool
 
 	inMu     sync.Mutex
 	in       []byte
@@ -52,6 +61,9 @@ type Pane struct {
 
 // startPane starts a program on a new terminal of the given size. The caller holds the multiplexer's lock.
 func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
+	if spawn.Host != "" {
+		return m.startRemote(w, spawn, cols, rows)
+	}
 	cmd := pty.Command{Dir: spawn.Dir, Cols: cols, Rows: rows}
 	if len(spawn.Command) > 0 {
 		cmd.Path, cmd.Args = spawn.Command[0], spawn.Command[1:]
@@ -80,14 +92,42 @@ func (m *Mux) startPane(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
 	return p, nil
 }
 
+// startRemote starts a program on another host. The pane exists at once and shows the link until the host
+// answers. The caller holds the multiplexer's lock.
+func (m *Mux) startRemote(w *Window, spawn Spawn, cols, rows int) (*Pane, error) {
+	if m.cfg.Hosts == nil {
+		return nil, errors.New("this server starts programs on no other host")
+	}
+	command := spawn.Host
+	if len(spawn.Command) > 0 {
+		command = filepath.Base(spawn.Command[0])
+	}
+	p := m.newPane(w, cols, rows, spawn.Dir, command)
+	remote := RemoteSpawn{
+		Command: spawn.Command, Dir: spawn.Dir, Env: []string{"TERM=" + m.cfg.Term}, Cols: cols, Rows: rows,
+	}
+	p.mu.Lock()
+	backend, err := m.cfg.Hosts.Spawn(spawn.Host, remote, p)
+	if err != nil {
+		p.mu.Unlock()
+		return nil, err
+	}
+	p.attach(backend)
+	p.link = LinkInfo{Host: spawn.Host, State: LinkStarting, Since: time.Now()}
+	p.mu.Unlock()
+	p.run()
+	return p, nil
+}
+
 // newPane makes a pane with a blank screen and no program yet. The caller holds the multiplexer's lock.
 func (m *Mux) newPane(w *Window, cols, rows int, startDir, command string) *Pane {
 	m.nextID.pane++
 	p := &Pane{
-		ID: m.nextID.pane, mux: m, window: w, cols: cols, rows: rows,
+		ID: m.nextID.pane, mux: m, cols: cols, rows: rows,
 		startDir: startDir, command: command, inSignal: make(chan struct{}, 1),
 	}
-	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback})
+	p.setWindows(w)
+	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback, Codepoints: m.codepoints()})
 	p.bind(p.screen)
 	return p
 }
@@ -101,12 +141,15 @@ func (p *Pane) attach(b Backend) {
 // bind points a screen's callbacks at the pane. A screen answers the program's queries only when its backend
 // does not answer them itself. The caller holds the pane's lock, or has the screen to itself.
 func (p *Pane) bind(screen *vt.Screen) {
-	session := p.window.session
 	screen.OnBell(p.bell)
-	screen.OnTitle(func(string) { p.mux.emit(Event{Kind: Changed, Session: session}) })
-	screen.OnClipboard(func(data []byte) {
-		p.mux.emit(Event{Kind: Clipboard, Session: session, Text: string(data)})
+	screen.OnTitle(func(string) { p.tell(Event{Kind: Changed}) })
+	screen.OnClipboard(func(data []byte) { p.tell(Event{Kind: Clipboard, Text: string(data)}) })
+	screen.OnProgress(func(vt.Progress) { p.tell(Event{Kind: Changed}) })
+	screen.OnNotify(func(title, body string) {
+		p.mark()
+		p.tell(Event{Kind: Notify, Pane: p, Title: title, Text: body})
 	})
+	p.mux.describe(screen)
 	screen.OnReply(nil)
 	if p.backend != nil && p.backend.Answers() {
 		screen.OnReply(p.Input)
@@ -143,53 +186,6 @@ func (m *Mux) environ(s *Session, p *Pane) []string {
 	return env
 }
 
-// Output feeds output of the program to the screen.
-func (p *Pane) Output(b []byte) {
-	p.mu.Lock()
-	p.screen.Write(b)
-	held := p.holdsFrame()
-	p.mu.Unlock()
-	if !held {
-		p.mux.output(p)
-	}
-}
-
-// Replace gives the pane a new screen built from a snapshot. Bracketed paste and focus reports carry over, because
-// a snapshot cannot say whether the program asked for them.
-func (p *Pane) Replace(snap Snapshot) {
-	screen := vt.New(max(1, snap.Cols), max(1, snap.Rows), vt.Options{Scrollback: p.mux.cfg.Scrollback})
-	_, _ = screen.Write(snap.Bytes)
-	p.mu.Lock()
-	old := p.screen.Modes()
-	if old.BracketedPaste {
-		_, _ = screen.Write([]byte("\x1b[?2004h"))
-	}
-	if old.FocusEvents {
-		_, _ = screen.Write([]byte("\x1b[?1004h"))
-	}
-	if cols, rows := screen.Size(); cols != p.cols || rows != p.rows {
-		screen.Resize(p.cols, p.rows)
-	}
-	p.bind(screen)
-	p.screen = screen
-	p.offset = min(p.offset, screen.HistoryLen())
-	p.sel = selection{}
-	p.syncSince = time.Time{}
-	p.mu.Unlock()
-	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
-}
-
-// Link keeps what the backend says about the connection to the program's host.
-func (p *Pane) Link(info LinkInfo) {
-	p.mu.Lock()
-	p.link = info
-	p.mu.Unlock()
-	p.mux.emit(Event{Kind: Changed, Session: p.window.session})
-}
-
-// Wake asks for a frame of the pane.
-func (p *Pane) Wake() { p.mux.output(p) }
-
 // holdsFrame reports whether the program asked for its output to be shown as one frame, and that frame is still
 // open. The caller holds the pane's lock.
 func (p *Pane) holdsFrame() bool {
@@ -206,18 +202,50 @@ func (p *Pane) holdsFrame() bool {
 // output tells the watchers a pane drew. Output nobody can see marks its window instead, one time.
 func (m *Mux) output(p *Pane) {
 	if p.visible.Load() {
-		m.emit(Event{Kind: Dirty, Session: p.window.session})
+		p.tell(Event{Kind: Dirty})
 		return
 	}
-	if !p.window.activity.Swap(true) {
-		m.emit(Event{Kind: Changed, Session: p.window.session})
+	if ws := p.shownIn(); len(ws) > 0 && !ws[0].activity.Swap(true) {
+		m.emit(Event{Kind: Changed, Session: ws[0].session})
 	}
 }
 
-// bell marks the pane's window when it rings out of sight.
+// bell rings the terminals that show the session, and marks the pane's window when it rings out of sight.
 func (p *Pane) bell() {
-	if !p.visible.Load() && !p.window.bell.Swap(true) {
-		p.mux.emit(Event{Kind: Changed, Session: p.window.session})
+	p.tell(Event{Kind: Bell})
+	p.mark()
+}
+
+// mark marks the window of a pane that wants attention while nobody looks at it.
+func (p *Pane) mark() {
+	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && !ws[0].bell.Swap(true) {
+		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
+	}
+}
+
+// setWindows records the windows that show the pane, its own first. The caller holds the multiplexer's lock.
+func (p *Pane) setWindows(ws ...*Window) {
+	ws = append([]*Window(nil), ws...)
+	p.windows.Store(&ws)
+	p.window = ws[0]
+}
+
+// shownIn is every window that shows the pane, its own first.
+func (p *Pane) shownIn() []*Window {
+	if ws := p.windows.Load(); ws != nil {
+		return *ws
+	}
+	return nil
+}
+
+// tell sends an event about the pane to each session with a window that shows it.
+func (p *Pane) tell(event Event) {
+	ws := p.shownIn()
+	for i, w := range ws {
+		if !slices.ContainsFunc(ws[:i], func(other *Window) bool { return other.session == w.session }) {
+			event.Session = w.session
+			p.mux.emit(event)
+		}
 	}
 }
 
@@ -263,14 +291,28 @@ func (p *Pane) Input(b []byte) {
 // pane's lock.
 func (p *Pane) keyModes() keys.Modes {
 	modes := p.screen.Modes()
-	return keys.Modes{AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR}
+	return keys.Modes{
+		AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR,
+		Keyboard: modes.Keyboard,
+	}
 }
 
 // Key sends a key press to the program, and returns the view to the live screen. It reports whether that changed
 // what the pane shows: a view that was scrolled back, or a selection that was on.
 func (p *Pane) Key(key input.Key) (changed bool) {
 	p.mu.Lock()
+	if console := p.console(); console != nil {
+		p.mu.Unlock()
+		console.Input(keys.Encode(key, keys.Modes{}))
+		return false
+	}
 	modes := p.keyModes()
+	if key.Action == input.Release || key.Modifier() {
+		// Such a key types nothing, so the view stays where it is.
+		p.mu.Unlock()
+		p.Input(keys.Encode(key, modes))
+		return false
+	}
 	changed = p.offset != 0 || p.sel.on
 	p.offset = 0
 	p.sel = selection{}
@@ -282,10 +324,24 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 // Paste sends pasted text to the program.
 func (p *Pane) Paste(text string) {
 	p.mu.Lock()
+	if console := p.console(); console != nil {
+		p.mu.Unlock()
+		console.Input([]byte(text))
+		return
+	}
 	modes := p.keyModes()
 	p.offset = 0
 	p.mu.Unlock()
 	p.Input(keys.Paste(text, modes))
+}
+
+// console is the connection's terminal while the connection waits for the
+// user, else nil. Keys and pastes go there then.
+func (p *Pane) console() Console {
+	if p.link.State != LinkWaiting {
+		return nil
+	}
+	return p.link.Console
 }
 
 // Modes is the terminal modes the program has set.
@@ -301,8 +357,9 @@ func (p *Pane) Mouse(event input.Mouse, x, y int) bool {
 	p.mu.Lock()
 	modes := p.screen.Modes()
 	encoding := p.keyModes()
+	waiting := p.console() != nil
 	p.mu.Unlock()
-	if modes.Mouse == vt.MouseOff {
+	if modes.Mouse == vt.MouseOff || waiting {
 		return false
 	}
 	wanted := false
@@ -383,6 +440,17 @@ type PaneInfo struct {
 	// Offset is how far back the view is scrolled, and History how far it could be.
 	Offset  int
 	History int
+	// Exit is the status of the last command, where a shell reported one. Exited is false while a command runs.
+	Exit   int
+	Exited bool
+	// Keyboard is the flags of the kitty keyboard protocol the program asked for.
+	Keyboard int
+	// Host is where the program runs. Empty is this machine.
+	Host string
+	// Link is the state of the connection to the host, since a time, with the last thing it said.
+	Link    LinkState
+	Since   time.Time
+	Message string
 }
 
 // Info describes the pane from what the last Refresh read.
@@ -392,7 +460,10 @@ func (p *Pane) Info() PaneInfo {
 	info := PaneInfo{
 		ID: p.ID, Command: p.process.Name, Dir: p.process.Dir, Title: p.screen.Title(),
 		Cols: p.cols, Rows: p.rows, Offset: p.offset, History: p.screen.HistoryLen(),
+		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message,
 	}
+	info.Exit, info.Exited = p.screen.Exit()
+	info.Keyboard = p.screen.Modes().Keyboard
 	if info.Command == "" {
 		info.Command = p.command
 	}

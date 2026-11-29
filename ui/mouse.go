@@ -27,6 +27,10 @@ const (
 	dragTab
 	// dragScroll holds the thumb of a pane's scrollbar.
 	dragScroll
+	// dragFloat moves a floating pane by its frame.
+	dragFloat
+	// dragFloatSize sizes a floating pane by its right or bottom edge.
+	dragFloatSize
 )
 
 // drag is what the held button is doing. It owns the pointer until the button comes up.
@@ -35,10 +39,12 @@ type drag struct {
 	ref  layout.Ref
 	pane *mux.Pane
 	rect layout.Rect
-	// index is the window whose tab is held, and startX where the pointer took it.
-	index, startX int
+	// index is the window whose tab is held. startX and startY are where the pointer took the tab or the frame.
+	index, startX, startY int
 	// grab is the row of a scrollbar's thumb that the pointer holds.
 	grab int
+	// wide is set when the drag sizes a floating pane's width, and tall when it sizes its height.
+	wide, tall bool
 	// moved is set once the pointer has gone far enough for the press to be a drag and not a click.
 	moved bool
 }
@@ -181,6 +187,27 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 		}
 	case dragTab:
 		return c.movingTab(event)
+	case dragFloat:
+		// A floating pane let go on the tab of another window moves to that window.
+		if release && event.Y < 0 {
+			if index, ok := tabIndex(c.hit(event.X, event.Y+topRows)); ok && index != c.activeWindow() {
+				c.report(p, c.mux.MovePane(d.pane, c.session, index))
+				break
+			}
+		}
+		r := d.rect
+		r.X += event.X - d.startX
+		r.Y += event.Y - d.startY
+		c.mux.MoveFloat(c.session, d.pane, r)
+	case dragFloatSize:
+		r := d.rect
+		if d.wide {
+			r.W += event.X - d.startX
+		}
+		if d.tall {
+			r.H += event.Y - d.startY
+		}
+		c.mux.MoveFloat(c.session, d.pane, r)
 	}
 	if release {
 		c.drag = drag{}
@@ -268,6 +295,9 @@ func (c *Client) tabAt(x int) (int, bool) {
 // windowMouse handles the pointer in the window area. The event's row counts from the top of that area.
 func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 	view := c.mux.View(c.session)
+	if c.floatMouse(p, view, event) {
+		return
+	}
 	if event.Action == input.Press && event.Button == input.ButtonLeft {
 		for _, divider := range view.Dividers {
 			if divider.Rect.Contains(event.X, event.Y) {
@@ -285,12 +315,54 @@ func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 	if under == nil {
 		return
 	}
+	c.paneMouse(p, *under, view.Gutter, event)
+}
+
+// floatMouse handles the pointer over a floating pane, the front one first. A press on the frame moves the pane,
+// or sizes it from its right or bottom edge. It reports whether the pointer was over a floating pane.
+func (c *Client) floatMouse(p *tml.Program, view mux.WindowView, event tml.Mouse) bool {
+	for i := len(view.Floats) - 1; i >= 0; i-- {
+		f := view.Floats[i]
+		r, b := f.Rect, mux.FloatBorder
+		if !r.Contains(event.X, event.Y) {
+			continue
+		}
+		inner := layout.Rect{X: r.X + b, Y: r.Y + b, W: r.W - 2*b, H: r.H - 2*b}
+		if inner.Contains(event.X, event.Y) {
+			f.Rect = inner
+			c.paneMouse(p, f, view.Gutter, event)
+			return true
+		}
+		if event.Action != input.Press {
+			return true
+		}
+		if !f.Active {
+			c.mux.SelectPane(c.session, f.Pane)
+		}
+		switch event.Button {
+		case input.ButtonLeft:
+			wide, tall := event.X == r.X+r.W-1, event.Y == r.Y+r.H-1
+			kind := dragFloat
+			if wide || tall {
+				kind = dragFloatSize
+			}
+			c.drag = drag{kind: kind, pane: f.Pane, rect: r, startX: event.X, startY: event.Y, wide: wide, tall: tall}
+		case input.ButtonRight:
+			c.paneMenu(event.X, event.Y+topRows)
+		}
+		return true
+	}
+	return false
+}
+
+// paneMouse handles the pointer over a pane's terminal and its scrollbar. The pane's rect holds no frame.
+func (c *Client) paneMouse(p *tml.Program, under mux.PaneView, gutter int, event tml.Mouse) {
 	pane, rect := under.Pane, under.Rect
 	x, y := event.X-rect.X, event.Y-rect.Y
 	if event.Action == input.Press && !under.Active {
 		c.mux.SelectPane(c.session, pane)
 	}
-	if gutter := view.Gutter; gutter > 0 && x >= rect.W-gutter {
+	if gutter > 0 && x >= rect.W-gutter {
 		c.scrollbarMouse(pane, rect, event, y)
 		return
 	}
@@ -375,7 +447,7 @@ func (c *Client) press(p *tml.Program, pane *mux.Pane, rect layout.Rect, event t
 		c.drag = drag{kind: dragSelect, pane: pane, rect: rect}
 	case input.ButtonMiddle:
 		if c.clip != "" {
-			pane.Paste(c.clip)
+			c.paste(pane, c.clip)
 		}
 	case input.ButtonRight:
 		c.paneMenu(event.X, event.Y+topRows)

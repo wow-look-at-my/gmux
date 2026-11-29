@@ -113,13 +113,15 @@ func (c *Client) overlayProps(props tml.Props) {
 // windowMenu is the actions on one window, opened from its tab.
 func (c *Client) windowMenu(index, x, y int) {
 	n := strconv.Itoa(index)
-	c.openMenu("window "+strconv.Itoa(windowNumber(index)), x, y, []menuItem{
+	items := []menuItem{
 		{"Rename…", "rename-window:" + n},
 		{"Move left", "move-window:" + n + ":-1"},
 		{"Move right", "move-window:" + n + ":1"},
 		{"New window", "new-window"},
-		{"Close", "kill-window:" + n},
-	})
+	}
+	items = append(items, c.hostItems("new-window")...)
+	items = append(items, menuItem{"Close", "kill-window:" + n})
+	c.openMenu("window "+strconv.Itoa(windowNumber(index)), x, y, items)
 }
 
 // mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
@@ -133,11 +135,20 @@ func (c *Client) mainMenu(x, y int) {
 		{"New window", "new-window"},
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
+	}
+	items = append(items, c.hostItems("new-window", "split-right", "split-down")...)
+	items = append(items, c.floatItems()...)
+	items = append(items, c.moveItems()...)
+	items = append(items, c.shareItems()...)
+	items = append(items, c.typingItems()...)
+	items = append(items, []menuItem{
 		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
 		{"Close pane", "kill-pane"},
 		{"Scroll back", "scroll"},
-	}
+		{"Previous prompt", "prompt:-1"},
+		{"Copy last output", "copy-output"},
+	}...)
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
 	}
@@ -150,19 +161,62 @@ func (c *Client) mainMenu(x, y int) {
 	c.openMenu("gmux", x, y, items)
 }
 
+// floatItems float a new pane, or float or tile the active one. A mirror of a tmux session has none: tmux has no
+// floating pane.
+func (c *Client) floatItems() []menuItem {
+	if !c.mux.CanFloat(c.session) {
+		return nil
+	}
+	view := c.mux.View(c.session)
+	items := []menuItem{{"Float a new pane", "float"}}
+	if !c.mux.Mirrored(c.session) {
+		// The host of a mirror starts its own programs.
+		items = append(items, c.hostItems("float")...)
+	}
+	for _, f := range view.Floats {
+		if f.Active {
+			return append(items, menuItem{"Tile this pane", "toggle-float"})
+		}
+	}
+	// A zoomed window has more than one tiled pane, and a window keeps one.
+	if len(view.Panes) > 1 || view.Zoomed {
+		items = append(items, menuItem{"Float this pane", "toggle-float"})
+	}
+	return items
+}
+
+// moveItems move the pane in focus. tmux owns the panes of a mirror, and a mirror's pane stays where tmux has it.
+func (c *Client) moveItems() []menuItem {
+	if c.mux.Mirrored(c.session) {
+		return nil
+	}
+	return []menuItem{{"Move to a new window", "move-pane"}, {"Move to…", "move-menu"}}
+}
+
 // paneMenu is the actions on the active pane, opened in the window.
 func (c *Client) paneMenu(x, y int) {
 	items := []menuItem{
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
+	}
+	items = append(items, c.hostItems("split-right", "split-down")...)
+	items = append(items, c.floatItems()...)
+	items = append(items, c.moveItems()...)
+	items = append(items, c.shareItems()...)
+	items = append(items, c.typingItems()...)
+	items = append(items, []menuItem{
 		{"Zoom", "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
-	}
+	}...)
 	if c.clip != "" {
 		items = append(items, menuItem{"Paste", "paste"})
 	}
-	items = append(items, menuItem{"Close pane", "kill-pane"})
+	items = append(items,
+		menuItem{"Previous prompt", "prompt:-1"},
+		menuItem{"Copy last output", "copy-output"},
+		menuItem{"Close pane", "kill-pane"},
+	)
 	c.openMenu("pane", x, y, items)
 }
 

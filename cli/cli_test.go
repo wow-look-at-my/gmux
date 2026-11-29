@@ -2,6 +2,8 @@ package cli
 
 import (
 	"bytes"
+	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -14,6 +16,10 @@ import (
 	"github.com/wow-look-at-my/go-tmux/internal/ttytest"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/server"
+	"github.com/wow-look-at-my/go-tmux/terminfo"
+	"github.com/wow-look-at-my/go-tmux/ui"
+	"github.com/wow-look-at-my/tml/input"
+	"github.com/wow-look-at-my/tml/term"
 )
 
 // harness runs the command line against a server in this process.
@@ -36,6 +42,10 @@ func newHarness(t *testing.T) *harness {
 	oldVersion := Version
 	Version = "53 (test-commit)"
 	t.Cleanup(func() { Version = oldVersion })
+	// A test writes nothing into the terminfo database of the host it runs on.
+	oldInstall := installEntry
+	installEntry = func() (string, error) { return "", errors.New("a test installs no entry") }
+	t.Cleanup(func() { installEntry = oldInstall })
 	oldStart, oldTerminal, oldNest, oldPS1 := start, terminal, os.Getenv(client.NestEnv), os.Getenv("PS1")
 	os.Unsetenv(client.NestEnv)
 	os.Setenv("PS1", "$ ")
@@ -161,11 +171,13 @@ func TestAttachingCommands(t *testing.T) {
 	assert.Contains(t, h.ok("session", "list"), "live: 1 windows")
 
 	done = h.background("session", "attach", "-t", "live")
+	// The command line is one at a time, so the listing is asked of the server directly while the attach runs. The
+	// test's terminal reads behind the program, so it can still show the last attach's frame: the count is awaited.
+	require.Eventually(t, func() bool {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		return err == nil && len(resp.Sessions) == 1 && resp.Sessions[0].Attached == 1
+	}, ttytest.Wait, 20*time.Millisecond, "the server never counted the attached client")
 	h.term.Shows(" live ")
-	// The command line is one at a time, so the listing is asked of the server directly while the attach runs.
-	resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
-	require.NoError(t, err)
-	assert.Equal(t, 1, resp.Sessions[0].Attached)
 	h.term.Send("\x02d")
 	assert.Contains(t, h.await(done), "detached")
 
@@ -256,6 +268,55 @@ func TestTheGroupsHoldTheCommands(t *testing.T) {
 	for _, old := range []string{"new-session", "attach-session", "rename-session", "kill-session", "list-sessions",
 		"kill-server", "send-keys", "capture-pane", "new", "attach", "ls"} {
 		h.fails("unknown command", old)
+	}
+}
+
+func TestThePanesTermIsGmuxsOwnWhereItCanBeInstalled(t *testing.T) {
+	t.Serial("the test replaces the seam that installs the terminfo entry")
+	newHarness(t)
+	var logged []string
+	logf := func(format string, args ...any) { logged = append(logged, fmt.Sprintf(format, args...)) }
+
+	assert.Equal(t, mux.DefaultTerm, paneTerm(logf))
+	require.Len(t, logged, 1, "a host that gets the entry every host has is told why")
+	assert.Contains(t, logged[0], "panes get TERM=xterm-256color, because the gmux-256color entry is not installed: a test installs no entry")
+
+	installEntry = func() (string, error) { return terminfo.Name, nil }
+	assert.Equal(t, "gmux-256color", paneTerm(logf))
+	assert.Len(t, logged, 1)
+
+	t.Setenv(TermEnv, "screen-256color")
+	installEntry = func() (string, error) { panic("a TERM the user set installs nothing") }
+	assert.Equal(t, "screen-256color", paneTerm(logf))
+}
+
+func TestGhosttyConfigPrintsTheBindingsTheClientReads(t *testing.T) {
+	h := newHarness(t)
+	assert.Regexp(t, `(?m)^  config `, h.ok("ghostty"))
+	out := h.ok("ghostty", "config")
+	lines := strings.Split(strings.TrimSpace(out), "\n")
+	assert.True(t, strings.HasPrefix(lines[0], "# gmux:"))
+	for _, want := range []string{
+		"# new window\nkeybind = super+t=csi:116;9u\n",
+		"# split down\nkeybind = shift+super+d=csi:100;10u\n",
+		"keybind = alt+super+left=csi:1;11D\n",
+		"keybind = shift+super+enter=csi:13;10u\n",
+		"keybind = ctrl+super+equal=csi:61;13u\n",
+		"keybind = super+[=csi:91;9u\n",
+		"keybind = super+9=csi:57;9u\n",
+	} {
+		assert.Contains(t, out, want)
+	}
+	assert.NotContains(t, out, "meta", "the key has the name Ghostty gives it")
+	assert.NotContains(t, out, "\x1b")
+	assert.Equal(t, len(ui.DirectKeys()), strings.Count(out, "keybind = "))
+
+	// Every sequence the command prints is one the client reads back as the key it names.
+	for _, key := range ui.DirectKeys() {
+		var decoder term.Decoder
+		values := decoder.Feed([]byte(key.Sequence))
+		require.Len(t, values, 1, key.Key)
+		assert.Equal(t, key.Key, values[0].(input.Key).Keystroke())
 	}
 }
 
