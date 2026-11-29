@@ -132,7 +132,7 @@ func (c *Client) hostItems(verbs ...string) []menuItem {
 // spawnMenu lists the host picks of a new pane, under the line the main menu
 // keeps for them.
 func (c *Client) spawnMenu(x, y int) {
-	c.openMenu("a pane on a host", x, y, c.hostItems("new-window", "split-right", "split-down", "float"))
+	c.openMenu("on a host", x, y, c.hostItems("new-window", "split-right", "split-down", "float", "new-session"))
 }
 
 // hostChooser lists the hosts a new pane can run on: this machine, the hosts the server knows, and any other.

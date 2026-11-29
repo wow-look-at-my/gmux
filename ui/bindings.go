@@ -241,6 +241,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		if c.report(p, err) {
 			c.show(next)
 		}
+	case "pane-menu":
+		c.paneMenu(x, y)
 	case "end-session":
 		c.endSessionMenu(x, y)
 	case "kill-session":

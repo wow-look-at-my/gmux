@@ -42,7 +42,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
  ≡  work  1:sh ×  2:logs ×  +                                  □  ─
 ```
 
-- `≡` opens the menu: new window, split right, split down, float a pane, zoom, close the pane, sessions, detach, keys. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
+- `≡` opens the menu: new window, split right, split down, close the pane, sessions, hosts, detach, stop gmux, keys. Its "Pane…" item opens the menu of the pane in focus: float, move, show elsewhere, zoom, scroll back, copy and paste. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - `×` on a tab closes that tab's window. `+` adds a window.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -121,7 +121,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 - gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
-- "On a host…" in the menus lists "New window on…", "Split right on…", "Split down on…" and "Float a new pane on…". These pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
+- "On a host…" in the menus lists "New window on…", "Split right on…", "Split down on…", "Float a new pane on…" and "New session on…". These pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
 
 ## Platforms

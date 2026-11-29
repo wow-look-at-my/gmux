@@ -128,35 +128,19 @@ func (c *Client) windowMenu(index, x, y int) {
 // mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
 // clicks, so this menu is there when the program in a pane takes the pointer for itself.
 func (c *Client) mainMenu(x, y int) {
-	zoom := "Zoom the pane"
-	if c.mux.View(c.session).Zoomed {
-		zoom = "Show every pane"
-	}
 	items := []menuItem{
 		{"New window", "new-window"},
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
 	}
-	// The host picks of a new pane share one line, so the menu still fits a short terminal.
+	// The host picks of a new pane share one line, and so does what is done to
+	// the pane in focus.
 	if c.hosts != nil {
 		items = append(items, menuItem{"On a host…", "spawn-menu"})
 	}
-	items = append(items, c.floatItems(false)...)
-	items = append(items, c.moveItems()...)
-	items = append(items, c.shareItems()...)
-	items = append(items, c.typingItems()...)
-	items = append(items, []menuItem{
-		{zoom, "zoom"},
-		{"Even out panes", "equalize"},
-		{"Close pane", "kill-pane"},
-		{"Scroll back", "scroll"},
-		{"Previous prompt", "prompt:-1"},
-		{"Copy last output", "copy-output"},
-	}...)
-	if c.clip != "" {
-		items = append(items, menuItem{"Paste", "paste"})
-	}
 	items = append(items,
+		menuItem{"Pane…", "pane-menu"},
+		menuItem{"Close pane", "kill-pane"},
 		menuItem{"Rename window…", "rename-window"},
 		menuItem{"Sessions…", "sessions"},
 	)
@@ -172,14 +156,14 @@ func (c *Client) mainMenu(x, y int) {
 }
 
 // floatItems float a new pane, or float or tile the active one. A mirror of a tmux session has none: tmux has no
-// floating pane. hosts says whether a pane on a host the user picks is offered here, or under the host picks.
-func (c *Client) floatItems(hosts bool) []menuItem {
+// floating pane.
+func (c *Client) floatItems() []menuItem {
 	if !c.mux.CanFloat(c.session) {
 		return nil
 	}
 	view := c.mux.View(c.session)
 	items := []menuItem{{"Float a new pane", "float"}}
-	if hosts && !c.mux.Mirrored(c.session) {
+	if !c.mux.Mirrored(c.session) {
 		// The host of a mirror starts its own programs.
 		items = append(items, c.hostItems("float")...)
 	}
@@ -203,19 +187,23 @@ func (c *Client) moveItems() []menuItem {
 	return []menuItem{{"Move to a new window", "move-pane"}, {"Move to…", "move-menu"}}
 }
 
-// paneMenu is the actions on the active pane, opened in the window.
+// paneMenu is the actions on the active pane, opened in the window, or from the main menu.
 func (c *Client) paneMenu(x, y int) {
+	zoom := "Zoom"
+	if c.mux.View(c.session).Zoomed {
+		zoom = "Show every pane"
+	}
 	items := []menuItem{
 		{"Split right", "split-right"},
 		{"Split down", "split-down"},
 	}
 	items = append(items, c.hostItems("split-right", "split-down")...)
-	items = append(items, c.floatItems(true)...)
+	items = append(items, c.floatItems()...)
 	items = append(items, c.moveItems()...)
 	items = append(items, c.shareItems()...)
 	items = append(items, c.typingItems()...)
 	items = append(items, []menuItem{
-		{"Zoom", "zoom"},
+		{zoom, "zoom"},
 		{"Even out panes", "equalize"},
 		{"Scroll back", "scroll"},
 	}...)
