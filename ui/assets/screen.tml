@@ -35,6 +35,7 @@
 	<Property name="menuY" type="int" default="0"/>
 	<Property name="menuItems" type="string[]" default=""/>
 	<Property name="menuSelected" type="int" default="-1"/>
+	<Property name="menuFirst" type="int" default="0"/>
 
 	<Property name="promptOpen" type="bool" default="false"/>
 	<Property name="promptTitle" type="string" default=""/>
@@ -210,7 +211,7 @@
 				<Stack itemsSource="{statRows}" itemTemplate="StatRow"/>
 			</Popup>
 
-			<Menu id="menu" action="menu" title="{menuTitle}" items="{menuItems}" selected="{menuSelected}"
+			<Menu id="menu" action="menu" title="{menuTitle}" items="{menuItems}" selected="{menuSelected}" first="{menuFirst}"
 				accent="{theme.accent}" accentText="{theme.accentText}" style="menu" if="{menuOpen}"
 				Canvas.x="{menuX}" Canvas.y="{menuY}"/>
 

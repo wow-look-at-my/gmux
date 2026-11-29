@@ -19,6 +19,8 @@ type menu struct {
 	items []menuItem
 	// hover is the item the keys or the pointer are on, or negative.
 	hover int
+	// first is the item on the menu's first row. It is past the start only while the menu has more items than rows.
+	first int
 }
 
 // menuID is the id of the menu's element. The view's <Menu> sizes itself and stays on screen by itself.
@@ -48,12 +50,41 @@ func (c *Client) closeOverlay() {
 	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
 }
 
-// menuItemOn is the item on a row of the open menu's box, or negative. The first and the last row are the border.
+// menuRows is how many items the open menu has room to show. A menu no frame has drawn yet shows them all.
+func (c *Client) menuRows() int {
+	if c.menu == nil {
+		return 0
+	}
+	if target, ok := c.view.UI().Target(menuID); ok && target.Rect.H > 2 {
+		return min(len(c.menu.items), target.Rect.H-2)
+	}
+	return len(c.menu.items)
+}
+
+// scrollMenu moves the open menu's first shown item by some items, and holds it between the ends.
+func (c *Client) scrollMenu(by int) {
+	m := c.menu
+	m.first = max(0, min(m.first+by, len(m.items)-c.menuRows()))
+}
+
+// revealItem scrolls the open menu so that its marked item shows.
+func (c *Client) revealItem() {
+	m, rows := c.menu, c.menuRows()
+	switch {
+	case m.hover < 0:
+	case m.hover < m.first:
+		m.first = m.hover
+	case m.hover >= m.first+rows:
+		m.first = m.hover - rows + 1
+	}
+}
+
+// menuItemOn is the item on a row of the open menu's box, or negative.
 func (c *Client) menuItemOn(row int) int {
-	if c.menu == nil || row < 1 || row > len(c.menu.items) {
+	if c.menu == nil || row < 1 || row > c.menuRows() {
 		return -1
 	}
-	return row - 1
+	return c.menu.first + row - 1
 }
 
 // menuItemAt is the item of the open menu under a cell of the screen, or negative.
@@ -87,6 +118,7 @@ func (c *Client) overlayProps(props tml.Props) {
 		props["menuY"] = sema.StringValue(strconv.Itoa(m.y))
 		props["menuItems"] = sema.ListValue(labels)
 		props["menuSelected"] = sema.StringValue(strconv.Itoa(m.hover))
+		props["menuFirst"] = sema.StringValue(strconv.Itoa(m.first))
 	}
 	if a := c.ask; a != nil {
 		props["promptOpen"] = sema.BoolValue(true)

@@ -188,8 +188,10 @@ func (c *Client) menuKey(p *tml.Program, name string) {
 	switch name {
 	case "up", "k", "shift+tab":
 		m.hover = (max(m.hover, 0) - 1 + len(m.items)) % len(m.items)
+		c.revealItem()
 	case "down", "j", "tab":
 		m.hover = (m.hover + 1) % len(m.items)
+		c.revealItem()
 	case "enter", "space":
 		c.pick(p, m.hover)
 	default:
@@ -233,9 +235,11 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 		return
 	}
 	if event.ID == menuID {
-		// The menu is one element. Its row under the click is the item, and a click on its border is none.
-		if index := c.menuItemOn(event.Y); index >= 0 {
-			c.pick(p, index)
+		// The menu is one element, and it names the item under the click itself. A click on its border names none.
+		if item, ok := strings.CutPrefix(event.Part, "item:"); ok {
+			if index, err := strconv.Atoi(item); err == nil {
+				c.pick(p, index)
+			}
 		}
 		return
 	}
