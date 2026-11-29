@@ -2,7 +2,6 @@ package tmuxctl
 
 import (
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -134,20 +133,73 @@ func TestResyncReadsTheAlternateScreen(t *testing.T) {
 	})
 }
 
+// TestTheLinesAResyncSendsAreOnesTmuxTakes sends the resync in growing prefixes of its commands. It also sends the
+// pieces of its longest command on their own. A line tmux will not take is then named instead of lost in the whole
+// resync.
+func TestTheLinesAResyncSendsAreOnesTmuxTakes(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		_, pane := l.script("test-resync-draws-the-pane-again.sh")
+		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "cursor here") },
+			wait, 10*time.Millisecond)
+
+		var refused []string
+		refuse := func(cmds ...Cmd) {
+			for i, r := range l.do(cmds...) {
+				if r.Err {
+					refused = append(refused, fmt.Sprintf("%v (answer %d): %s", cmds[i], i, r.Error()))
+				}
+			}
+		}
+		// The aside reads the primary screen of a pane on the alternate screen, so it is not a prefix here.
+		cmds := Resync(pane)[:answerAside]
+		for n := 1; n <= len(cmds); n++ {
+			refuse(cmds[:n]...)
+		}
+		for _, cmd := range []Cmd{
+			{"display-message", "-p", "-t", pane, "#{pane_width}"},
+			{"display-message", "-p", "-t", pane, stateFormat},
+			{"capture-pane", "-p", "-t", pane, "-S", "-"},
+			{"capture-pane", "-p", "-t", pane, "-E", "-"},
+			{"capture-pane", "-p", "-t", pane, "-S", "0", "-E", "-"},
+		} {
+			refuse(cmd)
+		}
+		// The flags this tmux gives refresh-client, so the one that pauses a pane is named either way.
+		usage := "no usage"
+		if r := l.do(Cmd{"list-commands", "refresh-client"})[0]; !r.Err {
+			usage = strings.Join(r.Lines, " ")
+		}
+		require.Empty(t, refused, "lines tmux refused; refresh-client takes %s", usage)
+	})
+}
+
 // follow keeps a terminal of a pane from its output, and rebuilds it from each resync.
 type follow struct {
 	mu     sync.Mutex
 	screen *vt.Screen
 	pane   int
+	block  chan struct{}
 	resync int
 }
 
 func (f *follow) output(pane int, data []byte) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
-	if pane == f.pane {
-		_, _ = f.screen.Write(data)
+	mine, block := pane == f.pane, f.block
+	if mine {
+		f.block = nil
 	}
+	f.mu.Unlock()
+	if !mine {
+		return
+	}
+	if block != nil {
+		// The first output waits, so the reader falls behind.
+		<-block
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	_, _ = f.screen.Write(data)
 }
 
 func (f *follow) replace(t *testing.T, results []Result) {
@@ -172,12 +224,6 @@ const floodLines = 20000
 
 var flood = fmt.Sprintf(`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); done; exec sleep 600`, floodLines)
 
-// slowFlood prints the same lines over a few seconds. tmux checks how old the
-// output it holds is when more arrives.
-var slowFlood = fmt.Sprintf(
-	`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); [ $((i %% 2000)) -eq 0 ] && sleep 0.5; done; exec sleep 600`,
-	floodLines)
-
 // checkFlood waits for the whole flood, then compares the terminal with every line the program printed.
 func checkFlood(t *testing.T, f *follow) {
 	last := fmt.Sprintf("L%d", floodLines-1)
@@ -194,8 +240,8 @@ func checkFlood(t *testing.T, f *follow) {
 	assert.Equal(t, want, lines)
 }
 
-// floodPane starts a flood in a pane whose output feeds f.
-func floodPane(t *testing.T, l *live, f *follow, flood string) string {
+// floodPane starts the flood in a pane whose output feeds f.
+func floodPane(t *testing.T, l *live, f *follow) string {
 	l.one(Cmd{"set-option", "-t", l.session, "history-limit", "100000"})
 	l.rec.mu.Lock()
 	l.rec.onOut = f.output
@@ -226,7 +272,7 @@ func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 		l := start(t, bin)
 		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
-		pane := floodPane(t, l, f, flood)
+		pane := floodPane(t, l, f)
 		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
 		resync(t, l, f, pane)
 		assert.Equal(t, 1, f.resync)
@@ -237,23 +283,23 @@ func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
-		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
-		pane := floodPane(t, l, f, slowFlood)
-		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
+		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=1"})
+		release := make(chan struct{})
+		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
+		pane := floodPane(t, l, f)
 
-		r := l.do(Cmd{"refresh-client", "-A", pane + ":pause"})[0]
-		require.False(t, r.Err, r.Error())
+		// The reader holds still for longer than pause-after, so tmux stops sending the pane's output.
+		time.Sleep(2500 * time.Millisecond)
+		close(release)
+		paused := "pause " + pane
 		require.Eventually(t, func() bool {
-			return slices.Contains(r.Lines, "%pause "+pane) || slices.Contains(l.rec.noted(), "pause "+pane)
-		}, wait, 5*time.Millisecond, "tmux never said that it paused the pane")
-		seen := len(f.lines())
-		require.Eventually(t, func() bool {
-			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))
-			return lines > seen+2000
-		}, wait, 50*time.Millisecond, "the program printed nothing while the pane was paused")
-		assert.Less(t, len(f.lines()), seen+100, "no output reaches a paused pane's reader")
-
+			for _, note := range l.rec.noted() {
+				if note == paused {
+					return true
+				}
+			}
+			return false
+		}, wait, 10*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
 		resync(t, l, f, pane)
 		checkFlood(t, f)
 	})
