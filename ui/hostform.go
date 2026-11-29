@@ -114,9 +114,9 @@ func (c *Client) saveHost(p *tml.Program) {
 	text := func(key string) string { return strings.TrimSpace(f.fields[key].value) }
 	h := hosts.Host{
 		Name: text("name"), Dest: text("dest"), Session: text("session"), OwnMaster: f.master, Gmux: f.gmux,
-		Tmux: strings.Fields(text("tmux")), SSH: strings.Fields(text("ssh")),
+		Tmux: words(text("tmux")), SSH: words(text("ssh")),
 	}
-	via := strings.Fields(text("via"))
+	via := words(text("via"))
 	switch {
 	case f.local && len(via) > 0:
 		f.failed = "this machine's own tmux takes no command"
@@ -139,6 +139,14 @@ func (c *Client) saveHost(p *tml.Program) {
 	}
 	c.closeOverlay()
 	c.say(p, "saved the host "+h.Name)
+}
+
+// words splits a command at spaces. An empty command is nil, as a host with no such command has it.
+func words(command string) []string {
+	if fields := strings.Fields(command); len(fields) > 0 {
+		return fields
+	}
+	return nil
 }
 
 // hostsMenu lists every host, each with how it is reached and the state of its link. Picking one opens its menu.
