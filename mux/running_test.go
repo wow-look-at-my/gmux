@@ -28,8 +28,10 @@ func TestAProcessIsBusyUnlessItIsAShellAtItsPrompt(t *testing.T) {
 func TestRunningNamesWhatACloseWouldEnd(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{})
-	shows(t, m, s, "$")
-	assert.Empty(t, m.Running(s, -1), "a shell at its prompt loses nothing")
+	typeLine(m, s, "echo at-the-$((1+1))")
+	shows(t, m, s, "at-the-2")
+	require.Eventually(t, func() bool { return len(m.Running(s, -1)) == 0 }, wait, 10*time.Millisecond,
+		"a shell at its prompt loses nothing")
 	assert.Empty(t, m.Running(s, 0))
 	assert.Empty(t, m.Running(s, 7), "a window that is not there runs nothing")
 

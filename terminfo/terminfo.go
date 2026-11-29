@@ -9,7 +9,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"regexp"
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/vt"
@@ -131,7 +130,18 @@ func Source(base string) string {
 
 // has reports whether an entry's text sets a capability.
 func has(entry, name string) bool {
-	return regexp.MustCompile(`[\s,]` + regexp.QuoteMeta(name) + `[=#@,]`).MatchString(entry)
+	for from := 0; ; {
+		i := strings.Index(entry[from:], name)
+		if i < 0 {
+			return false
+		}
+		start, end := from+i, from+i+len(name)
+		// A name stands after a blank or a comma, and before its value, its cancel mark or the next comma.
+		if start > 0 && strings.IndexByte(" \t\n,", entry[start-1]) >= 0 && end < len(entry) && strings.IndexByte("=#@,", entry[end]) >= 0 {
+			return true
+		}
+		from = start + 1
+	}
 }
 
 // without is an environment with one variable taken out.

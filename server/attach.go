@@ -41,6 +41,7 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 
 	options := ui.Options{
 		Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme, Hosts: s.hosts,
+		Pictures: mux.ShowsPictures(req.Env),
 		// The client's own program ends with the server, so the end runs apart from it.
 		StopServer: func(keepRemote bool) {
 			go func() {

@@ -52,6 +52,8 @@ type Options struct {
 	FixedTheme bool
 	// Now is the clock, replaced in a test.
 	Now func() time.Time
+	// Pictures is set for a terminal that draws the pictures of the kitty graphics protocol in placeholder cells.
+	Pictures bool
 }
 
 // Outcome is why a client's program ended.
@@ -81,6 +83,7 @@ type Client struct {
 	// focus is whether the terminal's window has the focus.
 	focus bool
 	out   outer
+	pics  pictures
 
 	width, height int
 	outcome       Outcome
@@ -122,7 +125,8 @@ func New(opts Options) (*Client, error) {
 		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, hosts: opts.Hosts, now: opts.Now,
 		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer,
 		// The program asks for these key reports as it takes the terminal.
-		out: outer{keyboard: keys.Outer(0)},
+		out:  outer{keyboard: keys.Outer(0)},
+		pics: pictures{on: opts.Pictures},
 	}
 	if c.now == nil {
 		c.now = time.Now
@@ -311,6 +315,8 @@ func (c *Client) quit(p *tml.Program, why Outcome) {
 	}
 	c.quitting = true
 	c.outcome = why
+	// The terminal keeps a picture past the program that sent it, so they go while the program still writes.
+	c.dropPictures()
 	c.leave()
 	if c.stop != nil {
 		c.stop()

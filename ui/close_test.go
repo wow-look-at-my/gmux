@@ -45,7 +45,7 @@ func TestAClosePaneOrWindowAsksWhileSomethingRuns(t *testing.T) {
 	require.Equal(t, "sh [edit]", r.windows())
 	r.keys("ctrl+b", "x")
 	require.Equal(t, "menu", r.client.overlay())
-	r.keys("enter")
+	r.clickItem(0)
 	r.eventually(func() bool { return r.windows() == "[sh]" }, "the pane never closed")
 
 	// A shell at its prompt has nothing to lose, and closes with no question.
