@@ -109,7 +109,7 @@ func (b *localBackend) Process() Process {
 	if err != nil {
 		return Process{}
 	}
-	return Process{Name: described.Name, Dir: described.Dir}
+	return Process{Name: described.Name, Dir: described.Dir, Job: pgrp != b.pty.Pid()}
 }
 
 func (b *localBackend) Host() string { return "" }

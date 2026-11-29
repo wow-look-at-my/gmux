@@ -2,10 +2,32 @@
 
 package mux
 
-import "time"
+import (
+	"strings"
+	"time"
+)
 
 // Process is what a pane runs in its foreground.
-type Process struct{ Name, Dir string }
+type Process struct {
+	Name, Dir string
+	// Job is set when the foreground is known to be a job of the pane's program, not that program itself.
+	Job bool
+}
+
+// shells are the programs that wait at a prompt, where a pane closes with nothing lost.
+var shells = map[string]bool{
+	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true, "mksh": true, "ash": true,
+	"tcsh": true, "csh": true, "nu": true, "elvish": true, "xonsh": true, "pwsh": true,
+}
+
+// Busy reports whether closing the pane would end something that runs. This
+// is a job of its shell, or a program that is no shell at its prompt.
+func (pr Process) Busy() bool {
+	if pr.Name == "" {
+		return false
+	}
+	return pr.Job || !shells[strings.TrimPrefix(pr.Name, "-")]
+}
 
 // Backend is where a pane's program runs. Resize, Close, Release, Process, Host, Key and Answers never wait for
 // long: the multiplexer calls them while it holds its lock.

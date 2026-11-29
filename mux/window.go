@@ -272,6 +272,37 @@ func (m *Mux) SwapPane(s *Session, step int) {
 	})
 }
 
+// Running names what a close would end: the programs that run in the panes of a window of the session, each
+// name one time. A negative window asks about the pane in focus alone. A pane at its shell's prompt names nothing.
+func (m *Mux) Running(s *Session, window int) []string {
+	m.mu.Lock()
+	var panes []*Pane
+	switch w := s.window(); {
+	case window < 0 && w != nil:
+		if p := w.panes[w.active]; p != nil {
+			panes = append(panes, p)
+		}
+	case window >= 0 && window < len(s.windows):
+		for _, p := range s.windows[window].panes {
+			panes = append(panes, p)
+		}
+	}
+	m.mu.Unlock()
+	slices.SortFunc(panes, func(a, b *Pane) int { return a.ID - b.ID })
+	var names []string
+	for _, p := range panes {
+		// The process is read now: a job that started a moment ago counts.
+		p.Refresh()
+		p.mu.Lock()
+		process := p.process
+		p.mu.Unlock()
+		if process.Busy() && !slices.Contains(names, process.Name) {
+			names = append(names, process.Name)
+		}
+	}
+	return names
+}
+
 // KillPane ends the program of the active pane. The pane leaves once the program is gone.
 func (m *Mux) KillPane(s *Session) {
 	if p := m.ActivePane(s); p != nil {
