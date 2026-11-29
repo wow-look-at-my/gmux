@@ -351,19 +351,19 @@ func (m *Mux) AdoptOrphans(host string, orphans []Orphan, env []string) (*Sessio
 // panes leave. A program on this machine ends: nothing keeps it.
 func (m *Mux) Release() {
 	m.mu.Lock()
-	var backends []Backend
+	var backends set.Set[Backend]
 	for _, s := range m.sessions {
 		for _, w := range s.windows {
 			for _, p := range w.panes {
 				// A pane that several windows show has one program.
-				if !slices.Contains(backends, p.backend) {
-					backends = append(backends, p.backend)
+				if !backends.Contains(p.backend) {
+					backends.Add(p.backend)
 				}
 			}
 		}
 	}
 	m.mu.Unlock()
-	for _, b := range backends {
+	for b := range backends.All() {
 		b.Release()
 	}
 }

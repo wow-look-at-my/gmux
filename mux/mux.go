@@ -14,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -304,11 +305,13 @@ func (m *Mux) RenameSession(s *Session, name string) error {
 func (m *Mux) KillSession(s *Session) {
 	m.mu.Lock()
 	var panes, kept []*Pane
+	seen := set.New[*Pane]()
 	for _, w := range s.windows {
 		for _, p := range w.panes {
-			if slices.Contains(panes, p) || slices.Contains(kept, p) {
+			if seen.Contains(p) {
 				continue
 			}
+			seen.Add(p)
 			// A pane that a window of another session shows too keeps running there.
 			rest := slices.DeleteFunc(slices.Clone(p.shownIn()), func(other *Window) bool { return other.session == s })
 			if len(rest) > 0 {
