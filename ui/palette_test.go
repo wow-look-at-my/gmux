@@ -11,7 +11,7 @@ import (
 )
 
 func TestAPaneDrawsTheColoursItsProgramSet(t *testing.T) {
-	r := newRig(t, 60, 12)
+	r := newRig(t, 60, 20)
 	// The mark is written by its number, so the line that was typed does not hold it.
 	r.typeLine(`printf '\033]4;1;#ff8000\033\\\033]11;#000020\033\\\033]12;#00ff00\033\\\033[31m\100warm\033[0m\n'`)
 	r.shows("@warm")
@@ -32,7 +32,11 @@ func TestAPaneDrawsTheColoursItsProgramSet(t *testing.T) {
 
 	// The terminal's own colours come back when the program gives them back.
 	r.typeLine(`printf '\033]104\033\\\033]111\033\\\033]112\033\\'`)
-	r.eventually(func() bool { return r.frame().At(x, y).Style.Fg == cell.Indexed(1) }, "the palette entry never went back")
+	// The line is looked for again: a shell that printed more above it has scrolled by now.
+	r.eventually(func() bool {
+		x, y, found = r.find("@")
+		return found && r.frame().At(x, y).Style.Fg == cell.Indexed(1)
+	}, "the palette entry never went back")
 	frame = r.frame()
 	assert.Equal(t, cell.Color{}, frame.At(x+30, y).Style.Bg)
 	r.mux.ActivePane(r.session).Draw(func(f mux.Frame) { cursor = f.Screen.Cursor() })
