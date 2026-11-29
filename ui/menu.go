@@ -27,7 +27,7 @@ const menuID = "menu"
 // openMenu shows a menu at a cell.
 func (c *Client) openMenu(title string, x, y int, items []menuItem) {
 	c.menu = &menu{title: title, x: x, y: y, items: items, hover: -1}
-	c.ask, c.help = nil, false
+	c.ask, c.form, c.help = nil, nil, false
 }
 
 // prompt asks for one line of text.
@@ -40,12 +40,12 @@ type prompt struct {
 // openPrompt asks for a line, starting from a value the user can edit.
 func (c *Client) openPrompt(title, value string, accept func(p *tml.Program, value string)) {
 	c.ask = &prompt{title: title, value: value, cursor: len([]rune(value)), accept: accept}
-	c.menu, c.help = nil, false
+	c.menu, c.form, c.help = nil, nil, false
 }
 
 // closeOverlay takes away whatever is drawn over the window.
 func (c *Client) closeOverlay() {
-	c.menu, c.ask, c.help = nil, nil, false
+	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
 }
 
 // menuItemOn is the item on a row of the open menu's box, or negative. The first and the last row are the border.
@@ -94,6 +94,7 @@ func (c *Client) overlayProps(props tml.Props) {
 		props["promptValue"] = sema.StringValue(a.value)
 		props["promptCursor"] = sema.StringValue(strconv.Itoa(a.cursor))
 	}
+	c.formProps(props)
 	if c.help {
 		lines := make([]map[string]sema.Value, 0, len(bindings))
 		for _, b := range bindings {
@@ -155,9 +156,15 @@ func (c *Client) mainMenu(x, y int) {
 	items = append(items,
 		menuItem{"Rename window…", "rename-window"},
 		menuItem{"Sessions…", "sessions"},
-		menuItem{"Detach", "detach"},
-		menuItem{"Keys…", "help"},
 	)
+	if c.hosts != nil {
+		items = append(items, menuItem{"Hosts…", "hosts"})
+	}
+	items = append(items, menuItem{"Detach", "detach"})
+	if c.stopServer != nil {
+		items = append(items, menuItem{"Stop gmux…", "stop-menu"})
+	}
+	items = append(items, menuItem{"Keys…", "help"})
 	c.openMenu("gmux", x, y, items)
 }
 
@@ -232,9 +239,11 @@ func (c *Client) sessionMenu(x, y int) {
 		}
 		items = append(items, menuItem{label, "switch-session:" + strconv.Itoa(info.ID)})
 	}
+	items = append(items, menuItem{"New session", "new-session"})
+	items = append(items, c.hostItems("new-session")...)
 	items = append(items,
-		menuItem{"New session", "new-session"},
 		menuItem{"Rename…", "rename-session"},
+		menuItem{"End this session…", "end-session"},
 		menuItem{"Detach", "detach"},
 	)
 	c.openMenu("sessions", x, y, items)

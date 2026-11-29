@@ -24,6 +24,8 @@ import (
 type Options struct {
 	// Registry reads the hosts the user named.
 	Registry func() (Registry, error)
+	// Save writes the hosts the user named. Nil is a server whose hosts cannot change.
+	Save func(Registry) error
 	// Owner names this server on every host, so that servers never take each other's windows.
 	Owner string
 	// Scrollback is how many lines of history a host keeps for each program. Zero is a default.
@@ -67,6 +69,9 @@ type Manager struct {
 	held    []*host
 	// mirrors are the links that show sessions of the user's.
 	mirrors []*host
+
+	// editMu makes one change of the user's hosts at a time.
+	editMu sync.Mutex
 }
 
 // New makes a manager. It reaches no host until a program asks for one.

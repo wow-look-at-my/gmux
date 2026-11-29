@@ -6,6 +6,7 @@ package ui
 import (
 	"strings"
 
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
@@ -24,6 +25,12 @@ type Hosts interface {
 	Sessions(name string) ([]string, error)
 	// Mirror shows a tmux session of a host in a new session of a multiplexer. It does not wait.
 	Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
+	// Entry is a host as the user named it. ok is false for a name nobody registered.
+	Entry(name string) (h hosts.Host, ok bool)
+	// Put names a host, or replaces the host of that name.
+	Put(h hosts.Host) error
+	// Forget takes a host out of the hosts the user named. Its programs keep running there.
+	Forget(name string) error
 }
 
 // remoteSessionsMsg is a host's list of its tmux sessions, which came back while the program ran on.
@@ -42,6 +49,7 @@ var spawnVerbs = map[string]string{
 	"split-right": "Split right on",
 	"split-down":  "Split down on",
 	"float":       "Float a new pane on",
+	"new-session": "New session on",
 }
 
 // hostProps adds the host cell of the pane in focus. A pane on this machine has none.
@@ -80,10 +88,15 @@ func (c *Client) hostMenu(name string, x, y int) {
 	}
 	if c.hosts != nil {
 		items = append(items,
+			menuItem{"New session on " + name, "new-session-on:" + name},
 			menuItem{"tmux sessions on " + name + "…", "host-sessions:" + name},
 			menuItem{"Connect again", "host-connect:" + name},
 			menuItem{"Disconnect", "host-disconnect:" + name},
+			menuItem{"Settings of " + name + "…", "host-form:" + name},
 		)
+		if _, named := c.hosts.Entry(name); named {
+			items = append(items, menuItem{"Forget " + name, "host-forget:" + name})
+		}
 	}
 	c.openMenu("@"+name, x, y, items)
 }
@@ -141,6 +154,8 @@ func (c *Client) spawnOn(p *tml.Program, verb, host string) {
 		c.report(p, c.mux.Split(c.session, layout.Rows, spawn))
 	case "float":
 		c.report(p, c.mux.FloatPane(c.session, spawn))
+	case "new-session":
+		c.newSessionOn(p, host)
 	}
 }
 
@@ -148,8 +163,19 @@ func (c *Client) spawnOn(p *tml.Program, verb, host string) {
 func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
 	switch name {
 	case "host-menu":
-		if pane := c.mux.ActivePane(c.session); pane != nil {
+		// The host cell names no host: it is the host of the pane in focus.
+		if arg != "" {
+			c.hostMenu(arg, x, y)
+		} else if pane := c.mux.ActivePane(c.session); pane != nil {
 			c.hostMenu(pane.Info().Host, x, y)
+		}
+	case "hosts":
+		c.hostsMenu(x, y)
+	case "host-form":
+		c.openHostForm(arg)
+	case "host-forget":
+		if c.hosts != nil && c.report(p, c.hosts.Forget(arg)) {
+			c.say(p, "forgot the host "+arg+", and its programs run on")
 		}
 	case "choose-host":
 		c.hostChooser(arg, x, y)
@@ -160,7 +186,7 @@ func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
 				c.spawnOn(p, verb, value)
 			}
 		})
-	case "new-window-on", "split-right-on", "split-down-on", "float-on":
+	case "new-window-on", "split-right-on", "split-down-on", "float-on", "new-session-on":
 		c.spawnOn(p, name[:len(name)-len("-on")], arg)
 	case "host-sessions":
 		if c.hosts != nil {

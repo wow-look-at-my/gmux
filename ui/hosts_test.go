@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"errors"
 	"strings"
 	"sync"
 	"testing"
@@ -8,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/vt"
 	"github.com/wow-look-at-my/tml/cell"
@@ -20,6 +22,38 @@ type fakeHosts struct {
 	remotes   []*fakeRemote
 	connected []string
 	mirrored  []string
+	// named is the hosts the user named, by name.
+	named map[string]hosts.Host
+}
+
+func (f *fakeHosts) Entry(name string) (hosts.Host, bool) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	h, ok := f.named[name]
+	return h, ok
+}
+
+func (f *fakeHosts) Put(h hosts.Host) error {
+	if err := h.Check(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.named == nil {
+		f.named = map[string]hosts.Host{}
+	}
+	f.named[h.Name] = h
+	return nil
+}
+
+func (f *fakeHosts) Forget(name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.named[name]; !ok {
+		return errors.New("no host is named " + name)
+	}
+	delete(f.named, name)
+	return nil
 }
 
 func (f *fakeHosts) Spawn(host string, _ mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
