@@ -7,14 +7,13 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml/input"
 )
 
-// whole requires every item of the open menu on screen: a menu cuts what its screen has no rows for.
+// whole requires every item of the menu that opened last on screen: a menu cuts what its screen has no rows for.
 func (r *rig) whole(name string) {
 	r.t.Helper()
-	r.frame()
-	target, ok := r.client.View().UI().Target(menuID)
-	require.True(r.t, ok, "the %s is not on screen", name)
+	target := r.menuAt(r.client.menu.Depth() - 1)
 	labels := r.menuLabels()
 	assert.Equal(r.t, len(labels)+2, target.Rect.H, "the %s shows each of %q in a row of its own", name, labels)
 	assert.GreaterOrEqual(r.t, target.Rect.Y, 0, "the %s starts on screen", name)
@@ -36,20 +35,32 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	r.client.clip = "copied"
 
 	r.clickOn(idMainMenu)
+	assert.Equal(t, []string{"Window", "Pane", "Session", "Hosts", "Keyboard shortcuts", "Stop gmux"}, r.menuLabels())
 	r.whole("main menu")
-	r.pick("Pane…")
+	for _, line := range []string{"Window", "Session", "Hosts", "Stop gmux"} {
+		r.pick(line)
+		r.whole("submenu of " + line)
+	}
+	r.pick("Pane")
 	labels := r.menuLabels()
-	for _, item := range []string{"Float this pane", "Remove from here", "Stop typing into all", "Paste"} {
+	for _, item := range []string{
+		"Split down on host", "Float a new pane on host", "Float this pane", "Move to", "Also show in", "Remove from here",
+		"Stop typing into all", "Paste",
+	} {
 		assert.Contains(t, labels, item, "the pane menu is at its longest")
 	}
 	r.whole("pane menu")
+	for _, line := range []string{"Split right on host", "Move to", "Also show in"} {
+		r.pick(line)
+		r.whole("submenu of " + line)
+	}
 	r.keys("esc")
 
-	r.clickOn(idMainMenu)
-	r.pick("On a host…")
-	r.whole("menu of what starts on a host")
+	// The menu of a pane and the menu of the sessions open by themselves too.
+	r.click(input.ButtonRight, 10, 2)
+	assert.Contains(t, r.menuLabels(), "Close pane", "the right button in a pane opens the lines of the pane")
+	r.whole("pane menu")
 	r.keys("esc")
-
 	r.keys(prefixKey, "s")
 	r.whole("session menu")
 }

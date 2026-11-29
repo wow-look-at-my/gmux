@@ -254,7 +254,21 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "╭ pane ────────────────╮\n│ Even out panes       │"
+			- "╭ pane ──────────────────────╮\n│ Even out panes             │"
+
+	- desc: a line of a menu with a submenu shows a mark, and the pointer on it opens the submenu beside it
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene menu_opens_a_submenu_under_the_pointer'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "│ Window             > │\n│ Pane               > │\n│ Keyboard shortcuts   │\nopen before the pointer: 0\n│ Pane               > ││ Split right                │"
+
+	- desc: a menu that a key opens is in the middle of the screen, not at a cell nothing points at
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene key_menu_opens_in_the_middle'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "free cells: 26 left, 26 right\nfree rows: 8 over, 8 under"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'

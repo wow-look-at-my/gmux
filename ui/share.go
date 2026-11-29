@@ -9,8 +9,8 @@ import (
 )
 
 // shareMenu lists the windows that can show the pane in focus too.
-func (c *Client) shareMenu(x, y int) {
-	c.openMenu("show the pane in", x, y, c.destinations("share-pane"))
+func (c *Client) shareMenu(where spot) {
+	c.openMenu("show the pane in", where, c.destinations("share-pane"))
 }
 
 // sharePane shows the pane in focus in a window of a session too, named as SESSION-ID:INDEX. An empty argument is a
@@ -46,9 +46,9 @@ func (c *Client) shareItems() []menuItem {
 	if c.mux.Mirrored(c.session) {
 		return nil
 	}
-	items := []menuItem{{"Show it elsewhere…", "share-menu"}}
+	items := []menuItem{submenu("Also show in", c.destinations("share-pane"))}
 	if c.activeShared() {
-		items = append(items, menuItem{"Remove from here", "unshare-pane"})
+		items = append(items, item("Remove from here", "unshare-pane"))
 	}
 	return items
 }
