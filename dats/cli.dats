@@ -261,7 +261,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "PLACEHOLDER"
+			- "│ Window             > │\n│ Pane               > │\n│ Keyboard shortcuts   │\nopen before the pointer: 0\n│ Pane               > ││ Split right            │"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
