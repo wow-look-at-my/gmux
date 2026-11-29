@@ -125,7 +125,7 @@ func TestTheMenuCellSplitsUnderAProgramThatTakesThePointer(t *testing.T) {
 	r.clickOn(idMainMenu)
 	require.Equal(t, "menu", r.client.overlay())
 	screen := strings.Join(r.lines(), "\n")
-	for _, item := range []string{"New window", "Split right", "Split down", "Zoom the pane", "Close pane", "Detach", "Keys…"} {
+	for _, item := range []string{"New window", "Split right", "Split down", "Pane…", "Close pane", "Detach", "Keys…"} {
 		assert.Contains(t, screen, item)
 	}
 	menu, ok := r.client.View().UI().Target(menuID)
@@ -141,11 +141,13 @@ func TestTheMenuCellSplitsUnderAProgramThatTakesThePointer(t *testing.T) {
 	r.clickItem(indexOf(r.menuLabels(), "Split down"))
 	require.Len(t, r.mux.View(r.session).Panes, 3)
 
-	// The same menu says what the zoom item does now.
+	// What is done to the pane in focus is one level down, and its zoom item says what it does now.
 	r.clickOn(idMainMenu)
-	r.clickItem(indexOf(r.menuLabels(), "Zoom the pane"))
+	r.pick("Pane…")
+	r.pick("Zoom")
 	assert.True(t, r.mux.View(r.session).Zoomed)
 	r.clickOn(idMainMenu)
+	r.pick("Pane…")
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "Show every pane")
 	r.keys("esc")
 
@@ -171,8 +173,11 @@ func TestTheMenuCellReachesTheSessionsAndTheKeys(t *testing.T) {
 		t.Fatalf("the menu has no item %q: %v", label, labels)
 		return -1
 	}
-	assert.NotContains(t, labels, "Paste", "there is nothing to paste yet")
+	r.pick("Pane…")
+	assert.NotContains(t, r.menuLabels(), "Paste", "there is nothing to paste yet")
+	r.keys("esc")
 
+	r.clickOn(idMainMenu)
 	r.clickItem(index("Sessions…"))
 	require.Equal(t, "menu", r.client.overlay())
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "● main")
@@ -185,6 +190,7 @@ func TestTheMenuCellReachesTheSessionsAndTheKeys(t *testing.T) {
 
 	r.client.clip = "copied text"
 	r.clickOn(idMainMenu)
+	r.pick("Pane…")
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "Paste")
 	r.keys("esc")
 

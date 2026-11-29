@@ -76,7 +76,7 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 	}
 	name := key.String()
 	switch c.overlay() {
-	case "prompt":
+	case "prompt", "form":
 		if name == "esc" {
 			c.closeOverlay()
 			return true
@@ -207,6 +207,7 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		if c.ask != nil && event.ID == "prompt-input" {
 			c.ask.value, c.ask.cursor = event.Value, event.Cursor
 		}
+		c.formChanged(event)
 	case tml.Scrolled:
 		// The wheel over the window row turns through the windows.
 		if event.ID == "session" || event.ID == idMore || event.ID == "bar-windows" ||
@@ -225,6 +226,10 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 			c.closeOverlay()
 			ask.accept(p, ask.value)
 		}
+		return
+	}
+	if c.form != nil {
+		c.formActivated(p, event)
 		return
 	}
 	if event.ID == menuID {

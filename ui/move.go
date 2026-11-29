@@ -9,11 +9,16 @@ import (
 	"github.com/wow-look-at-my/tml"
 )
 
-// moveMenu lists where the pane in focus can go: a new window of this session. The same holds for the other
-// windows of every session. The same holds for a new window of each other session. tmux owns the panes of a
-// mirror, so no mirror is listed.
+// moveMenu lists where the pane in focus can go.
 func (c *Client) moveMenu(x, y int) {
-	items := []menuItem{{"A new window", "move-pane"}}
+	c.openMenu("move the pane to", x, y, c.destinations("move-pane"))
+}
+
+// destinations lists the places for the pane in focus, as items of an action that takes SESSION-ID:INDEX. They are
+// a new window of this session, the other windows of every session, and a new window of each other session. tmux
+// owns the windows of a mirror, so no mirror is listed.
+func (c *Client) destinations(action string) []menuItem {
+	items := []menuItem{{"A new window", action}}
 	for _, info := range c.mux.List() {
 		s := c.sessionByID(info.ID)
 		if s == nil || c.mux.Mirrored(s) {
@@ -29,13 +34,13 @@ func (c *Client) moveMenu(x, y int) {
 			if !here {
 				label = info.Name + " " + label
 			}
-			items = append(items, menuItem{label, "move-pane:" + id + ":" + strconv.Itoa(w.Index)})
+			items = append(items, menuItem{label, action + ":" + id + ":" + strconv.Itoa(w.Index)})
 		}
 		if !here {
-			items = append(items, menuItem{info.Name + " new window", "move-pane:" + id + ":-1"})
+			items = append(items, menuItem{info.Name + " new window", action + ":" + id + ":-1"})
 		}
 	}
-	c.openMenu("move the pane to", x, y, items)
+	return items
 }
 
 // movePane moves the pane in focus to a window of a session, named as SESSION-ID:INDEX. An empty argument is a new

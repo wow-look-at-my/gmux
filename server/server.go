@@ -102,6 +102,12 @@ func New(opts Options) *Server {
 			}
 			return hosts.Load(file)
 		},
+		Save: func(reg hosts.Registry) error {
+			if file == "" {
+				return errors.New("this server keeps no file of hosts")
+			}
+			return reg.Save(file)
+		},
 		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf, SSHConfig: opts.SSHConfig,
 		Orphans: s.adoptOrphans,
 	})
@@ -294,6 +300,18 @@ func (s *Server) handle(conn *net.UnixConn) {
 	}
 }
 
+// wind readies the server for its end. keep leaves the programs on other
+// hosts running.
+func (s *Server) wind(keep bool) {
+	s.mu.Lock()
+	s.keep = keep
+	s.mu.Unlock()
+	s.freeze()
+	if keep {
+		s.save()
+	}
+}
+
 // answer runs a request that needs no terminal.
 func (s *Server) answer(req Request) (Response, error) {
 	switch req.Op {
@@ -313,14 +331,7 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 		return resp, nil
 	case OpKillServer:
-		s.mu.Lock()
-		s.keep = req.Keep
-		s.mu.Unlock()
-		s.freeze()
-		if req.Keep {
-			// The state is on disk before the client hears the answer, so a server it starts next finds it.
-			s.save()
-		}
+		s.wind(req.Keep)
 		return Response{}, nil
 	case OpHosts:
 		return Response{Output: strings.Join(s.hosts.List(), "\n")}, nil

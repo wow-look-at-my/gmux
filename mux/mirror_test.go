@@ -175,6 +175,39 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	assert.True(t, m.Empty())
 }
 
+func TestAMirrorOfAGmuxHostKeepsItsGutterAndShowsASharedPaneInEachWindow(t *testing.T) {
+	auth := &gmuxSide{}
+	m, s, panes := newMirrorWith(t, auth, auth)
+	two := twoPanes("@0", 101, 30)
+	// The host shows its a later pane in a second window too.
+	one := MirrorWindow{Key: "@1", Name: "logs", Active: 7, Layout: layout.Cell{W: 101, H: 30, ID: 7}}
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{two, one}, Gutter: 1}))
+
+	view := m.View(s)
+	require.Len(t, view.Panes, 2)
+	assert.Equal(t, 1, view.Gutter)
+	assert.Equal(t, 49, view.Panes[0].Pane.Info().Cols, "a terminal here is as wide as the host's, which keeps a gutter")
+	assert.Len(t, panes, 2, "one pane here shows the host's shared pane in both windows")
+	shared := view.Panes[1]
+	assert.True(t, shared.Shared)
+	m.SelectWindow(s, 1)
+	assert.Same(t, shared.Pane, m.View(s).Panes[0].Pane)
+
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{two}, Gutter: 1}))
+	assert.False(t, m.View(s).Panes[1].Shared, "the host shows the pane in one window again")
+	assert.False(t, panes[7].released)
+}
+
+func TestAMirrorOfTmuxRefusesAPaneInSeveralWindows(t *testing.T) {
+	m, s, _, _ := newMirror(t)
+	one := MirrorWindow{Key: "@1", Name: "logs", Active: 7, Layout: layout.Cell{W: 101, H: 30, ID: 7}}
+	err := m.SetStructure(s, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30), one}})
+	require.ErrorContains(t, err, "reported the pane %7 twice")
+	info, _ := m.Info(s)
+	assert.Len(t, info.Windows, 1, "the window that repeats a pane is left out")
+	assert.Equal(t, 0, m.View(s).Gutter, "tmux keeps no gutter")
+}
+
 func TestAMirrorOfAGmuxHostShowsAndMovesItsFloatingPanes(t *testing.T) {
 	auth := &gmuxSide{}
 	m, s, panes := newMirrorWith(t, auth, auth)

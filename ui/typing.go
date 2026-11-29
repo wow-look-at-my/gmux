@@ -17,19 +17,34 @@ const idTyping = "typing"
 // focus changed what it shows.
 func (c *Client) typeKey(pane *mux.Pane, key tml.Key) bool {
 	changed := pane.Key(key)
-	for _, other := range c.mux.TypedBy(pane) {
-		if other != pane {
-			other.Key(key)
-		}
+	for _, other := range c.typedWith(pane) {
+		other.Key(key)
 	}
 	return changed
 }
 
 // paste pastes text into the pane in focus and into every pane typed into with it.
 func (c *Client) paste(pane *mux.Pane, text string) {
-	for _, target := range c.mux.TypedBy(pane) {
-		target.Paste(text)
+	pane.Paste(text)
+	for _, other := range c.typedWith(pane) {
+		other.Paste(text)
 	}
+}
+
+// typedWith is the other panes that take what is typed into a pane. A pane whose host waits for the user shows a
+// sign-in prompt, and takes keys for it. So nothing typed elsewhere goes into a prompt, and an answer typed at a
+// prompt goes nowhere else.
+func (c *Client) typedWith(pane *mux.Pane) []*mux.Pane {
+	if pane.Info().Link == mux.LinkWaiting {
+		return nil
+	}
+	var others []*mux.Pane
+	for _, other := range c.mux.TypedBy(pane) {
+		if other != pane && other.Info().Link != mux.LinkWaiting {
+			others = append(others, other)
+		}
+	}
+	return others
 }
 
 // toggleTyping puts the pane in focus among the panes that take each other's keys, or takes it out.

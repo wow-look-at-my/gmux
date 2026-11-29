@@ -78,6 +78,7 @@ var bindings = []binding{
 	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
 	{key: "y", action: "copy-output", help: "copy the last command's output"},
 	{key: "s", action: "sessions", help: "sessions"},
+	{key: "H", action: "hosts", help: "hosts"},
 	{key: "$", action: "rename-session", help: "rename session"},
 	{key: "d", action: "detach", help: "detach"},
 	{key: prefixKey, action: "send-prefix", help: "send ctrl+b itself"},
@@ -240,6 +241,19 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		if c.report(p, err) {
 			c.show(next)
 		}
+	case "pane-menu":
+		c.paneMenu(x, y)
+	case "end-session":
+		c.endSessionMenu(x, y)
+	case "kill-session":
+		c.mux.KillSession(c.session)
+	case "stop-menu":
+		c.stopMenu(x, y)
+	case "stop-server":
+		if c.stopServer != nil {
+			c.stopServer(arg == "keep")
+		}
+	case "close-menu":
 	case "rename-session":
 		info, _ := c.mux.Info(c.session)
 		c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {

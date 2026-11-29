@@ -1,11 +1,13 @@
 package mux
 
 import (
+	"slices"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
 func TestAPaneSharedWithAnotherSessionRunsOneProgramAtTheSmallerSize(t *testing.T) {
@@ -55,6 +57,23 @@ func TestASharedPaneOutlivesASessionThatShowsItAndLeavesWithItsProgram(t *testin
 		counts := windowPanes(m, c)
 		return err != nil && len(counts) == 1
 	}, wait, 5*time.Millisecond, "the program's end takes the pane out of every window")
+}
+
+func TestClosingAWindowLeavesASharedPaneRunningInTheOthers(t *testing.T) {
+	m := newMux(t)
+	s := newSession(t, m, SessionOptions{Name: "a"})
+	p := m.ActivePane(s)
+	require.NoError(t, m.SharePane(p, s, -1))
+	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
+	assert.Equal(t, []int{1, 2}, windowPanes(m, s))
+
+	m.KillWindow(s, 1)
+	require.Eventually(t, func() bool { return slices.Equal(windowPanes(m, s), []int{1}) }, wait, 5*time.Millisecond,
+		"the window went, with the pane that only it showed")
+	assert.Same(t, p, m.ActivePane(s))
+	assert.False(t, m.View(s).Panes[0].Shared)
+	typeLine(m, s, "echo still-$((4+4))")
+	shows(t, m, s, "still-8")
 }
 
 func TestASharedPaneIsSavedOnceAndComesBackInEachWindow(t *testing.T) {
