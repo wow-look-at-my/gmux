@@ -188,12 +188,12 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 	term.Shows("≡")
 	x, y := term.Find("≡")
 	term.Click(x, y)
-	term.Shows("Split down")
+	term.Shows("Keyboard shortcuts")
 
 	// The clock paints a frame each second. A mark that waits for the clock is late on most of these moves.
 	const soon = 250 * time.Millisecond
 	for range 4 {
-		for _, item := range []string{"Split right", "Split down"} {
+		for _, item := range []string{"Session", "Keyboard shortcuts"} {
 			x, y := term.Find(item)
 			plain := term.Style(x, y)
 			term.Move(x, y)
@@ -201,6 +201,14 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 				"the mark did not reach %q", item)
 		}
 	}
+
+	// The pointer on a line with a submenu opens it beside the line, with no click.
+	x, y = term.Find("Pane")
+	term.Move(x, y)
+	term.Shows("Close pane")
+	sx, sy := term.Find("Split right")
+	assert.Equal(t, y, sy, "the first line of the submenu is on the row of the line that opened it")
+	assert.Greater(t, sx, x, "and the submenu is on its right")
 }
 
 func TestAttachEndsWhenTheServerCloses(t *testing.T) {

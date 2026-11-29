@@ -283,11 +283,11 @@ func TestPromptsAndOutputFromTheKeysAndTheMenu(t *testing.T) {
 	// The menu of the window row runs both, for a program that keeps the pointer.
 	r.client.clip = ""
 	r.clickOn(idMainMenu)
-	// The menus are taller than this screen, so an item is picked by its place and not by a click.
-	r.client.pick(r.program, indexOf(r.menuLabels(), "Pane…"))
-	labels := r.menuLabels()
-	assert.Contains(t, labels, "Previous prompt")
-	r.client.pick(r.program, indexOf(labels, "Copy last output"))
+	// The menus are taller than this screen, so a line is run by its labels and not by a click.
+	r.choose("Pane", "Previous prompt")
+	assert.Equal(t, "", r.client.overlay())
+	r.clickOn(idMainMenu)
+	r.choose("Pane", "Copy last output")
 	assert.NotEmpty(t, r.client.clip)
 }
 

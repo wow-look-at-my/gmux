@@ -119,10 +119,10 @@ func (c *Client) command(p *tml.Program, key tml.Key) bool {
 func (c *Client) act(p *tml.Program, action string) {
 	name, arg, _ := strings.Cut(action, ":")
 	s := c.session
-	// A menu opens under the bar element that asked for it, or in the middle of the window.
-	x, y := c.width/3, c.height/3
+	// A menu opens under the bar element that asked for it. A menu that a key opens is in the middle of the screen.
+	var where spot
 	if c.anchored {
-		x, y = c.anchorX, c.anchorY
+		where = under(c.anchorX, c.anchorY)
 	}
 	switch name {
 	case "new-window":
@@ -148,7 +148,7 @@ func (c *Client) act(p *tml.Program, action string) {
 	case "rename-window":
 		c.renameWindow(arg)
 	case "windows":
-		c.windowList(x, y)
+		c.windowList(where)
 	case "split-right":
 		c.report(p, c.mux.Split(s, layout.Columns, mux.Spawn{}))
 	case "split-down":
@@ -175,11 +175,11 @@ func (c *Client) act(p *tml.Program, action string) {
 	case "move-pane":
 		c.movePane(p, arg)
 	case "move-menu":
-		c.moveMenu(x, y)
+		c.moveMenu(where)
 	case "share-pane":
 		c.sharePane(p, arg)
 	case "share-menu":
-		c.shareMenu(x, y)
+		c.shareMenu(where)
 	case "unshare-pane":
 		c.report(p, c.mux.UnsharePane(s))
 	case "kill-pane", "really-kill-pane":
@@ -188,12 +188,12 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillPane(s)
 	default:
-		c.actClient(p, name, arg, x, y)
+		c.actClient(p, name, arg, where)
 	}
 }
 
 // actClient runs the actions that change this client and not the session.
-func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
+func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	pane := c.mux.ActivePane(c.session)
 	switch name {
 	case "scroll":
@@ -235,9 +235,9 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 			c.say(p, "copied "+shortDir(dir))
 		}
 	case "main-menu":
-		c.mainMenu(x, y)
+		c.mainMenu(where)
 	case "sessions":
-		c.sessionMenu(x, y)
+		c.sessionMenu(where)
 	case "switch-session":
 		if next := c.sessionByID(number(arg)); next != nil && next != c.session {
 			c.show(next)
@@ -248,18 +248,13 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 			c.show(next)
 		}
 	case "pane-menu":
-		c.paneMenu(x, y)
-	case "end-session":
-		c.endSessionMenu(x, y)
+		c.paneMenu(where)
 	case "kill-session":
 		c.mux.KillSession(c.session)
-	case "stop-menu":
-		c.stopMenu(x, y)
 	case "stop-server":
 		if c.stopServer != nil {
 			c.stopServer(arg == "keep")
 		}
-	case "close-menu":
 	case "rename-session":
 		info, _ := c.mux.Info(c.session)
 		c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
@@ -275,7 +270,7 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 	case "clock":
 		c.longClock = !c.longClock
 	default:
-		c.actHost(p, name, arg, x, y)
+		c.actHost(p, name, arg, where)
 	}
 }
 

@@ -82,9 +82,9 @@ func (c *Client) typingItems() []menuItem {
 		return nil
 	}
 	if !c.typing(pane) {
-		return []menuItem{{"Type into many panes", "typing"}}
+		return []menuItem{item("Type into many panes", "typing")}
 	}
-	return []menuItem{{"Type into this only", "typing"}, {"Stop typing into all", "typing-off"}}
+	return []menuItem{item("Type into this only", "typing"), item("Stop typing into all", "typing-off")}
 }
 
 // typingChip counts the panes that take the keys. There is none while the set is empty.

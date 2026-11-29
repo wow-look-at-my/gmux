@@ -97,8 +97,14 @@ item() {
 	click 0 "$line" "$1"
 }
 
-# menu opens the menu at the left end of the window row and clicks one of its items.
-menu() { click 0 "$windows_row" "≡" && shows outer "Split right" >/dev/null && item "$1"; }
+# menu opens the menu at the left end of the window row, and clicks the lines
+# it is given in turn.
+menu() {
+	click 0 "$windows_row" "≡" || return 1
+	for line in "$@"; do
+		shows outer "$line" >/dev/null && item "$line" || return 1
+	done
+}
 
 # close_tab clicks the close cell of the tab with a label.
 close_tab() {
@@ -143,7 +149,7 @@ menu_splits_under_a_program_with_the_pointer() {
 	shows outer "^has-the-pointer" >/dev/null || return 1
 	report 2 30 6 M && report 2 30 6 m && shows outer "\\^\\[\\[<2;30;5M" >/dev/null || return 1
 	echo "pane menu: $(gmux pane capture -t outer | grep -c "Even out panes")"
-	menu "Split right" && gone outer " $whole " && echo "split: $(size)"
+	menu "Pane" "Split right" && gone outer " $whole " && echo "split: $(size)"
 }
 
 # The pointer rests on a cell of the window row, and the cell says what it does after about a second. A move takes
@@ -168,12 +174,12 @@ tab_menu_and_switch() {
 window_buttons() {
 	whole=$(size) &&
 		echo "zoom cell with one pane: $(row "$windows_row" | grep -c "□")" &&
-		menu "Split right" && gone outer " $whole " && right=$(size) && echo "right $right" &&
-		menu "Split down" && gone outer " $right " && below=$(size) && echo "below $below" &&
+		menu "Pane" "Split right" && gone outer " $whole " && right=$(size) && echo "right $right" &&
+		menu "Pane" "Split down" && gone outer " $right " && below=$(size) && echo "below $below" &&
 		click 0 "$windows_row" "□" && shows outer " $whole " >/dev/null && echo "zoomed $(size)" &&
 		click 0 "$windows_row" "❐" && shows outer " $below " >/dev/null &&
-		menu "Close pane" && gone outer " $below " && echo "closed $(size)" &&
-		menu "Keys…" && shows outer "gmux keys" | grep -c "gmux keys"
+		menu "Pane" "Close pane" && gone outer " $below " && echo "closed $(size)" &&
+		menu "Keyboard shortcuts" && shows outer "gmux keys" | grep -c "gmux keys"
 }
 
 wheel_turns_windows() {
@@ -198,15 +204,40 @@ pane_menu_fits() {
 		grep -e "╭ pane " -e "Even out panes" | sed 's/^ *//; s/ *$//'
 }
 
+# The menu of the window row has one line for each thing it acts on. A line with a submenu shows a mark at its right
+# end. The pointer on that line opens the submenu beside it. That pointer is with no click, and the first line of
+# the submenu is on the row of the line that opened it.
+menu_opens_a_submenu_under_the_pointer() {
+	click 0 "$windows_row" "≡" && shows outer "Keyboard shortcuts" |
+		grep -e "│ Window " -e "│ Pane " -e "│ Keyboard " | sed 's/^ *//; s/ *$//' || return 1
+	echo "open before the pointer: $(gmux pane capture -t outer | grep -c "Close pane")"
+	line=$(gmux pane capture -t outer | grep -n -- "│ Pane " | head -n 1 | cut -d: -f1)
+	x=$(column "$line" "Pane") || return 1
+	report 35 "$x" "$line" M && shows outer "Close pane" | sed -n "${line}p" | sed 's/^ *//; s/ *$//'
+}
+
+# A menu that a key opens has no element to open under. It opens in the middle of the screen. As many cells are free
+# on its left as on its right, and as many rows over it as under it, give or take one.
+key_menu_opens_in_the_middle() {
+	gmux pane send -t outer C-b s && shows outer "╭ sessions" >/dev/null || return 1
+	top=$(gmux pane capture -t outer | grep -n -- "╭ sessions" | head -n 1 | cut -d: -f1)
+	bottom=$(gmux pane capture -t outer | grep -n -- "╰─" | head -n 1 | cut -d: -f1)
+	left=$(column "$top" "╭ sessions") || return 1
+	right=$(column "$top" "╮") || return 1
+	width=$(($(row "$windows_row" | LC_ALL=C.UTF-8 wc -m) - 1))
+	echo "free cells: $((left - 1)) left, $((width - right)) right"
+	echo "free rows: $((top - 1)) over, $((info_row - bottom)) under"
+}
+
 # A pane that gets narrower cuts its long lines, and a pane that gets wider joins them again. The menu's split
 # halves the pane, and closing the new pane gives the room back.
 reflow_on_resize() {
 	head=01234567890123456789012345678901234567
 	tail=8901234567890123456789
 	gmux pane send -t outer "echo $head$tail" Enter && shows outer "^$head$tail\$" >/dev/null || return 1
-	menu "Split right" && shows outer "^$tail " >/dev/null || return 1
+	menu "Pane" "Split right" && shows outer "^$tail " >/dev/null || return 1
 	echo "cut: $(gmux pane capture -t outer | grep -c "^$head[^0-9]") then $(gmux pane capture -t outer | grep -c "^$tail ")"
-	menu "Close pane" && shows outer "^$head$tail\$" | grep -c "^$head$tail\$" | sed 's/^/whole: /'
+	menu "Pane" "Close pane" && shows outer "^$head$tail\$" | grep -c "^$head$tail\$" | sed 's/^/whole: /'
 }
 
 # A pane shows a scrollbar once it has history to scroll back to. The thumb is the only full block on screen.

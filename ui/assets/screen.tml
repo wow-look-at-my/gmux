@@ -29,13 +29,7 @@
 	<Property name="clock" type="string" default=""/>
 
 	<Property name="menuLook" type="string" default="chip"/>
-	<Property name="menuOpen" type="bool" default="false"/>
-	<Property name="menuTitle" type="string" default=""/>
-	<Property name="menuX" type="int" default="0"/>
-	<Property name="menuY" type="int" default="0"/>
-	<Property name="menuItems" type="string[]" default=""/>
-	<Property name="menuSelected" type="int" default="-1"/>
-	<Property name="menuFirst" type="int" default="0"/>
+	<Property name="menus" type="record[]" default=""/>
 
 	<Property name="promptOpen" type="bool" default="false"/>
 	<Property name="promptTitle" type="string" default=""/>
@@ -117,6 +111,26 @@
 				<Text Grid.column="0" style="key" overflow="clip">{key}</Text>
 				<Text Grid.column="1" overflow="clip">{what}</Text>
 			</Grid>
+		</Template>
+	</DataTemplate>
+
+	<!-- One open menu: the first, or a submenu beside the line that opened it. tml.Cascade gives the values. -->
+	<DataTemplate name="MenuLevel">
+		<Property name="id" type="string" required="true"/>
+		<Property name="title" type="string" default=""/>
+		<Property name="items" type="string[]" default=""/>
+		<Property name="submenus" type="string[]" default=""/>
+		<Property name="selected" type="int" default="-1"/>
+		<Property name="first" type="int" default="0"/>
+		<Property name="x" type="int" default="0"/>
+		<Property name="y" type="int" default="0"/>
+		<Property name="anchor" type="string" default="topLeft"/>
+		<Property name="beside" type="string" default=""/>
+		<Template>
+			<Menu id="{id}" action="menu" title="{title}" items="{items}" submenus="{submenus}"
+				selected="{selected}" first="{first}"
+				accent="{theme.accent}" accentText="{theme.accentText}" style="menu"
+				Canvas.x="{x}" Canvas.y="{y}" Canvas.anchor="{anchor}" Canvas.beside="{beside}"/>
 		</Template>
 	</DataTemplate>
 
@@ -211,9 +225,8 @@
 				<Stack itemsSource="{statRows}" itemTemplate="StatRow"/>
 			</Popup>
 
-			<Menu id="menu" action="menu" title="{menuTitle}" items="{menuItems}" selected="{menuSelected}" first="{menuFirst}"
-				accent="{theme.accent}" accentText="{theme.accentText}" style="menu" if="{menuOpen}"
-				Canvas.x="{menuX}" Canvas.y="{menuY}"/>
+			<!-- The open menu and its submenus are a layer of their own, so a submenu sits beside its menu. -->
+			<Canvas itemsSource="{menus}" itemTemplate="MenuLevel"/>
 
 			<Popup id="prompt" title="{promptTitle}" style="menu" width="44" if="{promptOpen}">
 				<Stack gap="1">

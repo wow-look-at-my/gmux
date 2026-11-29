@@ -153,15 +153,15 @@ func TestARightClickOnATabOpensItsMenu(t *testing.T) {
 	assert.Contains(t, screen, "window 2", "the second tab's window, by the number on its tab")
 	assert.Contains(t, screen, "Move right")
 
-	r.clickItem(2)
+	r.pick("Move right")
 	assert.Equal(t, "", r.client.overlay())
 	assert.Equal(t, "[sh] edit logs", r.windows())
 
 	// The keys move through a menu, and enter runs the item they are on.
 	x, y = r.at("tab-2")
 	r.mouse(input.Press, input.ButtonRight, x, y)
-	r.keys("down", "down", "up", "enter")
-	assert.Equal(t, "prompt", r.client.overlay(), "the first item renames")
+	r.keys("down", "down", "down", "up", "enter")
+	assert.Equal(t, "prompt", r.client.overlay(), "the second item renames")
 	r.keys("esc")
 
 	// A press outside a menu closes it and does nothing else.
@@ -188,9 +188,9 @@ func TestARightClickInAPaneOpensThePaneMenu(t *testing.T) {
 	assert.NotContains(t, screen, "Paste", "there is nothing to paste yet")
 	x, y := r.item(0)
 	r.mouse(input.Motion, input.ButtonNone, x, y)
-	assert.Equal(t, 0, r.client.menu.hover, "the pointer marks the item it is on")
+	assert.Equal(t, 0, r.client.menu.Selected(0), "the pointer marks the item it is on")
 	r.mouse(input.Motion, input.ButtonNone, x, y-1)
-	assert.Equal(t, -1, r.client.menu.hover, "the border is no item")
+	assert.Equal(t, -1, r.client.menu.Selected(0), "the border is no item")
 	r.click(input.ButtonLeft, x, y-1)
 	require.Equal(t, "menu", r.client.overlay(), "a click on the border does nothing")
 	r.click(input.ButtonLeft, x, y)
@@ -213,7 +213,7 @@ func TestARightClickInAPaneOpensThePaneMenu(t *testing.T) {
 // menuRect opens a menu at a cell and reports where it was drawn.
 func (r *rig) menuRect(title string, x, y int, items ...menuItem) layout.Rect {
 	r.t.Helper()
-	r.client.openMenu(title, x, y, items)
+	r.client.openMenu(title, under(x, y), items)
 	r.frame()
 	target, ok := r.client.View().UI().Target("menu")
 	require.True(r.t, ok, "no menu on screen")
@@ -222,7 +222,7 @@ func (r *rig) menuRect(title string, x, y int, items ...menuItem) layout.Rect {
 
 func TestAMenuIsAsWideAsItsLongestLine(t *testing.T) {
 	r := newRig(t, 100, 20)
-	short, long := menuItem{label: "Zoom", action: "zoom"}, menuItem{label: "Even out panes", action: "equalize"}
+	short, long := item("Zoom", "zoom"), item("Even out panes", "equalize")
 
 	rect := r.menuRect("pane", 10, 4, short, long)
 	assert.Equal(t, len("Even out panes")+4, rect.W, "the longest label, its padding and the border")
@@ -232,11 +232,11 @@ func TestAMenuIsAsWideAsItsLongestLine(t *testing.T) {
 	rect = r.menuRect("a title longer than the item", 10, 4, short)
 	assert.Equal(t, len("a title longer than the item")+4, rect.W, "a longer title sets the width")
 
-	rect = r.menuRect("pane", 10, 4, menuItem{label: strings.Repeat("w", 90), action: "zoom"})
+	rect = r.menuRect("pane", 10, 4, item(strings.Repeat("w", 90), "zoom"))
 	assert.Equal(t, 40, rect.W, "a label longer than the widget's cap is cut")
 
 	narrow := newRig(t, 30, 12)
-	rect = narrow.menuRect("pane", 5, 2, menuItem{label: strings.Repeat("w", 90), action: "zoom"})
+	rect = narrow.menuRect("pane", 5, 2, item(strings.Repeat("w", 90), "zoom"))
 	assert.Equal(t, layout.Rect{X: 0, Y: 2, W: 30, H: 3}, rect, "a screen narrower than the cap is the limit")
 }
 
@@ -262,7 +262,7 @@ func TestTheSessionChipListsTheSessions(t *testing.T) {
 
 	x, y := r.at("session")
 	r.mouse(input.Press, input.ButtonRight, x, y)
-	r.clickItem(5)
+	r.pick("Detach")
 	assert.Equal(t, Detached, r.client.Outcome())
 }
 
