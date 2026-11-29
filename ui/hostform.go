@@ -114,7 +114,13 @@ func (c *Client) saveHost(p *tml.Program) {
 	text := func(key string) string { return strings.TrimSpace(f.fields[key].value) }
 	h := hosts.Host{
 		Name: text("name"), Dest: text("dest"), Session: text("session"), OwnMaster: f.master, Gmux: f.gmux,
-		Tmux: strings.Fields(text("tmux")), SSH: strings.Fields(text("ssh")),
+	}
+	// An empty field leaves its list nil, so a saved host compares and stores as one written by hand.
+	if tmux := strings.Fields(text("tmux")); len(tmux) > 0 {
+		h.Tmux = tmux
+	}
+	if ssh := strings.Fields(text("ssh")); len(ssh) > 0 {
+		h.SSH = ssh
 	}
 	via := strings.Fields(text("via"))
 	switch {
