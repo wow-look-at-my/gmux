@@ -457,7 +457,7 @@ func (s *Server) sendKeys(session *mux.Session, req Request) error {
 			pane.Key(key)
 			continue
 		}
-		pane.Input(keys.Paste(name, keys.Modes{}))
+		pane.Type(keys.Paste(name, keys.Modes{}))
 	}
 	return nil
 }

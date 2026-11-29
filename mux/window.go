@@ -5,6 +5,7 @@ package mux
 import (
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
@@ -294,8 +295,12 @@ func (m *Mux) Running(s *Session, window int) []string {
 		// The process is read now: a job that started a moment ago counts.
 		p.Refresh()
 		p.mu.Lock()
-		process := p.process
+		process, shell := p.process, shells.Contains(strings.TrimPrefix(p.command, "-"))
 		p.mu.Unlock()
+		if process.Job && shell && !p.typed.Load() {
+			// Nobody typed into this shell, so its job is its own start: the files it reads first.
+			continue
+		}
 		if process.Busy() && !slices.Contains(names, process.Name) {
 			names = append(names, process.Name)
 		}

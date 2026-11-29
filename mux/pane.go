@@ -57,6 +57,8 @@ type Pane struct {
 	inMu     sync.Mutex
 	in       []byte
 	inSignal chan struct{}
+	// typed is set once a user sent the program anything.
+	typed atomic.Bool
 }
 
 // startPane starts a program on a new terminal of the given size. The caller holds the multiplexer's lock.
@@ -309,6 +311,12 @@ func (p *Pane) write() {
 	}
 }
 
+// Type queues bytes a user sent for the program to read. A pane somebody typed into may run what they started.
+func (p *Pane) Type(b []byte) {
+	p.typed.Store(true)
+	p.Input(b)
+}
+
 // Input queues bytes for the program to read.
 func (p *Pane) Input(b []byte) {
 	if len(b) == 0 {
@@ -346,6 +354,7 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 		console.Input(keys.Encode(key, keys.Modes{}))
 		return false
 	}
+	p.typed.Store(true)
 	modes := p.keyModes()
 	if key.Action == input.Release || key.Modifier() {
 		// Such a key types nothing, so the view stays where it is.
@@ -372,7 +381,7 @@ func (p *Pane) Paste(text string) {
 	modes := p.keyModes()
 	p.offset = 0
 	p.mu.Unlock()
-	p.Input(keys.Paste(text, modes))
+	p.Type(keys.Paste(text, modes))
 }
 
 // console is the connection's terminal while the connection waits for the

@@ -66,7 +66,7 @@ func screenText(m *Mux, s *Session) string {
 }
 
 func typeLine(m *Mux, s *Session, line string) {
-	m.ActivePane(s).Input([]byte(line + "\n"))
+	m.ActivePane(s).Type([]byte(line + "\n"))
 }
 
 func TestASessionRunsTheShellOnATerminal(t *testing.T) {

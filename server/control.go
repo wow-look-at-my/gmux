@@ -387,10 +387,10 @@ func sendKeys(p *mux.Pane, flags map[string]string, args []string) error {
 			}
 			b = append(b, v...)
 		}
-		p.Input(b)
+		p.Type(b)
 		return nil
 	}
-	p.Input([]byte(strings.Join(args, "")))
+	p.Type([]byte(strings.Join(args, "")))
 	return nil
 }
 

@@ -214,7 +214,7 @@ func (r *rig) reader(setup string) {
 }
 
 func (r *rig) typeLine(line string) {
-	r.mux.ActivePane(r.session).Input([]byte(line + "\n"))
+	r.mux.ActivePane(r.session).Type([]byte(line + "\n"))
 }
 
 // windows is the names of the session's windows, the active one in brackets.

@@ -39,6 +39,16 @@ func TestRunningNamesWhatACloseWouldEnd(t *testing.T) {
 	require.Eventually(t, func() bool { return len(m.Running(s, -1)) == 1 }, wait, 10*time.Millisecond)
 	assert.Equal(t, []string{"sleep"}, m.Running(s, 0))
 
+	// A shell nobody typed into runs only its own start, which a close loses nothing of.
+	untouched := newSession(t, m, SessionOptions{Name: "untouched"})
+	pane := m.ActivePane(untouched)
+	pane.mu.Lock()
+	pane.process = Process{Name: "id", Job: true}
+	pane.mu.Unlock()
+	assert.False(t, pane.typed.Load())
+	process, shell := pane.process, shells.Contains(pane.command)
+	assert.True(t, process.Busy() && shell, "the job would count in a pane somebody typed into")
+
 	// Each program is named one time, whatever number of panes run it.
 	require.NoError(t, m.Split(s, layout.Columns, Spawn{Command: []string{"sleep", "600"}}))
 	require.NoError(t, m.Split(s, layout.Columns, Spawn{Command: []string{"cat"}}))
