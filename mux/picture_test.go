@@ -85,22 +85,51 @@ func TestAClientLearnsThePicturesAPaneShows(t *testing.T) {
 	m.SetTerminal([]string{"TERM=xterm-ghostty"})
 	s := newSession(t, m, SessionOptions{})
 	pane := m.ActivePane(s)
-	assert.Empty(t, pane.Pictures(func(uint32) bool { return false }))
+	none := func(uint32) (uint64, bool) { return 0, false }
+	assert.Empty(t, pane.Pictures(none))
 
 	file := pngFile(20, 20)
 	command := `printf '\033_Ga=T,f=100,i=4,c=2,r=1,q=2;` + base64.StdEncoding.EncodeToString(file) + `\033\\'`
 	typeLine(m, s, command)
-	var found []vt.Picture
+	var found []PictureNews
 	require.Eventually(t, func() bool {
-		found = pane.Pictures(func(uint32) bool { return false })
+		found = pane.Pictures(none)
 		return len(found) == 1
 	}, wait, 10*time.Millisecond)
-	assert.Equal(t, vt.Picture{Key: found[0].Key, Format: 100, Width: 20, Height: 20, Data: file, Cols: 2, Rows: 1}, found[0])
+	key := found[0].Key
+	assert.Equal(t, PictureNews{
+		Picture: vt.Picture{Key: key, Format: 100, Width: 20, Height: 20, Data: file, Cols: 2, Rows: 1}, Fresh: true,
+	}, found[0])
 
 	var asked []uint32
-	assert.Empty(t, pane.Pictures(func(key uint32) bool { asked = append(asked, key); return true }),
-		"a picture the client holds is not handed over again")
-	assert.Equal(t, []uint32{found[0].Key}, asked, "and the client hears that the pane still shows it")
+	holds := func(step uint64) func(uint32) (uint64, bool) {
+		return func(key uint32) (uint64, bool) { asked = append(asked, key); return step, true }
+	}
+	assert.Empty(t, pane.Pictures(holds(0)), "a picture the client holds is not handed over again")
+	assert.Equal(t, []uint32{key}, asked, "and the client hears that the pane still shows it")
+
+	// The frames a program adds are news for a client that holds the picture, from the last step it has on.
+	frame := base64.StdEncoding.EncodeToString(pngFile(20, 20))
+	typeLine(m, s, `printf '\033_Ga=f,i=4,f=100,z=40,q=2;`+frame+`\033\\\033_Ga=a,i=4,s=3,q=2\033\\'`)
+	require.Eventually(t, func() bool {
+		found = pane.Pictures(holds(0))
+		return len(found) == 1 && len(found[0].Steps) == 2
+	}, wait, 10*time.Millisecond)
+	assert.Equal(t, vt.Picture{Key: key}, found[0].Picture, "the picture itself is not sent again")
+	assert.False(t, found[0].Fresh)
+	assert.Equal(t, "a=f,f=100,z=40", found[0].Steps[0].Control)
+	assert.Equal(t, pngFile(20, 20), found[0].Steps[0].Data)
+	assert.Equal(t, "a=a,s=3", found[0].Steps[1].Control)
+	later := pane.Pictures(holds(found[0].Steps[0].Seq))
+	require.Len(t, later, 1)
+	assert.Equal(t, found[0].Steps[1:], later[0].Steps)
+	assert.Empty(t, pane.Pictures(holds(found[0].Steps[1].Seq)))
+
+	// A client that comes later gets the picture and every step.
+	whole := pane.Pictures(none)
+	require.Len(t, whole, 1)
+	assert.True(t, whole[0].Fresh)
+	assert.Equal(t, found[0].Steps, whole[0].Steps)
 }
 
 func TestAProgramLeavesAPictureInAFile(t *testing.T) {

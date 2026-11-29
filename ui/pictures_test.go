@@ -94,6 +94,37 @@ func TestAPaneShowsAPictureThroughTheTerminal(t *testing.T) {
 	assert.Equal(t, cell.RGB(0, 1, 0), pictureColour(256))
 }
 
+func TestTheTerminalPlaysTheAnimationOfAPicture(t *testing.T) {
+	r, sent := pictureRig(t)
+	file := base64.StdEncoding.EncodeToString(pngHead(30, 40))
+	r.typeLine(`printf '\033_Ga=T,f=100,i=4,c=3,r=2,q=2;` + file + `\033\\\033_Ga=f,i=4,f=100,z=40,q=2;` + file + `\033\\'`)
+	r.eventually(func() bool {
+		r.send(frameMsg{})
+		return len(*sent) == 2
+	}, "the picture and its frame never reached the terminal")
+	assert.Equal(t, sentCommand{"a=f,f=100,z=40,q=2,i=16", pngHead(30, 40)}, (*sent)[1],
+		"a frame goes on as the program sent it, for the terminal's own picture")
+
+	// What the program says of the run goes on too, one time each.
+	r.typeLine(`printf '\033_Ga=a,i=4,s=3,v=1,q=2\033\\'`)
+	r.eventually(func() bool {
+		r.send(frameMsg{})
+		return len(*sent) == 3
+	}, "the start of the animation never reached the terminal")
+	assert.Equal(t, sentCommand{"a=a,s=3,v=1,q=2,i=16", nil}, (*sent)[2])
+	r.send(frameMsg{})
+	assert.Len(t, *sent, 3)
+
+	// A terminal that lost the picture gets it again, with every step.
+	r.client.dropPictures()
+	*sent = nil
+	r.send(frameMsg{})
+	require.Len(t, *sent, 3)
+	assert.Equal(t, "a=T,U=1,q=2,i=16,f=100,c=3,r=2", (*sent)[0].control)
+	assert.Equal(t, "a=f,f=100,z=40,q=2,i=16", (*sent)[1].control)
+	assert.Equal(t, "a=a,s=3,v=1,q=2,i=16", (*sent)[2].control)
+}
+
 func TestAClientTakesItsPicturesWithIt(t *testing.T) {
 	r, sent := pictureRig(t)
 	pixels := base64.StdEncoding.EncodeToString(make([]byte, 2*1*4))

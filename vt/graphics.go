@@ -36,6 +36,12 @@ type image struct {
 	shown bool
 	refs  int
 	seq   uint64
+	// steps are the steps of the picture's animation, frames counts its frames, and extra the bytes of the steps.
+	steps  []PictureStep
+	frames int
+	extra  int
+	// state holds the keys of the last step while that step only says how the animation runs.
+	state *command
 }
 
 // picture is one placement of an image: the part of it that shows, in a box of cells.
@@ -220,7 +226,7 @@ func (s *Screen) dispatchAPC() {
 		s.graphicsCommand(pending, data)
 		return
 	}
-	if action := cmd.letter('a', 't'); cmd.get('m', 0) == 1 && (action == 't' || action == 'T' || action == 'q') {
+	if action := cmd.letter('a', 't'); cmd.get('m', 0) == 1 && (action == 't' || action == 'T' || action == 'q' || action == 'f') {
 		g.pending, g.payload = cmd, append([]byte(nil), payload...)
 		return
 	}
@@ -259,8 +265,10 @@ func (s *Screen) graphicsCommand(cmd *command, encoded []byte) {
 		s.graphicsReply(cmd, "OK")
 	case 'd':
 		s.deletePictures(cmd)
+	case 'f', 'a', 'c':
+		s.animate(action, cmd, encoded)
 	default:
-		s.graphicsReply(cmd, "EINVAL:a picture here has one frame")
+		s.graphicsReply(cmd, "EINVAL:the terminal knows no such command")
 	}
 }
 
@@ -287,6 +295,10 @@ func (s *Screen) graphicsReply(cmd *command, message string) {
 	if place := cmd.id('p'); place != 0 {
 		reply = strconv.AppendUint(append(reply, ",p="...), uint64(place), 10)
 	}
+	if action := cmd.letter('a', 't'); cmd.has['r'] && (action == 'f' || action == 'a') {
+		// The answer about a frame names the frame.
+		reply = strconv.AppendInt(append(reply, ",r="...), int64(cmd.get('r', 0)), 10)
+	}
 	reply = append(append(append(reply, ';'), message...), "\x1b\\"...)
 	if s.gfx.onReply != nil {
 		s.gfx.onReply(reply)
@@ -304,18 +316,15 @@ func decode64(encoded []byte) ([]byte, bool) {
 	return data[:n], err == nil
 }
 
-// loadImage reads the picture a command carries or points at. It returns what is wrong with it, or "".
-func (s *Screen) loadImage(cmd *command, encoded []byte) (*image, string) {
-	img := &image{format: cmd.get('f', 32), zlib: cmd.letter('o', 0) == 'z', width: cmd.get('s', 0), height: cmd.get('v', 0)}
-	if img.format != 24 && img.format != 32 && img.format != 100 {
-		return nil, "EINVAL:a picture is 24 or 32 bit pixels, or a PNG file"
-	}
+// pictureData is the data a command carries, or the data in the file it points at. It returns what is wrong, or "".
+func (s *Screen) pictureData(cmd *command, encoded []byte) ([]byte, string) {
 	data, ok := decode64(encoded)
 	if !ok {
 		return nil, "EINVAL:the data is not base64"
 	}
 	switch medium := cmd.letter('t', 'd'); medium {
 	case 'd':
+		return data, ""
 	case 'f', 't', 's':
 		if s.gfx.onFile == nil {
 			return nil, "EBADF:this terminal reads no file of the program's host"
@@ -324,9 +333,20 @@ func (s *Screen) loadImage(cmd *command, encoded []byte) (*image, string) {
 		if err != nil {
 			return nil, "EBADF:" + err.Error()
 		}
-		data = read
-	default:
-		return nil, "EINVAL:the terminal knows no such way to send a picture"
+		return read, ""
+	}
+	return nil, "EINVAL:the terminal knows no such way to send a picture"
+}
+
+// loadImage reads the picture a command carries or points at. It returns what is wrong with it, or "".
+func (s *Screen) loadImage(cmd *command, encoded []byte) (*image, string) {
+	img := &image{format: cmd.get('f', 32), zlib: cmd.letter('o', 0) == 'z', width: cmd.get('s', 0), height: cmd.get('v', 0), frames: 1}
+	if img.format != 24 && img.format != 32 && img.format != 100 {
+		return nil, "EINVAL:a picture is 24 or 32 bit pixels, or a PNG file"
+	}
+	data, problem := s.pictureData(cmd, encoded)
+	if problem != "" {
+		return nil, problem
 	}
 	if img.format == 100 {
 		if img.zlib {
@@ -437,7 +457,7 @@ func (s *Screen) dropImage(img *image) {
 	}
 	if g.images[img.id] == img {
 		delete(g.images, img.id)
-		g.bytes -= len(img.data)
+		g.bytes -= len(img.data) + img.extra
 	}
 	if img.number != 0 && g.numbers[img.number] == img.id {
 		delete(g.numbers, img.number)
@@ -614,6 +634,8 @@ func (s *Screen) deletePictures(cmd *command) {
 		s.eraseVisible(func(uint32, int, int) bool { return true })
 	case 'i':
 		byImage(g.images[cmd.id('i')])
+	case 'f':
+		s.deleteFrame(s.findImage(cmd), cmd)
 	case 'n':
 		byImage(g.images[g.numbers[cmd.id('I')]])
 	case 'r':

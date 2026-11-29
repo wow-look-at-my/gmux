@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
 // fake is a backend whose program the test plays.

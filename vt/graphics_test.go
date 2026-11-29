@@ -133,7 +133,7 @@ func TestAPictureOfPixels(t *testing.T) {
 	s.Write([]byte(graphic("a=t,f=32,s=3,v=2,i=3", pixels) + graphic("a=t,f=32,s=3,v=2,i=4,o=z", packed.Bytes())))
 	s.Write([]byte(graphic("a=t,f=24,i=5", pixels) + graphic("a=t,f=7,s=1,v=1,i=6", pixels) + "\x1b_Ga=t,s=1,v=1,i=7;!!\x1b\\"))
 	s.Write([]byte(graphic("a=t,f=100,i=8", pixels) + graphic("a=t,i=9,I=9,s=1,v=1", pixels) + graphic("a=t,t=x,i=10,s=1,v=1", pixels)))
-	s.Write([]byte(graphic("a=p,i=77", nil) + graphic("a=f,i=1", nil)))
+	s.Write([]byte(graphic("a=p,i=77", nil) + graphic("a=z,i=1", nil)))
 	assert.Equal(t, []string{
 		"\x1b_Gi=1;OK\x1b\\",
 		"\x1b_Gi=2;OK\x1b\\",
@@ -146,7 +146,7 @@ func TestAPictureOfPixels(t *testing.T) {
 		"\x1b_Gi=9,I=9;EINVAL:a picture has an id or a number, not both\x1b\\",
 		"\x1b_Gi=10;EINVAL:the terminal knows no such way to send a picture\x1b\\",
 		"\x1b_Gi=77;ENOENT:no picture has that id\x1b\\",
-		"\x1b_Gi=1;EINVAL:a picture here has one frame\x1b\\",
+		"\x1b_Gi=1;EINVAL:the terminal knows no such command\x1b\\",
 	}, *got)
 
 	// Deflated pixels go on to the terminal as they came.
