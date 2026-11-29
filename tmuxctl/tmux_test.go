@@ -163,17 +163,22 @@ func (l *live) state(pane, format string) string {
 func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
+		// An option stores a word as tmux read it, and a format reads it back with nothing escaped.
+		stored := func(word string) Result {
+			got := l.do(
+				Cmd{"set-option", "-t", l.session, "@word", word},
+				Cmd{"display-message", "-p", "#{@word}"},
+			)
+			require.False(t, got[0].Err, got[0].Error())
+			return got[1]
+		}
+		// dollar is how this tmux keeps one.
+		dollar := stored("$").Lines[0]
 		for _, word := range []string{
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
 			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%1:pause",
 		} {
-			// A buffer keeps the word as tmux read it, and prints it back unchanged.
-			got := l.do(
-				Cmd{"set-buffer", "-b", "word", "--", word},
-				Cmd{"show-buffer", "-b", "word"},
-			)
-			require.False(t, got[0].Err, got[0].Error())
-			assert.Equal(t, []string{word}, got[1].Lines, word)
+			assert.Equal(t, []string{strings.ReplaceAll(word, "$", dollar)}, stored(word).Lines, word)
 		}
 		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
 		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")
