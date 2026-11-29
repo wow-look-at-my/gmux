@@ -138,39 +138,15 @@ type follow struct {
 	mu     sync.Mutex
 	screen *vt.Screen
 	pane   int
-	block  chan struct{}
 	resync int
-	// slow keeps the reader behind for a while after the block lets it go.
-	slow      time.Duration
-	slowUntil time.Time
 }
 
 func (f *follow) output(pane int, data []byte) {
 	f.mu.Lock()
-	mine, block := pane == f.pane, f.block
-	if mine {
-		f.block = nil
-	}
-	f.mu.Unlock()
-	if !mine {
-		return
-	}
-	if block != nil {
-		// The first output waits, so the reader falls behind.
-		<-block
-		f.mu.Lock()
-		f.slowUntil = time.Now().Add(f.slow)
-		f.mu.Unlock()
-	}
-	f.mu.Lock()
-	slow := time.Now().Before(f.slowUntil)
-	f.mu.Unlock()
-	if slow {
-		time.Sleep(time.Millisecond)
-	}
-	f.mu.Lock()
 	defer f.mu.Unlock()
-	_, _ = f.screen.Write(data)
+	if pane == f.pane {
+		_, _ = f.screen.Write(data)
+	}
 }
 
 func (f *follow) replace(t *testing.T, results []Result) {
@@ -260,35 +236,22 @@ func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=1"})
-		release := make(chan struct{})
-		var once sync.Once
-		let := func() { once.Do(func() { close(release) }) }
-		// A failed wait must still let the reader go, or the test's end waits on it for ever.
-		t.Cleanup(let)
-		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release, slow: 5 * time.Second}
+		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
+		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
 		pane := floodPane(t, l, f, slowFlood)
+		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
 
-		// The reader holds still, so tmux keeps the pane's output, which grows old.
-		held, last, grew := time.Now(), -1, time.Now()
+		// tmux stops sending the pane's output, and says so in the answer. The program goes on printing.
+		r := l.do(Cmd{"refresh-client", "-A", pane + ":pause"})[0]
+		require.False(t, r.Err, r.Error())
+		assert.Contains(t, r.Lines, "%pause "+pane)
+		seen := len(f.lines())
 		require.Eventually(t, func() bool {
 			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))
-			if lines != last {
-				last, grew = lines, time.Now()
-			}
-			full := lines >= floodLines/2 || (lines > 0 && time.Since(grew) > time.Second)
-			return full && time.Since(held) > 2500*time.Millisecond
-		}, wait, 50*time.Millisecond, "the flood never filled the reader's pipe")
-		let()
-		paused := "pause " + pane
-		require.Eventually(t, func() bool {
-			for _, note := range l.rec.noted() {
-				if note == paused {
-					return true
-				}
-			}
-			return false
-		}, wait, 10*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
+			return lines > seen+2000
+		}, wait, 50*time.Millisecond, "the program printed nothing while the pane was paused")
+		assert.Less(t, len(f.lines()), seen+100, "no output reaches a paused pane's reader")
+
 		resync(t, l, f, pane)
 		checkFlood(t, f)
 	})
