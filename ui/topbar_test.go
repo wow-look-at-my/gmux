@@ -133,17 +133,17 @@ func TestTheMenuCellSplitsUnderAProgramThatTakesThePointer(t *testing.T) {
 	assert.Equal(t, 1, menu.Rect.Y, "the menu opens under the window row")
 	assert.Equal(t, 0, menu.Rect.X)
 
-	r.clickItem(1)
+	r.clickItem(indexOf(r.menuLabels(), "Split right"))
 	assert.Equal(t, "", r.client.overlay())
 	require.Len(t, r.mux.View(r.session).Panes, 2, "the menu split the window")
 
 	r.clickOn(idMainMenu)
-	r.clickItem(2)
+	r.clickItem(indexOf(r.menuLabels(), "Split down"))
 	require.Len(t, r.mux.View(r.session).Panes, 3)
 
 	// The same menu says what the zoom item does now.
 	r.clickOn(idMainMenu)
-	r.clickItem(3)
+	r.clickItem(indexOf(r.menuLabels(), "Zoom the pane"))
 	assert.True(t, r.mux.View(r.session).Zoomed)
 	r.clickOn(idMainMenu)
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "Show every pane")

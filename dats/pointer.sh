@@ -195,7 +195,7 @@ drag_moves_window() {
 # A right click in the window opens the pane's menu. The menu is as wide as its longest line, not as the window.
 pane_menu_fits() {
 	report 2 30 6 M && report 2 30 6 m && shows outer "Split right" |
-		grep -e "╭ pane " -e "Copy last output" | sed 's/^ *//; s/ *$//'
+		grep -e "╭ pane " -e "Even out panes" | sed 's/^ *//; s/ *$//'
 }
 
 # A pane that gets narrower cuts its long lines, and a pane that gets wider joins them again. The menu's split

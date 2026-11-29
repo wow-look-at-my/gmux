@@ -30,7 +30,9 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 	id := s.nextID
 	s.mu.Unlock()
 
-	options := ui.Options{Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme}
+	options := ui.Options{
+		Mux: s.mux, Session: session, ID: id, Light: req.Light, FixedTheme: req.FixedTheme, Hosts: s.hosts,
+	}
 	if s.stats != nil {
 		options.Stats = s.stats
 	}
@@ -84,6 +86,16 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 func (s *Server) sessionFor(req Request) (*mux.Session, error) {
 	if req.Create {
 		return s.create(req)
+	}
+	if req.Host != "" {
+		// An attach to a session of another host shows that tmux session as it is.
+		session, err := s.hosts.Mirror(s.mux, req.Host, req.Target)
+		if err == nil {
+			s.mu.Lock()
+			s.hadWork = true
+			s.mu.Unlock()
+		}
+		return session, err
 	}
 	return s.mux.Find(req.Target)
 }

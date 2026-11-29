@@ -84,6 +84,9 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
+	if typing, ok := c.typingChip(); ok {
+		cells = append(cells, typing)
+	}
 	for _, w := range info.Windows {
 		if !w.Active || w.Panes < 2 {
 			continue
@@ -135,9 +138,13 @@ func tabMark(w mux.WindowInfo) string {
 	return ""
 }
 
-// tabLabel is what a window's tab says: its number and its name.
+// tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
 	label := strconv.Itoa(windowNumber(w.Index)) + ":" + w.Name
+	// A window whose program has not started yet is named after its host, and says it once.
+	if len(w.Hosts) > 0 && (len(w.Hosts) > 1 || w.Hosts[0] != w.Name) {
+		label += "@" + strings.Join(w.Hosts, ",")
+	}
 	if w.Zoomed {
 		label += " Z"
 	}
@@ -160,6 +167,8 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 			style = "tab.alert"
 		case w.Activity:
 			style = "tab.busy"
+		case w.Stale:
+			style = "tab.stale"
 		}
 		n, number := strconv.Itoa(i), strconv.Itoa(windowNumber(w.Index))
 		id, closeID := tabPrefix+n, closePrefix+n
@@ -259,8 +268,9 @@ func (c *Client) Props() tml.Props {
 		props["dir"] = sema.StringValue(dir)
 		// The directory's column takes room ahead of the gap beside it, up to what the directory needs.
 		need := cell.Width(dir) + 2
-		props["infoColumns"] = sema.StringValue("auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
+		props["infoColumns"] = sema.StringValue("auto,auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
 			strconv.Itoa(need) + "],auto,auto,auto,*,auto,auto,auto,auto,auto")
+		c.hostProps(props, p)
 		props["command"] = sema.StringValue(p.Command)
 		if p.Exited {
 			status, look := "✓", "ok"

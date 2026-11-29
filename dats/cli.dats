@@ -15,6 +15,7 @@ tests:
 			- "  session "
 			- "  server "
 			- "  pane "
+			- "  host "
 			- "  version "
 		"!stdout":
 			- "new-session"
@@ -38,6 +39,9 @@ tests:
 			- "  list "
 			- "  send "
 			- "  capture "
+			- "  float "
+			- "  move "
+			- "  share "
 		"!stdout":
 			- "  run "
 
@@ -250,7 +254,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "╭ pane ────────────╮\n│ Copy last output │"
+			- "╭ pane ────────────────╮\n│ Even out panes       │"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
@@ -300,3 +304,110 @@ tests:
 	  outputs:
 		stderr:
 			- "already inside a gmux session"
+
+	- desc: a host is named, listed and forgotten with no server running
+	  cmd: dats/with-socket.sh 'gmux host add web --dest admin@web.example && gmux host add box -- docker exec -i box && echo list && gmux host list && gmux host remove web && echo after && gmux host list'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "web · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nlist\nweb · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nafter\nbox · docker exec -i box · not reached yet\n"
+
+	- desc: a host takes one name, and only a host that exists is forgotten
+	  cmd: dats/with-socket.sh 'gmux host add a b; gmux host add local; gmux host add c --local -- sh; gmux host remove nobody'
+	  exit: 1
+	  outputs:
+		stderr:
+			- "a command that reaches it goes after --"
+			- "local names this machine"
+			- "a local host takes no command"
+			- "no host is named nobody"
+
+	- desc: a session on a host runs its program in the host's tmux, and the host list says the link is up
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && listed "· connected ·"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t · tmux on this machine · tmux "
+			- " · connected · 1 program"
+
+	- desc: a dropped link leaves the program running on its host, and connecting again reaches it
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux host disconnect t && listed disconnected && gmux host connect t && listed "· connected ·" >/dev/null && gmux pane send -t r -l "still here" && gmux pane send -t r Enter && shows r "still here" | grep -c "still here"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t · tmux on this machine · tmux "
+			- " · disconnected · 1 program"
+			- "1\n"
+
+	- desc: a server killed with --keep-remote leaves its programs on their host, and the next server takes them back
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux server kill --keep-remote && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server start && shows r ready >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "kept 1\n1\n"
+
+	- desc: a host with gmux of its own keeps the programs there, and a gmux here shows and drives them
+	  cmd: dats/with-socket.sh 'gmuxhost inner && gmux session new -d -s r --host inner -- sh -c "stty -echo; echo on-inner; exec cat" && shows r on-inner >/dev/null && echo "inner holds $("$work/gmux" -S "$work/inner.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "inner · gmux on this machine · connected · 1 program" && gmux pane send -t r -l via-outer && gmux pane send -t r Enter && shows r via-outer | grep -c "^via-outer" && gmux server kill && echo "inner after $("$work/gmux" -S "$work/inner.sock" session list | grep -c windows)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "inner holds 1\n1\n1\ninner after 0\n"
+
+	- desc: a session of a gmux host shows here as it is, takes keys from here, and comes back after a restart
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo inner-work; exec cat" && gmux session list --host inner && name=$(gmux session mirror --host inner -t work) && shows "$name" inner-work >/dev/null && gmux pane send -t "$name" -l from-outer && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q from-outer; do sleep 0.1; done && echo "inner got it" && gmux server kill --keep-remote && gmux server start && shows "$name" from-outer | grep -c "^from-outer"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work\ninner got it\n1\n"
+
+	- desc: pane float starts a program over a session's window and gives it the keys
+	  cmd: dats/with-socket.sh 'gmux session new -d -s f && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && gmux pane send -t f -l typed && gmux pane send -t f Enter && shows f typed | grep -c "^typed"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "1\n"
+
+	- desc: pane move takes a pane to another session, and a session whose last pane left ends
+	  cmd: dats/with-socket.sh 'gmux session new -d -s a -- sh -c "stty -echo; echo from-a; exec cat" && gmux session new -d -s b && gmux pane move -t a --to b -w 1 && gmux session list && gmux pane send -t b -l still-running && gmux pane send -t b Enter && shows b still-running | grep -c "^still-running"; gmux pane move -t b -w 7'
+	  exit: 1
+	  outputs:
+		stdout:
+			- "b: 1 windows"
+			- "\n1\n"
+		"!stdout":
+			- "a: "
+		stderr:
+			- "no such window"
+
+	- desc: pane share shows one program in two sessions, and keys typed in one reach it in both
+	  cmd: dats/with-socket.sh 'gmux session new -d -s a -- sh -c "stty -echo; echo ready; exec cat" && gmux session new -d -s b && gmux pane share -t a --to b && gmux session list && gmux pane send -t b -l from-b && gmux pane send -t b Enter && shows a from-b | grep -c "^from-b"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "a: 1 windows"
+			- "b: 2 windows"
+			- "\n1\n"
+
+	- desc: a pane on a host moves into a session here, and its program keeps running there
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s remote --host t -- sh -c "stty -echo; echo on-the-host; exec cat" && shows remote on-the-host >/dev/null && gmux session new -d -s here && gmux pane move -t remote --to here && gmux session list && gmux pane send -t here -l came-along && gmux pane send -t here Enter && shows here came-along | grep -c "^came-along" && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "here: 2 windows"
+			- "\n1\nkept 1\n"
+		"!stdout":
+			- "remote: "
+
+	- desc: a floating pane of a session on a gmux host floats here too, and takes keys from here
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo tiled; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" tiled >/dev/null && inner pane float -t work -- sh -c "stty -echo; echo in-a-float; exec cat" && shows "$name" in-a-float >/dev/null && gmux pane send -t "$name" -l to-the-float && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q to-the-float; do sleep 0.1; done && echo "the float got it"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "the float got it\n"
+
+	- desc: killing the server ends the programs it started on a host
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "before 1\nafter 0\n"

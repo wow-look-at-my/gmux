@@ -42,6 +42,8 @@ type Options struct {
 	ID int
 	// Stats is nil on a host that offers none.
 	Stats Stats
+	// Hosts is nil on a server that reaches no other host.
+	Hosts Hosts
 	// Light draws the bars for a terminal with a light background.
 	Light bool
 	// FixedTheme keeps the bars as Light says. Without it they follow the colour scheme the terminal reports.
@@ -68,6 +70,7 @@ type Client struct {
 	session *mux.Session
 	id      int
 	stats   Stats
+	hosts   Hosts
 	now     func() time.Time
 	view    *tml.View
 	window  *panes
@@ -112,7 +115,7 @@ type Client struct {
 // New loads the view for a client of a session.
 func New(opts Options) (*Client, error) {
 	c := &Client{
-		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, now: opts.Now,
+		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, hosts: opts.Hosts, now: opts.Now,
 		fixed: opts.FixedTheme, focus: true,
 		// The program asks for these key reports as it takes the terminal.
 		out: outer{keyboard: keys.Outer(0)},

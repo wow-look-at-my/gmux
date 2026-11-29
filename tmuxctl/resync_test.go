@@ -1,0 +1,258 @@
+package tmuxctl
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/vt"
+)
+
+// replay draws a screen on a fresh terminal.
+func replay(t *testing.T, s Screen, scrollback int) *vt.Screen {
+	screen := vt.New(s.Cols, s.Rows, vt.Options{Scrollback: scrollback})
+	_, err := screen.Write(s.Bytes)
+	require.NoError(t, err)
+	return screen
+}
+
+// logical is a terminal's history and screen as whole lines. A wrapped row joins the next, and trailing spaces
+// and blank lines at the end go.
+func logical(s *vt.Screen) []string {
+	var lines []string
+	var cur strings.Builder
+	add := func(row []vt.Cell, wrapped bool) {
+		for _, c := range row {
+			cur.WriteString(s.Text(c))
+		}
+		if !wrapped {
+			lines = append(lines, strings.TrimRight(cur.String(), " "))
+			cur.Reset()
+		}
+	}
+	for i := range s.HistoryLen() {
+		add(s.HistoryRow(i), s.HistoryWrapped(i))
+	}
+	_, rows := s.Size()
+	for y := range rows {
+		add(s.Row(y), y < rows-1 && s.RowWrapped(y))
+	}
+	return trimBlank(lines)
+}
+
+func trimBlank(lines []string) []string {
+	for len(lines) > 0 && lines[len(lines)-1] == "" {
+		lines = lines[:len(lines)-1]
+	}
+	return lines
+}
+
+func splitLines(text string) []string {
+	lines := strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	for i := range lines {
+		lines[i] = strings.TrimRight(lines[i], " ")
+	}
+	return trimBlank(lines)
+}
+
+func TestResyncDrawsThePaneAgain(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		_, pane := l.script("test-resync-draws-the-pane-again.sh")
+		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "cursor here") },
+			wait, 10*time.Millisecond)
+
+		screen, err := ParseResync(l.do(Resync(pane)...))
+		require.NoError(t, err)
+		assert.Equal(t, 80, screen.Cols)
+		assert.Equal(t, 24, screen.Rows)
+		local := replay(t, screen, 1000)
+
+		assert.Equal(t, splitLines(l.direct("capture-pane", "-p", "-t", pane)), splitLines(local.String()), "the screen")
+		assert.Equal(t, splitLines(l.direct("capture-pane", "-p", "-J", "-t", pane, "-S", "-", "-E", "-")), logical(local),
+			"the history and the screen, as whole lines")
+
+		x, _ := strconv.Atoi(l.state(pane, "#{cursor_x}"))
+		y, _ := strconv.Atoi(l.state(pane, "#{cursor_y}"))
+		cursor := local.Cursor()
+		assert.Equal(t, [2]int{x, y}, [2]int{cursor.X, cursor.Y}, "the cursor")
+		assert.True(t, cursor.Visible)
+
+		modes := local.Modes()
+		assert.True(t, modes.AppCursor)
+		assert.True(t, modes.AppKeypad)
+		assert.Equal(t, vt.MouseButton, modes.Mouse)
+		assert.True(t, modes.MouseSGR)
+		assert.True(t, modes.Insert)
+		assert.True(t, modes.AutoWrap)
+
+		_, rows := local.Size()
+		found := false
+		for y := range rows {
+			row := local.Row(y)
+			text := ""
+			for _, c := range row {
+				text += local.Text(c)
+			}
+			if i := strings.Index(text, "green bold"); i >= 0 {
+				found = true
+				assert.Equal(t, vt.Indexed(2), row[i].Style.Fg)
+				assert.NotZero(t, row[i].Style.Attrs&vt.Bold)
+			}
+		}
+		assert.True(t, found, "the green line is on the screen")
+	})
+}
+
+func TestResyncReadsTheAlternateScreen(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		_, pane := l.script("test-resync-reads-the-alternate-screen.sh")
+		require.Eventually(t, func() bool { return l.state(pane, "#{alternate_on}") == "1" }, wait, 10*time.Millisecond)
+		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "bottom") },
+			wait, 10*time.Millisecond)
+
+		screen, err := ParseResync(l.do(Resync(pane)...))
+		require.NoError(t, err)
+		local := replay(t, screen, 1000)
+		assert.True(t, local.Modes().AltScreen)
+		assert.Equal(t, splitLines(l.direct("capture-pane", "-p", "-t", pane)), splitLines(local.String()), "the alternate screen")
+		cursor := local.Cursor()
+		assert.Equal(t, [2]int{6, 9}, [2]int{cursor.X, cursor.Y})
+
+		_, err = local.Write([]byte("\x1b[?1049l"))
+		require.NoError(t, err)
+		assert.Equal(t, splitLines(l.direct("capture-pane", "-p", "-a", "-t", pane)), splitLines(local.String()),
+			"the primary screen, once the program leaves the alternate one")
+		assert.Equal(t, 2, local.Cursor().Y, "the cursor of the primary screen comes back")
+	})
+}
+
+// follow keeps a terminal of a pane from its output, and rebuilds it from each resync.
+type follow struct {
+	mu     sync.Mutex
+	screen *vt.Screen
+	pane   int
+	resync int
+}
+
+func (f *follow) output(pane int, data []byte) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if pane == f.pane {
+		_, _ = f.screen.Write(data)
+	}
+}
+
+func (f *follow) replace(t *testing.T, results []Result) {
+	s, err := ParseResync(results)
+	if !assert.NoError(t, err) {
+		return
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.screen = vt.New(s.Cols, s.Rows, vt.Options{Scrollback: 100000})
+	_, _ = f.screen.Write(s.Bytes)
+	f.resync++
+}
+
+func (f *follow) lines() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return logical(f.screen)
+}
+
+const floodLines = 20000
+
+var flood = fmt.Sprintf(`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); done; exec sleep 600`, floodLines)
+
+// slowFlood prints the same lines over a few seconds. tmux checks how old the
+// output it holds is when more arrives.
+var slowFlood = fmt.Sprintf(
+	`i=0; while [ $i -lt %d ]; do echo L$i; i=$((i+1)); [ $((i %% 2000)) -eq 0 ] && sleep 0.5; done; exec sleep 600`,
+	floodLines)
+
+// checkFlood waits for the whole flood, then compares the terminal with every line the program printed.
+func checkFlood(t *testing.T, f *follow) {
+	last := fmt.Sprintf("L%d", floodLines-1)
+	require.Eventually(t, func() bool {
+		lines := f.lines()
+		return len(lines) > 0 && lines[len(lines)-1] == last
+	}, 3*wait, 20*time.Millisecond)
+	lines := f.lines()
+	want := make([]string, floodLines)
+	for i := range want {
+		want[i] = fmt.Sprintf("L%d", i)
+	}
+	require.Equal(t, len(want), len(lines), "no line is lost or doubled")
+	assert.Equal(t, want, lines)
+}
+
+// floodPane starts a flood in a pane whose output feeds f.
+func floodPane(t *testing.T, l *live, f *follow, flood string) string {
+	l.one(Cmd{"set-option", "-t", l.session, "history-limit", "100000"})
+	l.rec.mu.Lock()
+	l.rec.onOut = f.output
+	l.rec.mu.Unlock()
+	_, pane := l.window("sleep 0.3; " + flood)
+	f.mu.Lock()
+	f.pane = paneNumber(t, pane)
+	f.mu.Unlock()
+	return pane
+}
+
+// resync reads a pane again and rebuilds f from it.
+func resync(t *testing.T, l *live, f *follow, pane string) {
+	done := make(chan struct{})
+	require.NoError(t, l.client.Send(func(r []Result) {
+		f.replace(t, r)
+		close(done)
+	}, Resync(pane)...))
+	select {
+	case <-done:
+	case <-time.After(wait):
+		t.Fatal("the resync got no answer")
+	}
+}
+
+func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
+		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
+		pane := floodPane(t, l, f, flood)
+		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
+		resync(t, l, f, pane)
+		assert.Equal(t, 1, f.resync)
+		checkFlood(t, f)
+	})
+}
+
+func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
+	eachTmux(t, func(t *testing.T, bin string) {
+		l := start(t, bin)
+		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
+		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
+		pane := floodPane(t, l, f, slowFlood)
+		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
+
+		// tmux stops sending the pane's output, and says so in the answer. The program goes on printing.
+		r := l.do(Cmd{"refresh-client", "-A", pane + ":pause"})[0]
+		require.False(t, r.Err, r.Error())
+		assert.Contains(t, r.Lines, "%pause "+pane)
+		seen := len(f.lines())
+		require.Eventually(t, func() bool {
+			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))
+			return lines > seen+2000
+		}, wait, 50*time.Millisecond, "the program printed nothing while the pane was paused")
+		assert.Less(t, len(f.lines()), seen+100, "no output reaches a paused pane's reader")
+
+		resync(t, l, f, pane)
+		checkFlood(t, f)
+	})
+}

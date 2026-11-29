@@ -199,7 +199,7 @@ func TestARightClickInAPaneOpensThePaneMenu(t *testing.T) {
 	r.client.clip = "echo from-the-menu\n"
 	r.mouse(input.Press, input.ButtonRight, 10, 4)
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "Paste")
-	r.clickItem(5)
+	r.clickItem(indexOf(r.menuLabels(), "Paste"))
 	r.shows("from-the-menu")
 
 	// A menu opened at the edge of the screen moves so that all of it shows.

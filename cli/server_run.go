@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/spf13/cobra"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/server"
 	"github.com/wow-look-at-my/go-tmux/terminfo"
@@ -30,7 +31,8 @@ var serverRunCmd = &cobra.Command{
 			path = socket()
 		}
 		srv := server.New(server.Options{
-			Socket: path, NoStats: serverRunFlags.noStats, Logf: logger.Printf,
+			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(),
+			SSHConfig: hosts.DefaultSSHConfig(), StateFile: server.StatePath(path), Logf: logger.Printf,
 			Mux: mux.Config{Term: paneTerm(logger.Printf)},
 		})
 		if err := srv.Listen(); err != nil {

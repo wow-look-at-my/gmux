@@ -171,11 +171,13 @@ func TestAttachingCommands(t *testing.T) {
 	assert.Contains(t, h.ok("session", "list"), "live: 1 windows")
 
 	done = h.background("session", "attach", "-t", "live")
+	// The command line is one at a time, so the listing is asked of the server directly while the attach runs. The
+	// test's terminal reads behind the program, so it can still show the last attach's frame: the count is awaited.
+	require.Eventually(t, func() bool {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		return err == nil && len(resp.Sessions) == 1 && resp.Sessions[0].Attached == 1
+	}, ttytest.Wait, 20*time.Millisecond, "the server never counted the attached client")
 	h.term.Shows(" live ")
-	// The command line is one at a time, so the listing is asked of the server directly while the attach runs.
-	resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
-	require.NoError(t, err)
-	assert.Equal(t, 1, resp.Sessions[0].Attached)
 	h.term.Send("\x02d")
 	assert.Contains(t, h.await(done), "detached")
 
