@@ -66,6 +66,8 @@ type Request struct {
 	Literal bool     `json:"literal,omitempty"`
 	// Light says the client's terminal has a light background.
 	Light bool `json:"light,omitempty"`
+	// FixedTheme keeps the bars as Light says, whatever colour scheme the terminal reports.
+	FixedTheme bool `json:"fixedTheme,omitempty"`
 	// Keep makes a kill of the server leave the programs on other hosts running, for the next server to take back.
 	Keep bool `json:"keep,omitempty"`
 	// To and Window are where a moved pane goes. An empty To is the session the pane is in.

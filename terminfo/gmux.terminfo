@@ -1,0 +1,10 @@
+# What a pane of gmux can do past what xterm-256color says: underline shapes and colours, the clipboard, the cursor
+# shape, true colour, and output held for one frame. `tic -x` compiles it.
+gmux-256color|gmux terminal multiplexer,
+	Su, Tc,
+	Smulx=\E[4:%p1%dm,
+	Setulc=\E[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%dm,
+	Ms=\E]52;%p1%s;%p2%s\007,
+	Ss=\E[%p1%d q, Se=\E[2 q,
+	Sync=\E[?2026%?%p1%{1}%-%tl%eh%;,
+	use=xterm-256color,
