@@ -86,6 +86,8 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 - `-t =name` fails for `set-option`: use the session id `$N`.
 - `capture-pane -a` returns the saved primary screen while the alternate screen is on.
 - `resize-window` sets `window-size manual` on that window.
+- tmux puts `TERM_PROGRAM=tmux` in a new window's environment. A `-e` of `new-window` stands over it, which is how a remote program reads the name of the terminal around gmux.
+- `#{set-clipboard}` in a format is the server's option. While it is `external`, its default, tmux gives a program's OSC 52 question no answer, and the pane takes the question to the clients' terminals. While it is `on`, tmux answers from its own buffer. The pane stays out of it (`remote.AnswersClipboard`).
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
 - A pause of your own sends `%pause` inside its own reply block.
 - tmux stops reading a pane while every client attached to its session is a control client with output still queued. Alone, gmux therefore holds a program back and gets a `%pause` only by chance. tmux pauses a pane for gmux. This holds while another client keeps the pane read, such as a `tmux attach` on the host. It checks `pause-after` only when new output arrives.

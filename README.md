@@ -72,6 +72,8 @@ gmux works with the terminal that shows it. [Ghostty](https://ghostty.org) (MIT)
 - A pane hears when the terminal window gains or loses the focus.
 - The bars follow the terminal's light or dark scheme. `GMUX_THEME=light` or `GMUX_THEME=dark` fixes them.
 - A program that asks for the terminal's colours gets the real ones.
+- A program that gives its terminal other colours changes its own pane and no other. The palette, the text, the background and the cursor each take a colour.
+- A program that asks what the clipboard holds reads the terminal's clipboard. The terminal decides whether to tell, by its own setting: `clipboard-read` in Ghostty.
 - A link a program prints stays a link, and an underline keeps its shape and colour.
 
 A shell that marks its prompts gets more. The information row shows how the last command ended.
@@ -92,7 +94,9 @@ A pane's `TERM` is `xterm-256color`, on this machine and on every host you reach
 
 A pane shows pictures. A program that speaks the kitty graphics protocol draws them in a pane as it does in Ghostty. A picture scrolls with the text around it. gmux hands each picture to the terminal around it. That terminal has to draw the protocol's placeholder cells: Ghostty and kitty do. gmux reads that from the terminal's own variables. Set `GMUX_PICTURES=1` where it guesses incorrect, for example in a terminal you reach over ssh, and `GMUX_PICTURES=0` to turn pictures off. A colour of the palette names a picture, so the terminal's `TERM` has to be one with the whole palette, such as `xterm-256color`.
 
-On such a terminal a pane answers a program that asks which terminal it runs on with Ghostty's name. A program that reads `TERM_PROGRAM` finds it there. Programs pick what they do by that name. A pane can do what Ghostty can.
+A picture with frames moves. The terminal plays the animation: gmux hands it each frame as the program sent it.
+
+On such a terminal a pane answers a program that asks which terminal it runs on with Ghostty's name. A program that reads `TERM_PROGRAM` finds it there, on this machine and on a host reached through tmux. Programs pick what they do by that name. A pane can do what Ghostty can.
 
 A close that ends something asks first. Closing a tab or a pane whose program is more than a shell at its prompt opens a menu at the pointer. Its first item closes, so a second click in the same place goes through. The commands of a script ask nothing.
 

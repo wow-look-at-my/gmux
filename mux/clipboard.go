@@ -21,8 +21,16 @@ type clipAsk struct {
 	at             time.Time
 }
 
+// clipboardKeeper is a backend whose host can answer a program's question about the clipboard itself.
+type clipboardKeeper interface {
+	AnswersClipboard() bool
+}
+
 // askClipboard keeps a program's question and tells the clients of it. The caller holds the pane's lock.
 func (p *Pane) askClipboard(selection, end string) {
+	if keeper, ok := p.backend.(clipboardKeeper); ok && keeper.AnswersClipboard() {
+		return
+	}
 	p.clipAsks = append(p.liveClipAsks(), clipAsk{selection: selection, end: end, at: time.Now()})
 	if len(p.clipAsks) > maxClipAsks {
 		p.clipAsks = p.clipAsks[len(p.clipAsks)-maxClipAsks:]

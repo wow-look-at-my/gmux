@@ -169,6 +169,14 @@ func (r *remote) Key() string { return r.key }
 // Answers is false: tmux answers the program's queries itself.
 func (r *remote) Answers() bool { return false }
 
+// AnswersClipboard reports whether tmux on the host answers a program that
+// asks what the clipboard holds.
+func (r *remote) AnswersClipboard() bool {
+	r.h.mu.Lock()
+	defer r.h.mu.Unlock()
+	return r.h.clipboard
+}
+
 // finish ends the backend once. The host forgets it, and the pane leaves.
 func (r *remote) finish(status int, why string) {
 	r.mu.Lock()
