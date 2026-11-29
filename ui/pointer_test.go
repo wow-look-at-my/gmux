@@ -46,15 +46,17 @@ func TestAPaneDrawsALineOverText(t *testing.T) {
 	r.shows("over-plain")
 	frame := r.frame()
 	for y := topRows; y < r.height-bottomRows; y++ {
-		var start strings.Builder
-		for x := range len("over-plain") {
-			start.WriteString(frame.At(x, y).Text)
+		var row strings.Builder
+		for x := range r.width {
+			row.WriteString(frame.At(x, y).Text)
 		}
-		if start.String() != "over-plain" {
+		// The text the program printed follows the prompt. The line that typed it holds other text.
+		x := strings.Index(row.String(), "over-plain")
+		if x < 0 {
 			continue
 		}
-		assert.True(t, frame.At(0, y).Style.Has(cell.Overline), "the text under the line")
-		assert.False(t, frame.At(5, y).Style.Has(cell.Overline), "the text after it")
+		assert.True(t, frame.At(x, y).Style.Has(cell.Overline), "the text under the line")
+		assert.False(t, frame.At(x+5, y).Style.Has(cell.Overline), "the text after it")
 		return
 	}
 	t.Fatalf("no row starts with the text:\n%s", strings.Join(r.window(), "\n"))

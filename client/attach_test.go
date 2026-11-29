@@ -155,10 +155,12 @@ func TestAPictureInAPaneReachesTheTerminal(t *testing.T) {
 	term.Send(`printf '\033_Ga=T,f=100,i=4,c=3,r=2,q=2;` + base64.StdEncoding.EncodeToString(file) + `\033\\'` + "\r")
 
 	var shown []vt.Picture
-	require.Eventually(t, func() bool {
+	if !assert.Eventually(t, func() bool {
 		shown = term.Pictures()
 		return len(shown) == 1
-	}, ttytest.Wait, 10*time.Millisecond, "the terminal never held the picture; it shows:\n%s", term.Text())
+	}, ttytest.Wait, 10*time.Millisecond) {
+		t.Fatalf("the terminal never held the picture; it shows:\n%q", term.Text())
+	}
 	assert.Equal(t, vt.Picture{Key: shown[0].Key, Format: 100, Width: 30, Height: 40, Data: file, Cols: 3, Rows: 2}, shown[0])
 }
 
