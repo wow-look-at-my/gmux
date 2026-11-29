@@ -49,15 +49,24 @@ func newRig(t *testing.T, width, height int) *rig { return newRigWith(t, width, 
 // newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do.
 func newRigWith(t *testing.T, width, height, gutter int) *rig {
 	t.Helper()
+	return newRigOn(t, width, height, mux.Config{Gutter: gutter}, nil)
+}
+
+// newRigOn is a rig whose multiplexer has a configuration, and whose client reaches some hosts.
+func newRigOn(t *testing.T, width, height int, cfg mux.Config, hosts Hosts) *rig {
+	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	r.mux = mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 500, Gutter: gutter})
+	cfg.Shell, cfg.Scrollback = "/bin/sh", 500
+	r.mux = mux.New(cfg)
 	t.Cleanup(r.mux.Close)
 	var err error
 	r.session, err = r.mux.NewSession(mux.SessionOptions{
 		Name: "main", Env: append(os.Environ(), "PS1=$ ", "ENV="), Spawn: mux.Spawn{Dir: t.TempDir()},
 	})
 	require.NoError(t, err)
-	r.client, err = New(Options{Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Now: func() time.Time { return r.now }})
+	r.client, err = New(Options{
+		Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Hosts: hosts, Now: func() time.Time { return r.now },
+	})
 	require.NoError(t, err)
 	r.program, err = tml.NewProgram(r.client.View(), r.client, tml.ProgramOptions{
 		Input: strings.NewReader(""), Output: io.Discard, Width: width, Height: height,

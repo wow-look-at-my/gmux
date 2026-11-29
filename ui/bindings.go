@@ -64,6 +64,13 @@ var bindings = []binding{
 	{key: "{", action: "swap:-1", help: "swap pane with previous", repeat: true},
 	{key: "}", action: "swap:1", help: "swap pane with next", repeat: true},
 	{key: "z", action: "zoom", help: "zoom pane"},
+	{key: "f", action: "float", help: "new floating pane"},
+	{key: "F", action: "toggle-float", help: "float or tile the pane"},
+	{key: "!", action: "move-pane", help: "move the pane to a new window"},
+	{key: "m", action: "move-menu", help: "move the pane to another window or session"},
+	{key: "L", action: "share-menu", help: "show the pane in more windows or sessions"},
+	{key: "b", action: "typing", help: "type into this pane with the others you add"},
+	{key: "B", action: "typing-off", help: "stop typing into many panes"},
 	{key: "x", action: "kill-pane", help: "close pane"},
 	{key: "[", action: "scroll", help: "scroll back (pgup too)"},
 	{key: "pgup", action: "scroll"},
@@ -154,6 +161,20 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.SwapPane(s, number(arg))
 	case "zoom":
 		c.mux.ToggleZoom(s)
+	case "float":
+		c.report(p, c.mux.FloatPane(s, mux.Spawn{}))
+	case "toggle-float":
+		c.report(p, c.mux.ToggleFloat(s))
+	case "move-pane":
+		c.movePane(p, arg)
+	case "move-menu":
+		c.moveMenu(x, y)
+	case "share-pane":
+		c.sharePane(p, arg)
+	case "share-menu":
+		c.shareMenu(x, y)
+	case "unshare-pane":
+		c.report(p, c.mux.UnsharePane(s))
 	case "kill-pane":
 		c.mux.KillPane(s)
 	default:
@@ -171,12 +192,16 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		}
 	case "paste":
 		if pane != nil && c.clip != "" {
-			pane.Paste(c.clip)
+			c.paste(pane, c.clip)
 		}
 	case "send-prefix":
 		if pane != nil {
-			pane.Key(input.ParseKey(prefixKey))
+			c.typeKey(pane, input.ParseKey(prefixKey))
 		}
+	case "typing":
+		c.toggleTyping(p)
+	case "typing-off":
+		c.mux.StopTyping()
 	case "copy-dir":
 		if pane != nil {
 			dir := pane.Info().Dir
@@ -211,6 +236,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		c.statsOpen = !c.statsOpen
 	case "clock":
 		c.longClock = !c.longClock
+	default:
+		c.actHost(p, name, arg, x, y)
 	}
 }
 

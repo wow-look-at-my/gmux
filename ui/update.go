@@ -24,7 +24,7 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 			return false
 		}
 		if pane := c.mux.ActivePane(c.session); pane != nil {
-			pane.Paste(msg.Text)
+			c.paste(pane, msg.Text)
 		}
 		return true
 	case tml.Mouse:
@@ -38,6 +38,8 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Copy(msg.text)
 	case disarmMsg:
 		c.disarm()
+	case remoteSessionsMsg:
+		c.remoteSessions(p, msg)
 	case closeMsg:
 		c.quit(p, msg.why)
 	}
@@ -95,7 +97,7 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 	if c.pageKey(pane, name) {
 		return true
 	}
-	if !pane.Key(key) && !hadPrefix {
+	if !c.typeKey(pane, key) && !hadPrefix {
 		// A typed key changes nothing the client draws. What the program answers is pane output, with a frame of its own.
 		p.Unchanged()
 	}

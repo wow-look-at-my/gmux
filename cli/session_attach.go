@@ -3,22 +3,35 @@
 package cli
 
 import (
+	"errors"
+
 	"github.com/spf13/cobra"
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
-var attachTarget string
+var attachFlags struct{ target, host string }
 
 var attachCmd = &cobra.Command{
 	Use:   "attach",
-	Short: "Attach this terminal to a running session",
-	Args:  cobra.NoArgs,
+	Short: "Attach this terminal to a running session, or to a tmux session on another host",
+	Long: `Attach this terminal to a running session. With --host, -t names a tmux session on that host:
+gmux shows it as it is, with tmux's own windows and splits, and detaching leaves it running there.`,
+	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		return attach(cmd, server.Request{Target: attachTarget})
+		if attachFlags.host != "" {
+			if attachFlags.target == "" {
+				return errors.New("--host needs -t, the tmux session to show")
+			}
+			if err := start(socket()); err != nil {
+				return err
+			}
+		}
+		return attach(cmd, server.Request{Target: attachFlags.target, Host: attachFlags.host})
 	},
 }
 
 func init() {
-	attachCmd.Flags().StringVarP(&attachTarget, "target", "t", "", "session to attach to (default: the one used last)")
+	attachCmd.Flags().StringVarP(&attachFlags.target, "target", "t", "", "session to attach to (default: the one used last)")
+	attachCmd.Flags().StringVarP(&attachFlags.host, "host", "H", "", "host whose tmux session -t names")
 	sessionCmd.AddCommand(attachCmd)
 }
