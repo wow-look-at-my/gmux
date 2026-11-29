@@ -23,6 +23,20 @@ func newMux(t *testing.T) *Mux {
 	return m
 }
 
+// newPlainMux is a multiplexer whose shell leaves the line to the terminal. A shell that edits the line draws its
+// prompt again after a resize. A long prompt that wrapped in the narrower pane is then drawn over the output
+// above it.
+func newPlainMux(t *testing.T) *Mux {
+	t.Helper()
+	shell := "/bin/sh"
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		shell = "/bin/dash"
+	}
+	m := New(Config{Shell: shell, Scrollback: 500, Socket: "/tmp/test.sock"})
+	t.Cleanup(m.Close)
+	return m
+}
+
 func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 	t.Helper()
 	if opts.Env == nil {
