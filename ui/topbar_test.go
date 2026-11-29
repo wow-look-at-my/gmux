@@ -199,6 +199,27 @@ func TestTheMenuCellReachesTheSessionsAndTheKeys(t *testing.T) {
 	assert.Equal(t, Detached, r.client.Outcome())
 }
 
+// A pointer on its way into a submenu crosses the lines under the line that opened it. The submenu stays open, and
+// such a line takes the mark only when the pointer stops on it.
+func TestASubmenuStaysOpenWhileThePointerGoesTowardsIt(t *testing.T) {
+	r := newRig(t, 100, 30)
+	r.clickOn(idMainMenu)
+	first := r.menuAt(0).Rect
+	r.mouse(input.Motion, input.ButtonNone, first.X+2, first.Y+1)
+	require.Contains(t, r.menuLabels(), "Close window")
+
+	r.mouse(input.Motion, input.ButtonNone, first.X+8, first.Y+2)
+	assert.Contains(t, r.menuLabels(), "Close window", "the line of the pane is on the way to the submenu")
+	require.NotNil(t, r.client.cancelRest, "the client waits for the pointer to stop")
+
+	r.send(menuRestMsg{menu: r.client.menu})
+	assert.Contains(t, r.menuLabels(), "Close pane", "the pointer stopped on the line of the pane")
+
+	// Straight down from a line is not towards its submenu.
+	r.mouse(input.Motion, input.ButtonNone, first.X+8, first.Y+3)
+	assert.Contains(t, r.menuLabels(), "Detach", "the pointer went to the line of the session")
+}
+
 // A submenu is beside its menu, with its first line on the row of the line that opened it. The pointer opens it,
 // and the keys go through it.
 func TestASubmenuOpensBesideTheLineThePointerIsOn(t *testing.T) {

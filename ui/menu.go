@@ -4,6 +4,7 @@ package ui
 
 import (
 	"strconv"
+	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
@@ -56,6 +57,23 @@ func (c *Client) openPrompt(title, value string, accept func(p *tml.Program, val
 // closeOverlay takes away whatever is drawn over the window.
 func (c *Client) closeOverlay() {
 	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
+}
+
+// menuRest is how long the pointer stays on a line before the line takes the mark.
+const menuRest = 300 * time.Millisecond
+
+// menuRestMsg says that the pointer stayed where it was in a menu.
+type menuRestMsg struct{ menu *tml.Cascade }
+
+// restMenu starts the wait of menuRest again after each move of the pointer, and drops it when no line waits.
+func (c *Client) restMenu(p *tml.Program) {
+	if c.cancelRest != nil {
+		c.cancelRest()
+		c.cancelRest = nil
+	}
+	if c.menu != nil && c.menu.Aiming() {
+		c.cancelRest = p.After(menuRest, menuRestMsg{menu: c.menu})
+	}
 }
 
 // pick closes the menu and runs the action of the line that was picked.

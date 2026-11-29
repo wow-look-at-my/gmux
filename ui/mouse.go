@@ -122,6 +122,7 @@ func (c *Client) overlayMouse(p *tml.Program, event tml.Mouse) bool {
 		if c.menu.Hover(event.X, event.Y) {
 			p.Send(frameMsg{})
 		}
+		c.restMenu(p)
 	}
 	if event.Action == input.Press && (!inside || c.help) {
 		c.closeOverlay()

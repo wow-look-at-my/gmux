@@ -44,6 +44,11 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Copy(msg.text)
 	case disarmMsg:
 		c.disarm()
+	case menuRestMsg:
+		// The pointer stopped on a line it crossed on the way to a submenu, so the line takes the mark now.
+		if c.menu == nil || c.menu != msg.menu || !c.menu.Rest() {
+			p.Unchanged()
+		}
 	case bellMsg:
 		p.Bell()
 		p.Unchanged()

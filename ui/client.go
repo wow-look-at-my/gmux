@@ -95,7 +95,9 @@ type Client struct {
 	anchorX, anchorY int
 	anchored         bool
 	// menu is the open menu and the submenus open from it, or nil.
-	menu       *tml.Cascade
+	menu *tml.Cascade
+	// cancelRest drops the wait that restMenu started, or is nil.
+	cancelRest func()
 	ask        *prompt
 	form       *hostForm
 	stopServer func(keepRemote bool)
