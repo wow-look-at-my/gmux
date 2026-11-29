@@ -44,19 +44,27 @@ type rig struct {
 	now           time.Time
 }
 
-func newRig(t *testing.T, width, height int) *rig { return newRigWith(t, width, height, 0) }
-
-// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do.
-func newRigWith(t *testing.T, width, height, gutter int) *rig {
+func newRig(t *testing.T, width, height int) *rig {
 	t.Helper()
-	return newRigOn(t, width, height, mux.Config{Gutter: gutter}, nil)
+	return newRigOn(t, width, height, mux.Config{}, nil)
 }
 
-// newRigOn is a rig whose multiplexer has a configuration, and whose client reaches some hosts.
+// newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do. Its tests count rows, so
+// its shell is the plain one.
+func newRigWith(t *testing.T, width, height, gutter int) *rig {
+	t.Helper()
+	return newRigOn(t, width, height, mux.Config{Gutter: gutter, Shell: plainShell()}, nil)
+}
+
+// newRigOn is a rig whose multiplexer has a configuration, and whose client reaches some hosts. A configuration
+// that names no shell takes /bin/sh.
 func newRigOn(t *testing.T, width, height int, cfg mux.Config, hosts Hosts) *rig {
 	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	cfg.Shell, cfg.Scrollback = "/bin/sh", 500
+	if cfg.Shell == "" {
+		cfg.Shell = "/bin/sh"
+	}
+	cfg.Scrollback = 500
 	r.mux = mux.New(cfg)
 	t.Cleanup(r.mux.Close)
 	var err error
@@ -211,6 +219,26 @@ func (r *rig) windows() string {
 		}
 	}
 	return strings.Join(names, " ")
+}
+
+// plainShell is a shell that leaves the line to the terminal.
+func plainShell() string {
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		return "/bin/dash"
+	}
+	return "/bin/sh"
+}
+
+// historyFills waits until a pane keeps so many lines above its screen.
+func (r *rig) historyFills(pane *mux.Pane, lines int) {
+	r.t.Helper()
+	deadline := time.Now().Add(wait)
+	for pane.Info().History != lines {
+		if time.Now().After(deadline) {
+			r.t.Fatalf("the pane keeps %d lines of history, want %d:\n%s", pane.Info().History, lines, pane.Capture())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 }
 
 func (r *rig) eventually(cond func() bool, msg string) {

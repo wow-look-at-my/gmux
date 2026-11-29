@@ -145,6 +145,9 @@ func (m *Manager) host(name string) (*host, error) {
 	}
 	cfg.controlDir = m.o.ControlDir
 	if cfg.OwnMaster {
+		if err := checkMasterSocket(m.o.ControlDir, cfg.Name); err != nil {
+			return nil, err
+		}
 		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
 			return nil, err
 		}

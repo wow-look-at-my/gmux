@@ -295,13 +295,15 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		close(release)
 		paused := "pause " + pane
 		require.Eventually(t, func() bool {
+			// tmux can keep the notice, and an answer it queued behind the output, until a later command arrives.
+			require.NoError(t, l.client.Send(func([]Result) {}, Cmd{"display-message", "-p", "beat"}))
 			for _, note := range l.rec.noted() {
 				if note == paused {
 					return true
 				}
 			}
 			return false
-		}, wait, 10*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
+		}, wait, 100*time.Millisecond, "tmux pauses the pane of a reader that fell behind")
 		resync(t, l, f, pane)
 		checkFlood(t, f)
 	})

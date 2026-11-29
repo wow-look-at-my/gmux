@@ -5,6 +5,8 @@
 package hosts
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -58,21 +60,39 @@ func (h Host) Transport() link.Transport {
 		if dir == "" {
 			dir = DefaultControlDir()
 		}
-		// ssh fills in %C: a hash of the destination, short enough for a socket path.
 		t.Options = []string{
-			"-o", "ControlMaster=auto", "-o", "ControlPath=" + filepath.Join(dir, "%C"), "-o", "ControlPersist=60",
+			"-o", "ControlMaster=auto", "-o", "ControlPath=" + masterSocket(dir, h.Name), "-o", "ControlPersist=60",
 		}
 	}
 	return t
 }
 
+// maxMasterSocket is the longest path gmux gives ssh for the socket of a master.
+const maxMasterSocket = 86
+
+// masterSocket is the socket of the ssh master gmux owns for a host. ssh's
+// own %C is too long.
+func masterSocket(dir, host string) string {
+	sum := sha256.Sum256([]byte(host))
+	return filepath.Join(dir, hex.EncodeToString(sum[:8]))
+}
+
+// checkMasterSocket refuses a socket path that a host cannot take. ssh ends with no master when the path is too long.
+func checkMasterSocket(dir, host string) error {
+	socket := masterSocket(dir, host)
+	if len(socket) > maxMasterSocket {
+		return fmt.Errorf("the socket of the ssh master, %s, is %d bytes and a host takes %d: set XDG_RUNTIME_DIR to a shorter directory",
+			socket, len(socket), maxMasterSocket)
+	}
+	return nil
+}
+
 // DefaultControlDir is where gmux keeps the sockets of the ssh masters it owns: a directory only the user reads.
 func DefaultControlDir() string {
-	dir := os.Getenv("XDG_RUNTIME_DIR")
-	if dir == "" {
-		dir = filepath.Join(os.TempDir(), "gmux-"+strconv.Itoa(os.Getuid()))
+	if dir := os.Getenv("XDG_RUNTIME_DIR"); dir != "" {
+		return filepath.Join(dir, "gmux", "ssh")
 	}
-	return filepath.Join(dir, "gmux", "ssh")
+	return filepath.Join(os.TempDir(), "gmux-"+strconv.Itoa(os.Getuid()), "ssh")
 }
 
 // tmux is the tmux command on the host.

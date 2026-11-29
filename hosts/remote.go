@@ -39,6 +39,8 @@ type remote struct {
 	process           mux.Process
 	closed            bool
 	settleTimer       *time.Timer
+	// resyncs counts the resyncs tmux has not answered yet.
+	resyncs int
 
 	done     chan struct{}
 	finished bool
@@ -291,7 +293,16 @@ func (r *remote) resyncOn(c *tmuxctl.Client) {
 		cmds, parse = tmuxctl.Replay(pane), tmuxctl.ParseReplay
 	}
 	r.h.mu.Unlock()
-	_ = c.Send(func(results []tmuxctl.Result) {
+	r.mu.Lock()
+	r.resyncs++
+	r.mu.Unlock()
+	answered := func() {
+		r.mu.Lock()
+		r.resyncs--
+		r.mu.Unlock()
+	}
+	err := c.Send(func(results []tmuxctl.Result) {
+		answered()
 		screen, err := parse(results)
 		if err != nil {
 			r.h.logf("%s: cannot read %s again: %v", r.h.cfg.Name, pane, err)
@@ -299,6 +310,20 @@ func (r *remote) resyncOn(c *tmuxctl.Client) {
 		}
 		r.sink.Replace(mux.Snapshot{Cols: screen.Cols, Rows: screen.Rows, Bytes: screen.Bytes})
 	}, cmds...)
+	if err != nil {
+		// Nothing was sent, so no answer comes.
+		answered()
+	}
+}
+
+// paused is tmux's notice that it stopped sending the pane's output.
+func (r *remote) paused() {
+	r.mu.Lock()
+	busy := r.resyncs > 0
+	r.mu.Unlock()
+	if !busy {
+		r.resync()
+	}
 }
 
 // output is output of the program.
