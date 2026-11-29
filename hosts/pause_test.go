@@ -16,13 +16,13 @@ import (
 )
 
 // wideLines is how many lines wideFlood prints.
-const wideLines = 1500
+const wideLines = 10000
 
 // wideFlood prints numbered lines over a few seconds. The lines are wide. They fill the pipe to this server many
 // times over, and tmux has to hold what a reader that stands still does not take.
 var wideFlood = fmt.Sprintf(
 	`sleep 0.5; pad=$(printf '%%090d' 0); i=0; while [ $i -lt %d ]; do echo "L$i $pad"; i=$((i+1)); `+
-		`[ $((i %% 100)) -eq 0 ] && sleep 0.3; done; exec sleep 600`, wideLines)
+		`[ $((i %% 700)) -eq 0 ] && sleep 0.3; done; exec sleep 600`, wideLines)
 
 func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
@@ -33,7 +33,7 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 			Registry: func() (Registry, error) {
 				return Registry{Hosts: []Host{{Name: "t", Kind: "local", Tmux: srv.Tmux()}}}, nil
 			},
-			Owner: "one", Scrollback: 2000, PauseAfter: time.Second,
+			Owner: "one", Scrollback: 2 * wideLines, PauseAfter: time.Second,
 			Logf: func(format string, args ...any) {
 				mu.Lock()
 				defer mu.Unlock()
@@ -41,7 +41,8 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 			},
 		})
 		t.Cleanup(func() { manager.Shutdown(time.Second) })
-		m := newMux(t, manager)
+		m := mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 2 * wideLines, Hosts: manager})
+		t.Cleanup(m.Close)
 		s, err := m.NewSession(mux.SessionOptions{
 			Cols: 120, Rows: 20, Spawn: mux.Spawn{Host: "t", Command: []string{"sh", "-c", wideFlood}},
 		})
