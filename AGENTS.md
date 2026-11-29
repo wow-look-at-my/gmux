@@ -69,6 +69,6 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 ## Tests
 
 - Go tests start real shells on real ptys. `ui` tests drive a `Client` with no terminal and read frames back.
-- Tests that drive tmux run against the tmux on `PATH` and each binary in `GMUX_TEST_TMUX`. CI builds tmux 3.2a for it.
+- Tests that drive tmux run against the tmux on `PATH` and each binary in `GMUX_TEST_TMUX`. CI builds tmux 3.2a and 3.8 for it.
 - `client` and `cli` tests attach through `internal/ttytest`.
 - `dats/cli.dats` is the command-line contract. Each test gets a server of its own through `dats/with-socket.sh`, whose `tmuxhost` registers a host on a private tmux server.

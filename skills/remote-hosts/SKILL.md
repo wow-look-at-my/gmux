@@ -85,8 +85,10 @@ Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
 - A pause of your own sends `%pause` inside its own reply block.
 - tmux 3.2 stops reading a pane that a control client is behind on. tmux 3.4 checks `pause-after` only when new output arrives.
+- tmux 3.8 holds a notification back while it answers a command. The `%pause` of a resync's own pause then comes after the answer, like a pause tmux chose. A remote program ignores a `%pause` while a resync of it has no answer yet (`remote.paused`).
+- tmux 3.8 writes `#{window_layout}` as JSON for every client but a control client. Which still gets the layout with a checksum. gmux reads layouts through its control client alone.
 
 ## Tests
 
-- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a for it.
+- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a and 3.8 for it.
 - `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test.

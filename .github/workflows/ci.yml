@@ -21,16 +21,21 @@ jobs:
     runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     steps:
       - uses: actions/checkout@v4
-      # The tests drive a real tmux: the runner's own, and the oldest release gmux supports.
+      # The tests drive a real tmux: the runner's own, the oldest release gmux supports, and the release Homebrew installs.
       - uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/tmux-3.2a
           key: tmux-3.2a-${{ runner.os }}-${{ runner.arch }}
       - run: sh ci/tmux.sh 3.2a "${{ runner.temp }}/tmux-3.2a"
+      - uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.8
+          key: tmux-3.8-${{ runner.os }}-${{ runner.arch }}
+      - run: sh ci/tmux.sh 3.8 "${{ runner.temp }}/tmux-3.8"
       # gmux needs pseudo-terminals, which Windows does not have. The Windows payload stays in the set because the release build cannot read the build info of an executable built without it.
       - uses: wow-look-at-my/go-toolchain@lkgb
         env:
-          GMUX_TEST_TMUX: ${{ runner.temp }}/tmux-3.2a/bin/tmux
+          GMUX_TEST_TMUX: ${{ runner.temp }}/tmux-3.2a/bin/tmux:${{ runner.temp }}/tmux-3.8/bin/tmux
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
 
