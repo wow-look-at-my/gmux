@@ -16,6 +16,20 @@ var listCmd = &cobra.Command{
 	Short:   "List the sessions of the server",
 	Args:    cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
+		if listHost != "" {
+			// The tmux sessions of another host, which session attach --host or session mirror shows.
+			if err := start(socket()); err != nil {
+				return err
+			}
+			resp, err := server.Ask(socket(), server.Request{Op: server.OpRemoteSessions, Host: listHost})
+			if err != nil {
+				return err
+			}
+			if resp.Output != "" {
+				fmt.Fprintln(cmd.OutOrStdout(), resp.Output)
+			}
+			return nil
+		}
 		resp, err := server.Ask(socket(), server.Request{Op: server.OpList})
 		if err != nil {
 			return err
@@ -32,4 +46,9 @@ var listCmd = &cobra.Command{
 	},
 }
 
-func init() { sessionCmd.AddCommand(listCmd) }
+var listHost string
+
+func init() {
+	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the tmux sessions of this host instead")
+	sessionCmd.AddCommand(listCmd)
+}

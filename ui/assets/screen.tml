@@ -6,8 +6,11 @@
 	<Property name="tabs" type="record[]" default=""/>
 	<Property name="actions" type="record[]" default=""/>
 
-	<Property name="infoColumns" type="string" default="auto,*,auto,auto,auto,*,auto,auto,auto,auto,auto"/>
+	<Property name="infoColumns" type="string" default="auto,auto,*,auto,auto,auto,*,auto,auto,auto,auto,auto"/>
 	<Property name="mode" type="string" default=""/>
+	<Property name="host" type="string" default=""/>
+	<Property name="hostLook" type="string" default="chip"/>
+	<Property name="hostTip" type="string" default=""/>
 	<Property name="dir" type="string" default=""/>
 	<Property name="command" type="string" default=""/>
 	<Property name="size" type="string" default=""/>
@@ -118,26 +121,29 @@
 
 				<Panes id="panes" Grid.row="1"/>
 
-				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory
-				     and the clock longest. The directory's column is cut to the room there is. -->
-				<Grid id="bar-info" Grid.row="2" style="bar" columns="{infoColumns}" collapse="9,8,3,2,7,6,10">
+				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
+				     the clock and the host longest. The directory's column is cut to the room there is. -->
+				<Grid id="bar-info" Grid.row="2" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>
-					<Hit id="dir" action="copy-dir" Grid.column="1" style="chip" if="{dir}"
+					<Hit id="host" action="host-menu" Grid.column="1" style="{hostLook}" if="{host}" tooltip="{hostTip}">
+						<Text overflow="clip">{host}</Text>
+					</Hit>
+					<Hit id="dir" action="copy-dir" Grid.column="2" style="chip" if="{dir}"
 						tooltip="The pane's directory. Click to copy it">
 						<Text overflow="path">{dir}</Text>
 					</Hit>
-					<Box Grid.column="2" style="chip" if="{command}">
+					<Box Grid.column="3" style="chip" if="{command}">
 						<Text style="dim" overflow="clip">{command}</Text>
 					</Box>
-					<Box Grid.column="3" style="chip" if="{size}">
+					<Box Grid.column="4" style="chip" if="{size}">
 						<Text style="dim" overflow="clip">{size}</Text>
 					</Box>
-					<Box Grid.column="4" style="chip.note" if="{note}">
+					<Box Grid.column="5" style="chip.note" if="{note}">
 						<Text overflow="clip">{note}</Text>
 					</Box>
-					<Hit id="stat-cpu" action="stats" Grid.column="6" style="chip" if="{cpu}"
+					<Hit id="stat-cpu" action="stats" Grid.column="7" style="chip" if="{cpu}"
 						tooltip="Processor use of the whole host. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">CPU</Text>
@@ -145,28 +151,28 @@
 							<Text overflow="clip">{cpu}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-mem" action="stats" Grid.column="7" style="chip" if="{mem}"
+					<Hit id="stat-mem" action="stats" Grid.column="8" style="chip" if="{mem}"
 						tooltip="Memory in use. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">MEM</Text>
 							<Text overflow="clip">{mem}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-gpu" action="stats" Grid.column="8" style="chip" if="{gpu}"
+					<Hit id="stat-gpu" action="stats" Grid.column="9" style="chip" if="{gpu}"
 						tooltip="Graphics processor use. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">GPU</Text>
 							<Text overflow="clip">{gpu}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="stat-net" action="stats" Grid.column="9" style="chip" if="{net}"
+					<Hit id="stat-net" action="stats" Grid.column="10" style="chip" if="{net}"
 						tooltip="Network traffic, down and up. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">
 							<Text style="dim">NET</Text>
 							<Text overflow="clip">{net}</Text>
 						</Stack>
 					</Hit>
-					<Hit id="clock" action="clock" Grid.column="10" style="chip" if="{clock}"
+					<Hit id="clock" action="clock" Grid.column="11" style="chip" if="{clock}"
 						tooltip="Click to show the date">
 						<Text overflow="clip">{clock}</Text>
 					</Hit>
