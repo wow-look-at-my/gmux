@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/internal/tmuxtest"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
@@ -288,7 +289,8 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}
 		pane := floodPane(t, l, f)
 
-		// The reader holds still for longer than pause-after, so tmux stops sending the pane's output.
+		// The reader holds still for longer than pause-after, so tmux stops sending the pane's output. tmux reads the pane on only for a second client.
+		tmuxtest.On(t, bin, l.sock).Watch("gmux")
 		time.Sleep(2500 * time.Millisecond)
 		close(release)
 		paused := "pause " + pane

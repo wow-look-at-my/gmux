@@ -41,6 +41,25 @@
 	<Property name="promptValue" type="string" default=""/>
 	<Property name="promptCursor" type="int" default="0"/>
 
+	<Property name="formOpen" type="bool" default="false"/>
+	<Property name="formTitle" type="string" default=""/>
+	<Property name="formError" type="string" default=""/>
+	<Property name="formName" type="string" default=""/>
+	<Property name="formNameCursor" type="int" default="0"/>
+	<Property name="formDest" type="string" default=""/>
+	<Property name="formDestCursor" type="int" default="0"/>
+	<Property name="formVia" type="string" default=""/>
+	<Property name="formViaCursor" type="int" default="0"/>
+	<Property name="formTmux" type="string" default=""/>
+	<Property name="formTmuxCursor" type="int" default="0"/>
+	<Property name="formSession" type="string" default=""/>
+	<Property name="formSessionCursor" type="int" default="0"/>
+	<Property name="formSsh" type="string" default=""/>
+	<Property name="formSshCursor" type="int" default="0"/>
+	<Property name="formLocal" type="bool" default="false"/>
+	<Property name="formGmux" type="bool" default="false"/>
+	<Property name="formMaster" type="bool" default="false"/>
+
 	<Property name="helpOpen" type="bool" default="false"/>
 	<Property name="help" type="record[]" default=""/>
 
@@ -199,6 +218,61 @@
 				<Stack gap="1">
 					<Textbox id="prompt-input" action="prompt" value="{promptValue}" cursor="{promptCursor}" width="*"/>
 					<Text style="dim">enter accepts, esc cancels</Text>
+				</Stack>
+			</Popup>
+
+			<!-- A host, named or changed. Tab moves through it, and enter in a field saves it. -->
+			<Popup id="form" title="{formTitle}" style="menu" width="66" if="{formOpen}">
+				<Stack>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">name</Text>
+						<Textbox id="form-name" action="form-save" Grid.column="1" width="*" value="{formName}"
+							cursor="{formNameCursor}" placeholder="web"
+							tooltip="What you call the host. With nothing else set it is also the ssh destination"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">ssh destination</Text>
+						<Textbox id="form-dest" action="form-save" Grid.column="1" width="*" value="{formDest}"
+							cursor="{formDestCursor}" placeholder="the name"
+							tooltip="Where ssh connects, such as user@example.com. Your ssh config applies"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">or a command</Text>
+						<Textbox id="form-via" action="form-save" Grid.column="1" width="*" value="{formVia}"
+							cursor="{formViaCursor}" placeholder="docker exec -i box"
+							tooltip="A command that runs a command on the host, in place of ssh. Split at spaces"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">tmux command</Text>
+						<Textbox id="form-tmux" action="form-save" Grid.column="1" width="*" value="{formTmux}"
+							cursor="{formTmuxCursor}" placeholder="tmux"
+							tooltip="The tmux command on the host, such as tmux -L work. Split at spaces"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">tmux session</Text>
+						<Textbox id="form-session" action="form-save" Grid.column="1" width="*" value="{formSession}"
+							cursor="{formSessionCursor}" placeholder="gmux"
+							tooltip="The tmux session on the host that holds the windows gmux makes"/>
+					</Grid>
+					<Grid columns="16,*" gap="1">
+						<Text style="dim">ssh command</Text>
+						<Textbox id="form-ssh" action="form-save" Grid.column="1" width="*" value="{formSsh}"
+							cursor="{formSshCursor}" placeholder="ssh"
+							tooltip="The ssh command with options of yours, such as ssh -F ~/.ssh/work. Split at spaces"/>
+					</Grid>
+					<Checkbox id="form-local" action="form-toggle" label="it is this machine's own tmux" checked="{formLocal}"
+						tooltip="Reach the tmux of this machine, with no ssh"/>
+					<Checkbox id="form-gmux" action="form-toggle" label="a gmux there keeps the programs, not tmux"
+						checked="{formGmux}" tooltip="The host runs a gmux of its own, which you installed there"/>
+					<Checkbox id="form-master" action="form-toggle" label="gmux keeps an ssh master of its own for it"
+						checked="{formMaster}" tooltip="For a host whose ssh config sets no ControlMaster"/>
+					<Text style="failed" if="{formError}">{formError}</Text>
+					<Stack orientation="horizontal" gap="1">
+						<Button id="form-save" action="form-save" label="Save" variant="primary"
+							tooltip="Write the host to your hosts file"/>
+						<Button id="form-cancel" action="form-cancel" label="Cancel" tooltip="Change nothing"/>
+						<Text style="dim">tab moves, enter in a field saves, esc cancels</Text>
+					</Stack>
 				</Stack>
 			</Popup>
 

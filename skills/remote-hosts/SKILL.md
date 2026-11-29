@@ -70,6 +70,8 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
 - Floating panes cross only between a pair of gmux, since tmux has none (`tmuxctl/float.go`). `list-windows` expands `#{gmux_floats}` to `%N:X,Y,W,H` for each, the front one last, and `list-panes` lists them.
+- `#{gmux_gutter}` is the scrollbar column the far session keeps in each pane. The mirror keeps the same gutter, so its terminals are as wide as the programs' own. Without it a long line wraps one column later here than there.
+- A pane the far session shows in several windows is in each window's layout with one id. The mirror shows one pane in each (`mirrorLeaf` in `mux/mirror.go`). A mirror of tmux refuses a pane reported twice.
 - The server answers a control request before the protocol starts, so a session that is not there fails on the far side with its reason.
 - A mirror is saved in the state file as its host and its session there, and the next server shows it again.
 
@@ -85,7 +87,7 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 - `resize-window` sets `window-size manual` on that window.
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
 - A pause of your own sends `%pause` inside its own reply block.
-- tmux 3.2 stops reading a pane that a control client is behind on. tmux 3.4 checks `pause-after` only when new output arrives.
+- tmux stops reading a pane while every client attached to its session is a control client with output still queued. Alone, gmux therefore holds a program back and gets a `%pause` only by chance. tmux pauses a pane for gmux. This holds while another client keeps the pane read, such as a `tmux attach` on the host. It checks `pause-after` only when new output arrives.
 - tmux 3.8 holds a notification back while it answers a command. The `%pause` of a resync's own pause then comes after the answer, like a pause tmux chose. A remote program ignores a `%pause` while a resync of it has no answer yet (`remote.paused`).
 - tmux 3.8 keeps the `%pause` of a reader that fell behind until it writes something else to that client. The beat's command each second brings it out.
 - tmux 3.8 writes `#{window_layout}` as JSON for every client but a control client. Which still gets the layout with a checksum. gmux reads layouts through its control client alone.

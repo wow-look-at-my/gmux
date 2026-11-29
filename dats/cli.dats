@@ -360,6 +360,13 @@ tests:
 		stdout:
 			- "work\ninner got it\n1\n"
 
+	- desc: a mirror of a gmux session wraps a long line where that session does
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "inner\n79\n21\nmirror\n79\n21\n"
+
 	- desc: pane float starts a program over a session's window and gives it the keys
 	  cmd: dats/with-socket.sh 'gmux session new -d -s f && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && gmux pane send -t f -l typed && gmux pane send -t f Enter && shows f typed | grep -c "^typed"'
 	  exit: 0
