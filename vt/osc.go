@@ -104,10 +104,22 @@ func (s *Screen) setCwd(v string) {
 	s.cwd = u.Path
 }
 
-// clipboard decodes a set request of the form selection;base64.
+// clipboard decodes a request of the form selection;base64 that sets the clipboard, and hands on a question
+// about what it holds.
 func (s *Screen) clipboard(data []byte) {
-	_, payload, ok := bytes.Cut(data, []byte{';'})
-	if !ok || s.onClip == nil || string(payload) == "?" {
+	selection, payload, ok := bytes.Cut(data, []byte{';'})
+	if !ok {
+		return
+	}
+	if string(payload) == "?" {
+		// The answer names the selection, so only the letters of one go back to the program.
+		named := len(bytes.Trim(selection, "cpqs01234567")) == 0 && len(selection) <= 8
+		if s.onClipAsk != nil && named {
+			s.onClipAsk(string(selection), s.terminator())
+		}
+		return
+	}
+	if s.onClip == nil {
 		return
 	}
 	dec, err := base64.StdEncoding.DecodeString(string(payload))

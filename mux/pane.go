@@ -53,6 +53,8 @@ type Pane struct {
 	tapID     int
 	// focused is the clients whose terminal has the focus while this pane has it.
 	focused map[int]bool
+	// clipAsks are the questions about the clipboard that no terminal answered yet.
+	clipAsks []clipAsk
 
 	inMu     sync.Mutex
 	in       []byte
@@ -149,6 +151,8 @@ func (p *Pane) bind(screen *vt.Screen) {
 	screen.OnBell(p.bell)
 	screen.OnTitle(func(string) { p.tell(Event{Kind: Changed}) })
 	screen.OnClipboard(func(data []byte) { p.tell(Event{Kind: Clipboard, Text: string(data)}) })
+	// The clipboard is the terminal's on every host: tmux there keeps a program's question to itself.
+	screen.OnClipboardAsk(p.askClipboard)
 	screen.OnProgress(func(vt.Progress) { p.tell(Event{Kind: Changed}) })
 	screen.OnNotify(func(title, body string) {
 		p.mark()

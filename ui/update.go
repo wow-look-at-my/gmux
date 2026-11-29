@@ -42,6 +42,9 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 	case clipboardMsg:
 		c.clip = msg.text
 		p.Copy(msg.text)
+	case clipAskMsg:
+		c.askClipboard(p, msg.pane)
+		p.Unchanged()
 	case disarmMsg:
 		c.disarm()
 	case menuRestMsg:

@@ -77,6 +77,7 @@ type Screen struct {
 	onBell     func()
 	onTitle    func(string)
 	onClip     func([]byte)
+	onClipAsk  func(selection, end string)
 	reply      []byte
 
 	version uint64
@@ -249,6 +250,9 @@ func (s *Screen) OnTitle(fn func(string)) { s.onTitle = fn }
 
 // OnClipboard sets the function that receives decoded clipboard set requests.
 func (s *Screen) OnClipboard(fn func(data []byte)) { s.onClip = fn }
+
+// OnClipboardAsk sets the function called when a program asks what the clipboard holds.
+func (s *Screen) OnClipboardAsk(fn func(selection, end string)) { s.onClipAsk = fn }
 
 // SetClusters says whether the terminal that shows the screen measures text
 // by grapheme cluster.
