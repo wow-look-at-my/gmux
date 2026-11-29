@@ -36,10 +36,19 @@ func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 // shows waits until the active pane's screen holds text.
 func shows(t *testing.T, m *Mux, s *Session, text string) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		pane := m.ActivePane(s)
-		return pane != nil && strings.Contains(pane.Capture(), text)
-	}, wait, 5*time.Millisecond, "the pane never showed %q", text)
+	if assert.Eventually(t, func() bool { return strings.Contains(screenText(m, s), text) }, wait, 5*time.Millisecond) {
+		return
+	}
+	t.Fatalf("the pane never showed %q. It shows:\n%s", text, screenText(m, s))
+}
+
+// screenText is the active pane's screen as one text. A long line that wrapped at the pane's edge is whole in it.
+func screenText(m *Mux, s *Session) string {
+	pane := m.ActivePane(s)
+	if pane == nil {
+		return ""
+	}
+	return strings.ReplaceAll(pane.Capture(), "\n", "")
 }
 
 func typeLine(m *Mux, s *Session, line string) {

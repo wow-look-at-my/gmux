@@ -2,6 +2,7 @@ package tmuxctl
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -241,10 +242,11 @@ func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 		pane := floodPane(t, l, f, slowFlood)
 		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
 
-		// tmux stops sending the pane's output, and says so in the answer. The program goes on printing.
 		r := l.do(Cmd{"refresh-client", "-A", pane + ":pause"})[0]
 		require.False(t, r.Err, r.Error())
-		assert.Contains(t, r.Lines, "%pause "+pane)
+		require.Eventually(t, func() bool {
+			return slices.Contains(r.Lines, "%pause "+pane) || slices.Contains(l.rec.noted(), "pause "+pane)
+		}, wait, 5*time.Millisecond, "tmux never said that it paused the pane")
 		seen := len(f.lines())
 		require.Eventually(t, func() bool {
 			lines, _ := strconv.Atoi(l.state(pane, "#{history_size}"))

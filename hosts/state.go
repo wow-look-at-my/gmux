@@ -103,7 +103,7 @@ func (n notes) Notify(name, rest string) {
 		// tmux stopped sending a pane's output to a reader that fell behind. A resync reads it again and goes on.
 		if number, ok := tmuxctl.PaneID(strings.TrimSpace(rest)); ok {
 			if r := n.h.byNumber(number); r != nil {
-				r.resync()
+				r.paused()
 			}
 		}
 	case "window-close", "unlinked-window-close":

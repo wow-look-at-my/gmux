@@ -62,7 +62,7 @@ func TestAResyncReadsThePaneOnce(t *testing.T) {
 
 		before := sink.count()
 		backend.(*remote).resync()
-		require.Eventually(t, func() bool { return sink.count() == before+1 }, wait, tick, "the resync read no screen")
+		require.Eventually(t, func() bool { return sink.count() > before }, wait, tick, "the resync read no screen")
 		require.Never(t, func() bool { return sink.count() > before+1 }, time.Second, tick,
 			"the pause of a resync started another resync")
 	})
