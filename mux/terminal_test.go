@@ -30,7 +30,8 @@ func write(p *Pane, text string) {
 	p.screen.Write([]byte(text))
 }
 
-func events(m *Mux) func() []Event {
+// record keeps every event the multiplexer sends.
+func record(m *Mux) func() []Event {
 	var mu sync.Mutex
 	var got []Event
 	m.Watch(func(e Event) {
@@ -58,7 +59,7 @@ func kinds(all []Event, kind EventKind) []Event {
 func TestAPaneSignalsOutward(t *testing.T) {
 	m := newMux(t)
 	s, pane := catSession(t, m)
-	seen := events(m)
+	seen := record(m)
 
 	write(pane, "\x07\x1b]9;build done\x07\x1b]777;notify;make;ok\x07\x1b]9;4;1;40\x07")
 	assert.Len(t, kinds(seen(), Bell), 1)
