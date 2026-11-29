@@ -42,7 +42,8 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
  ≡  work  1:sh ×  2:logs ×  +                                  □  ─
 ```
 
-- `≡` opens the menu: new window, split right, split down, close the pane, sessions, hosts, detach, stop gmux, keys. Its "Pane…" item opens the menu of the pane in focus: float, move, show elsewhere, zoom, scroll back, copy and paste. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
+- `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
+- In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
 - `×` on a tab closes that tab's window. `+` adds a window.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -104,7 +105,7 @@ gmux pane share -t build --to work  # show it in a new window of work as well
 
 A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. tmux on the host keeps the program alive in between. The host needs tmux 3.2 or later and nothing else: gmux installs and uploads nothing there.
 
-Everything about hosts is in the menus. "Hosts…" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A host's menu starts a session or a pane there, shows its tmux sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux…" in the main menu ends the server, and can leave the remote programs running.
+Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. The submenu of a host starts a session or a pane there, shows its tmux sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
 
 The same from a shell:
 
@@ -121,7 +122,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 - gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
-- "On a host…" in the menus lists "New window on…", "Split right on…", "Split down on…", "Float a new pane on…" and "New session on…". These pick the host of a new pane. A new pane otherwise runs where the pane in focus runs.
+- Under each line that makes a pane is one that picks its host: "New window on", "Split right on", "Split down on", "Float a new pane on" and "New session on". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
 
 ## Platforms

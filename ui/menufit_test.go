@@ -57,7 +57,7 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	r.keys("esc")
 
 	// The menu of a pane and the menu of the sessions open by themselves too.
-	r.click(input.ButtonRight, 10, 5)
+	r.click(input.ButtonRight, 10, 2)
 	assert.Contains(t, r.menuLabels(), "Close pane", "the right button in a pane opens the lines of the pane")
 	r.whole("pane menu")
 	r.keys("esc")

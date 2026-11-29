@@ -95,12 +95,12 @@ type Client struct {
 	anchorX, anchorY int
 	anchored         bool
 	// menu is the open menu and the submenus open from it, or nil.
-	menu *tml.Cascade
-	ask  *prompt
-	form             *hostForm
-	stopServer       func(keepRemote bool)
-	help             bool
-	note             string
+	menu       *tml.Cascade
+	ask        *prompt
+	form       *hostForm
+	stopServer func(keepRemote bool)
+	help       bool
+	note       string
 	// noteUntil is when the note leaves the bar.
 	noteUntil time.Time
 	// statsOpen is set while the host's readings show in detail over the window.
