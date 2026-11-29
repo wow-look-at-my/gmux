@@ -4,6 +4,7 @@
 package vt
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -32,7 +33,8 @@ func (s *Screen) Animation(key uint32, after uint64) []PictureStep {
 	for first > 0 && steps[first-1].Seq > after {
 		first--
 	}
-	return steps[first:len(steps):len(steps)]
+	// The last step can change in its place, so the caller gets steps of its own.
+	return slices.Clone(steps[first:])
 }
 
 // keys writes the keys a command has out of names, each after a comma.
