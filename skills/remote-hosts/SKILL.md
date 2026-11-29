@@ -90,6 +90,7 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 - tmux stops reading a pane while every client attached to its session is a control client with output still queued. Alone, gmux therefore holds a program back and gets a `%pause` only by chance. tmux pauses a pane for gmux. This holds while another client keeps the pane read, such as a `tmux attach` on the host. It checks `pause-after` only when new output arrives.
 - tmux 3.8 holds a notification back while it answers a command. The `%pause` of a resync's own pause then comes after the answer, like a pause tmux chose. A remote program ignores a `%pause` while a resync of it has no answer yet (`remote.paused`).
 - tmux 3.8 keeps the `%pause` of a reader that fell behind until it writes something else to that client. The beat's command each second brings it out.
+- tmux queues the answer to a command behind the output a slow reader has not taken. When it then pauses the pane, tmux 3.4 and tmux 3.8 keep that answer, and the `%pause` after it, until a later command arrives. A client that waits for one answer before it sends again never gets it. The beat waits for none.
 - tmux 3.8 writes `#{window_layout}` as JSON for every client but a control client. Which still gets the layout with a checksum. gmux reads layouts through its control client alone.
 
 ## Tests
