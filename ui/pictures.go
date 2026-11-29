@@ -58,6 +58,7 @@ func (c *Client) syncPictures(p *tml.Program) {
 			// A program that sends none draws none: the panes are told, and their programs draw without.
 			pics.on = false
 			c.mux.SetPictures(false)
+			c.say(p, "this build sends no pictures to the terminal")
 			return
 		}
 		pics.send = sender.Graphics
