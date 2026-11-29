@@ -65,6 +65,9 @@ func NewServer(t testing.TB, bin string) *Server {
 	return s
 }
 
+// On is the tmux server that a test already runs on a socket. The test that started it ends it.
+func On(t testing.TB, bin, socket string) *Server { return &Server{t: t, Bin: bin, Socket: socket} }
+
 // Tmux is the command that reaches the server.
 func (s *Server) Tmux() []string { return []string{s.Bin, "-S", s.Socket, "-f", "/dev/null"} }
 

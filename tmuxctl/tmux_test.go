@@ -167,11 +167,10 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 			"plain", "a b", "it's", `double "quotes"`, "semi;colon ;", "$HOME and ~", "{braces}", `back\slash`,
 			"tab\there", "héllo wörld €", "#{pane_id} ## #", "-dash", "--", "%1:pause",
 		} {
-			// An option stores the word as tmux read it, and show-options -v prints it
-			// back as it is stored.
+			// A buffer keeps the word as tmux read it, and prints it back unchanged.
 			got := l.do(
-				Cmd{"set-option", "-t", l.session, "@word", word},
-				Cmd{"show-options", "-v", "-t", l.session, "@word"},
+				Cmd{"set-buffer", "-b", "word", "--", word},
+				Cmd{"show-buffer", "-b", "word"},
 			)
 			require.False(t, got[0].Err, got[0].Error())
 			assert.Equal(t, []string{word}, got[1].Lines, word)
