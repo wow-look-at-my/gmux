@@ -103,7 +103,10 @@ func (n notes) Notify(name, rest string) {
 		// tmux stopped sending a pane's output to a reader that fell behind. A resync reads it again and goes on.
 		if number, ok := tmuxctl.PaneID(strings.TrimSpace(rest)); ok {
 			if r := n.h.byNumber(number); r != nil {
+<<<<<<< HEAD
 				n.h.logf("%s: tmux paused the pane %s, which this server fell behind on: reading it again", n.h.cfg.Name, strings.TrimSpace(rest))
+=======
+>>>>>>> origin/master
 				r.resync()
 			}
 		}

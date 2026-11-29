@@ -69,8 +69,11 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
 - Floating panes cross only between a pair of gmux, since tmux has none (`tmuxctl/float.go`). `list-windows` expands `#{gmux_floats}` to `%N:X,Y,W,H` for each, the front one last, and `list-panes` lists them.
+<<<<<<< HEAD
 - `#{gmux_gutter}` is the scrollbar column the far session keeps in each pane. The mirror keeps the same gutter, so its terminals are as wide as the programs' own. Without it a long line wraps one column later here than there.
 - A pane the far session shows in several windows is in each window's layout with one id. The mirror shows one pane in each (`mirrorLeaf` in `mux/mirror.go`). A mirror of tmux refuses a pane reported twice.
+=======
+>>>>>>> origin/master
 - The server answers a control request before the protocol starts, so a session that is not there fails on the far side with its reason.
 - A mirror is saved in the state file as its host and its session there, and the next server shows it again.
 

@@ -1,13 +1,19 @@
 package mux
 
 import (
+<<<<<<< HEAD
 	"slices"
+=======
+>>>>>>> origin/master
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+<<<<<<< HEAD
 	"github.com/wow-look-at-my/go-tmux/layout"
+=======
+>>>>>>> origin/master
 )
 
 func TestAPaneSharedWithAnotherSessionRunsOneProgramAtTheSmallerSize(t *testing.T) {
@@ -59,6 +65,7 @@ func TestASharedPaneOutlivesASessionThatShowsItAndLeavesWithItsProgram(t *testin
 	}, wait, 5*time.Millisecond, "the program's end takes the pane out of every window")
 }
 
+<<<<<<< HEAD
 func TestClosingAWindowLeavesASharedPaneRunningInTheOthers(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{Name: "a"})
@@ -76,6 +83,8 @@ func TestClosingAWindowLeavesASharedPaneRunningInTheOthers(t *testing.T) {
 	shows(t, m, s, "still-8")
 }
 
+=======
+>>>>>>> origin/master
 func TestASharedPaneIsSavedOnceAndComesBackInEachWindow(t *testing.T) {
 	m := newKeyedMux(t, &keyedHosts{})
 	a, err := m.NewSession(SessionOptions{Name: "a", Spawn: Spawn{Host: "web"}})

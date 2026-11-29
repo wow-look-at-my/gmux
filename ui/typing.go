@@ -17,14 +17,22 @@ const idTyping = "typing"
 // focus changed what it shows.
 func (c *Client) typeKey(pane *mux.Pane, key tml.Key) bool {
 	changed := pane.Key(key)
+<<<<<<< HEAD
 	for _, other := range c.typedWith(pane) {
 		other.Key(key)
+=======
+	for _, other := range c.mux.TypedBy(pane) {
+		if other != pane {
+			other.Key(key)
+		}
+>>>>>>> origin/master
 	}
 	return changed
 }
 
 // paste pastes text into the pane in focus and into every pane typed into with it.
 func (c *Client) paste(pane *mux.Pane, text string) {
+<<<<<<< HEAD
 	pane.Paste(text)
 	for _, other := range c.typedWith(pane) {
 		other.Paste(text)
@@ -47,6 +55,13 @@ func (c *Client) typedWith(pane *mux.Pane) []*mux.Pane {
 	return others
 }
 
+=======
+	for _, target := range c.mux.TypedBy(pane) {
+		target.Paste(text)
+	}
+}
+
+>>>>>>> origin/master
 // toggleTyping puts the pane in focus among the panes that take each other's keys, or takes it out.
 func (c *Client) toggleTyping(p *tml.Program) {
 	pane := c.mux.ActivePane(c.session)
