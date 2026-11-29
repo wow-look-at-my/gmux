@@ -95,7 +95,9 @@ func attach(cmd *cobra.Command, req server.Request) error {
 	if os.Getenv(client.NestEnv) != "" {
 		return errNested
 	}
-	req.Light = os.Getenv("GMUX_THEME") == "light"
+	// GMUX_THEME fixes the bars to light or dark. Without it they follow the terminal.
+	theme := os.Getenv("GMUX_THEME")
+	req.Light, req.FixedTheme = theme == "light", theme == "light" || theme == "dark"
 	resp, err := client.Attach(socket(), req, terminal())
 	if err != nil {
 		return err
