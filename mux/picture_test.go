@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 
@@ -150,7 +151,7 @@ func TestAProgramReadsThePixelsOfItsTerminal(t *testing.T) {
 	typeLine(m, s, `printf '\033[14t'; cat -v`)
 	pane := m.ActivePane(s)
 	info := pane.Info()
-	shows(t, m, s, "^[[4;"+itoa(info.Rows*18)+";"+itoa(info.Cols*9)+"t")
+	shows(t, m, s, "^[[4;"+strconv.Itoa(info.Rows*18)+";"+strconv.Itoa(info.Cols*9)+"t")
 	backend := pane.backend.(*localBackend)
 	backend.size.Lock()
 	defer backend.size.Unlock()
