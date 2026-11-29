@@ -102,6 +102,7 @@ type Screen struct {
 
 	gfx      graphics
 	identity string
+	pointer  string
 
 	parser
 }
@@ -152,6 +153,7 @@ func (s *Screen) reset() {
 	}
 	s.parser = parser{osc: s.parser.osc[:0]}
 	s.gfx.clear()
+	s.pointer = ""
 }
 
 func clearGrid(g *grid, st Style) {

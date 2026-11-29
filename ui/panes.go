@@ -437,6 +437,7 @@ var attrPairs = []struct {
 }{
 	{vt.Bold, cell.Bold}, {vt.Faint, cell.Faint}, {vt.Italic, cell.Italic}, {vt.Underline, cell.Underline},
 	{vt.Blink, cell.Blink}, {vt.Reverse, cell.Reverse}, {vt.Strikethrough, cell.Strikethrough},
+	{vt.Overline, cell.Overline},
 }
 
 func colour(src vt.Color) cell.Color {

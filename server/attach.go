@@ -132,11 +132,13 @@ func exitName(outcome ui.Outcome) string {
 // lookup reads a variable from an environment given as a list.
 func lookup(env []string) func(string) string {
 	return func(name string) string {
+		// The last entry of a name stands, as it does for a program started with the environment.
+		found := ""
 		for _, entry := range env {
 			if value, ok := strings.CutPrefix(entry, name+"="); ok {
-				return value
+				found = value
 			}
 		}
-		return ""
+		return found
 	}
 }
