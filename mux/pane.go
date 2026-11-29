@@ -51,6 +51,8 @@ type Pane struct {
 	link      LinkInfo
 	taps      map[int]func([]byte)
 	tapID     int
+	// focused is the clients whose terminal has the focus while this pane has it.
+	focused map[int]bool
 
 	inMu     sync.Mutex
 	in       []byte
@@ -125,7 +127,7 @@ func (m *Mux) newPane(w *Window, cols, rows int, startDir, command string) *Pane
 		startDir: startDir, command: command, inSignal: make(chan struct{}, 1),
 	}
 	p.setWindows(w)
-	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback})
+	p.screen = vt.New(cols, rows, vt.Options{Scrollback: m.cfg.Scrollback, Codepoints: m.codepoints()})
 	p.bind(p.screen)
 	return p
 }
@@ -142,6 +144,12 @@ func (p *Pane) bind(screen *vt.Screen) {
 	screen.OnBell(p.bell)
 	screen.OnTitle(func(string) { p.tell(Event{Kind: Changed}) })
 	screen.OnClipboard(func(data []byte) { p.tell(Event{Kind: Clipboard, Text: string(data)}) })
+	screen.OnProgress(func(vt.Progress) { p.tell(Event{Kind: Changed}) })
+	screen.OnNotify(func(title, body string) {
+		p.mark()
+		p.tell(Event{Kind: Notify, Pane: p, Title: title, Text: body})
+	})
+	p.mux.describe(screen)
 	screen.OnReply(nil)
 	if p.backend != nil && p.backend.Answers() {
 		screen.OnReply(p.Input)
@@ -202,8 +210,14 @@ func (m *Mux) output(p *Pane) {
 	}
 }
 
-// bell marks the pane's window when it rings out of sight.
+// bell rings the terminals that show the session, and marks the pane's window when it rings out of sight.
 func (p *Pane) bell() {
+	p.tell(Event{Kind: Bell})
+	p.mark()
+}
+
+// mark marks the window of a pane that wants attention while nobody looks at it.
+func (p *Pane) mark() {
 	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && !ws[0].bell.Swap(true) {
 		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
 	}
@@ -277,7 +291,10 @@ func (p *Pane) Input(b []byte) {
 // pane's lock.
 func (p *Pane) keyModes() keys.Modes {
 	modes := p.screen.Modes()
-	return keys.Modes{AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR}
+	return keys.Modes{
+		AppCursor: modes.AppCursor, BracketedPaste: modes.BracketedPaste, MouseSGR: modes.MouseSGR,
+		Keyboard: modes.Keyboard,
+	}
 }
 
 // Key sends a key press to the program, and returns the view to the live screen. It reports whether that changed
@@ -290,6 +307,12 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 		return false
 	}
 	modes := p.keyModes()
+	if key.Action == input.Release || key.Modifier() {
+		// Such a key types nothing, so the view stays where it is.
+		p.mu.Unlock()
+		p.Input(keys.Encode(key, modes))
+		return false
+	}
 	changed = p.offset != 0 || p.sel.on
 	p.offset = 0
 	p.sel = selection{}
@@ -417,6 +440,11 @@ type PaneInfo struct {
 	// Offset is how far back the view is scrolled, and History how far it could be.
 	Offset  int
 	History int
+	// Exit is the status of the last command, where a shell reported one. Exited is false while a command runs.
+	Exit   int
+	Exited bool
+	// Keyboard is the flags of the kitty keyboard protocol the program asked for.
+	Keyboard int
 	// Host is where the program runs. Empty is this machine.
 	Host string
 	// Link is the state of the connection to the host, since a time, with the last thing it said.
@@ -434,6 +462,8 @@ func (p *Pane) Info() PaneInfo {
 		Cols: p.cols, Rows: p.rows, Offset: p.offset, History: p.screen.HistoryLen(),
 		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message,
 	}
+	info.Exit, info.Exited = p.screen.Exit()
+	info.Keyboard = p.screen.Modes().Keyboard
 	if info.Command == "" {
 		info.Command = p.command
 	}

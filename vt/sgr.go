@@ -4,7 +4,7 @@ package vt
 // sgr applies the parameters of an SGR sequence to the current style.
 func (s *Screen) sgr() {
 	if s.nparams == 0 {
-		s.style = Style{}
+		s.resetStyle()
 		return
 	}
 	st := &s.style
@@ -17,7 +17,7 @@ func (s *Screen) sgr() {
 		subs := s.params[i+1 : j]
 		switch {
 		case p <= 0:
-			*st = Style{}
+			s.resetStyle()
 		case p == 1:
 			st.Attrs |= Bold
 		case p == 2:
@@ -25,9 +25,13 @@ func (s *Screen) sgr() {
 		case p == 3:
 			st.Attrs |= Italic
 		case p == 4:
-			if len(subs) > 0 && subs[0] == 0 {
+			st.Attrs = st.Attrs.withStroke(StrokeDefault)
+			switch {
+			case len(subs) > 0 && subs[0] == 0:
 				st.Attrs &^= Underline
-			} else {
+			case len(subs) > 0:
+				st.Attrs = (st.Attrs | Underline).withStroke(Stroke(min(max(subs[0], 1), int32(StrokeDashed))))
+			default:
 				st.Attrs |= Underline
 			}
 		case p == 5 || p == 6:
@@ -39,13 +43,15 @@ func (s *Screen) sgr() {
 		case p == 9:
 			st.Attrs |= Strikethrough
 		case p == 21:
-			st.Attrs |= Underline
+			st.Attrs = (st.Attrs | Underline).withStroke(StrokeDouble)
 		case p == 22:
 			st.Attrs &^= Bold | Faint
 		case p == 23:
 			st.Attrs &^= Italic
 		case p == 24:
-			st.Attrs &^= Underline
+			st.Attrs = (st.Attrs &^ Underline).withStroke(StrokeDefault)
+		case p == 59:
+			s.setStrokeColor(0)
 		case p == 25:
 			st.Attrs &^= Blink
 		case p == 27:
@@ -78,6 +84,8 @@ func (s *Screen) sgr() {
 				st.Fg = c
 			} else if ok && p == 48 {
 				st.Bg = c
+			} else if ok {
+				s.setStrokeColor(c)
 			}
 		}
 		i = j

@@ -61,6 +61,34 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - A program that asks for the mouse gets it, and shift takes it back.
 - A narrower pane rewraps its text, and a wider one joins the lines again.
 
+## The terminal around gmux
+
+gmux works with the terminal that shows it. [Ghostty](https://ghostty.org) (MIT) does all of this, and each part works alone on a terminal that does less.
+
+- The window takes the name of the pane in focus, and learns its directory, so a new tab of the terminal opens there.
+- A notification or a progress report from a program in a pane goes out to the terminal. So does the bell.
+- A program that asks for the kitty keyboard protocol gets it: `shift+enter`, a distinct escape, keys that come up.
+- A pane hears when the terminal window gains or loses the focus.
+- The bars follow the terminal's light or dark scheme. `GMUX_THEME=light` or `GMUX_THEME=dark` fixes them.
+- A program that asks for the terminal's colours gets the real ones.
+- A link a program prints stays a link, and an underline keeps its shape and colour.
+
+A shell that marks its prompts gets more. The information row shows how the last command ended.
+
+| Key | Does |
+| --- | --- |
+| `ctrl+b shift+up` | go to the prompt before |
+| `ctrl+b shift+down` | go to the prompt after |
+| `ctrl+b y` | copy the last command's output |
+
+```bash
+gmux ghostty config >> ~/.config/ghostty/config
+```
+
+That adds key bindings to Ghostty that make its own shortcuts act on gmux. This covers `super+t` for a new window, `super+d` to split, `super+w` to close the pane, `super+1` to `super+9` for a window by number. Outside gmux those keys do nothing useful.
+
+A pane's `TERM` is `gmux-256color`, an entry gmux compiles with `tic` when its server starts. A host you reach over ssh does not have the entry. Set `GMUX_TERM=xterm-256color` before the server starts to use the entry every host has.
+
 ## Scripting
 
 ```bash
@@ -95,8 +123,6 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 ## Platforms
 
 The binary is one portable executable. It is tested on Linux. The macOS side has not been run, and the host readings need `/proc`, so the bars leave them out there. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
-
-`GMUX_THEME=light` draws the bars for a terminal with a light background.
 
 ## Build
 
