@@ -204,7 +204,7 @@ func (h *host) prepare(c *tmuxctl.Client, session string) {
 		}
 		h.claim(c, session, r[3].Lines)
 	},
-		tmuxctl.Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"},
+		tmuxctl.Cmd{"refresh-client", "-f", "ignore-size," + h.m.o.pauseFlag()},
 		tmuxctl.Cmd{"set-option", "-t", session, "history-limit", strconv.Itoa(h.m.o.Scrollback)},
 		tmuxctl.Cmd{"set-option", "-t", session, "destroy-unattached", "off"},
 		tmuxctl.Cmd{"list-windows", "-t", session, "-F", windowFormat},

@@ -40,6 +40,16 @@ type Options struct {
 	ControlDir string
 	// BeatLimit is how long a host may stay silent before its connection counts as dead. Zero is a default.
 	BeatLimit time.Duration
+	// PauseAfter is how old the output tmux holds for this server may get before tmux pauses the pane. tmux counts whole seconds.
+	PauseAfter time.Duration
+}
+
+// pauseAfter is the default of Options.PauseAfter.
+const pauseAfter = 5 * time.Second
+
+// pauseFlag is the client flag that sets how soon tmux pauses a pane this server falls behind on.
+func (o Options) pauseFlag() string {
+	return "pause-after=" + strconv.Itoa(max(1, int(o.PauseAfter/time.Second)))
 }
 
 // defaultScrollback is the history a host keeps for each program when Options.Scrollback is zero.
@@ -75,6 +85,9 @@ func New(o Options) *Manager {
 	}
 	if o.BeatLimit <= 0 {
 		o.BeatLimit = beatLimit
+	}
+	if o.PauseAfter <= 0 {
+		o.PauseAfter = pauseAfter
 	}
 	return &Manager{o: o, hosts: map[string]*host{}}
 }

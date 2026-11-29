@@ -6,6 +6,7 @@ package mux
 import (
 	"errors"
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
@@ -60,6 +61,8 @@ type Mirror struct {
 type Structure struct {
 	Windows []MirrorWindow
 	Active  int
+	// Gutter is the columns at the right edge of each pane that its terminal there does not use. tmux has none.
+	Gutter int
 }
 
 // MirrorWindow is one window tmux reports. The ids of Layout's panes are their numbers in tmux.
@@ -149,7 +152,8 @@ func (m *Mux) SetStructure(s *Session, st Structure) error {
 	for _, w := range s.windows {
 		old[w.key] = w
 	}
-	used := map[int]bool{}
+	s.gutter = max(0, st.Gutter)
+	used := map[int][]*Window{}
 	var windows []*Window
 	for _, mw := range st.Windows {
 		w, err := m.mirrorWindow(s, old[mw.Key], mw, used)
@@ -161,9 +165,13 @@ func (m *Mux) SetStructure(s *Session, st Structure) error {
 	}
 	var gone []*Pane
 	for n, p := range s.mirror.panes {
-		if !used[n] {
+		// A window that failed shows no pane.
+		shown := slices.DeleteFunc(slices.Clone(used[n]), func(w *Window) bool { return !slices.Contains(windows, w) })
+		if len(used[n]) == 0 {
 			gone = append(gone, p)
 			delete(s.mirror.panes, n)
+		} else if len(shown) > 0 {
+			p.setWindows(shown...)
 		}
 	}
 	if w := s.mirror.waiting; w != nil && len(windows) > 0 {
@@ -193,7 +201,7 @@ func (m *Mux) SetStructure(s *Session, st Structure) error {
 }
 
 // mirrorWindow makes or updates one window of a mirrored session. The caller holds the lock.
-func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]bool) (*Window, error) {
+func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int][]*Window) (*Window, error) {
 	if w == nil {
 		m.nextID.window++
 		w = &Window{ID: m.nextID.window, key: mw.Key, session: s, panes: map[layout.ID]*Pane{}}
@@ -211,7 +219,7 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 	}
 	var floats []floating
 	for _, f := range mw.Floats {
-		p, err := m.mirrorLeaf(s, w, f.Pane, f.Rect.W-2*floatBorder, f.Rect.H-2*floatBorder, panes, used)
+		p, err := m.mirrorLeaf(s, w, f.Pane, f.Rect.W-2*floatBorder-s.gutter, f.Rect.H-2*floatBorder, panes, used)
 		if err != nil {
 			return nil, err
 		}
@@ -236,9 +244,9 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 
 // mirrorCells relabels the cells of a tmux layout from pane numbers to the panes that show them, and makes the
 // panes that are new. The caller holds the lock.
-func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int]bool) (layout.Cell, error) {
+func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int][]*Window) (layout.Cell, error) {
 	if len(c.Kids) == 0 {
-		p, err := m.mirrorLeaf(s, w, int(c.ID), c.W, c.H, panes, used)
+		p, err := m.mirrorLeaf(s, w, int(c.ID), c.W-s.gutter, c.H, panes, used)
 		if err != nil {
 			return c, err
 		}
@@ -257,12 +265,19 @@ func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout
 }
 
 // mirrorLeaf is the pane that shows the pane numbered n in tmux, made when it is new, and counted in a window's
-// panes. The caller holds the lock.
-func (m *Mux) mirrorLeaf(s *Session, w *Window, n, cols, rows int, panes map[layout.ID]*Pane, used map[int]bool) (*Pane, error) {
-	if used[n] {
-		return nil, fmt.Errorf("tmux reported the pane %s twice", paneKey(n))
+// panes. used holds the windows that show each pane so far. tmux has a pane in one window. A gmux host can show one
+// pane in several, and then one pane here shows in each. The caller holds the lock.
+func (m *Mux) mirrorLeaf(s *Session, w *Window, n, cols, rows int, panes map[layout.ID]*Pane, used map[int][]*Window) (*Pane, error) {
+	if before := used[n]; len(before) > 0 {
+		p := s.mirror.panes[n]
+		if s.mirror.Floats == nil || slices.Contains(before, w) || p == nil {
+			return nil, fmt.Errorf("tmux reported the pane %s twice", paneKey(n))
+		}
+		used[n] = append(before, w)
+		panes[layout.ID(p.ID)] = p
+		return p, nil
 	}
-	used[n] = true
+	used[n] = []*Window{w}
 	p := s.mirror.panes[n]
 	if p == nil {
 		var err error
