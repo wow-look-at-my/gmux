@@ -149,6 +149,13 @@ func (p *Pane) Pictures(known func(key uint32) bool) []vt.Picture {
 	return found
 }
 
+// Pointer is the shape the pane's program asked the mouse pointer to take over it, or "" for the terminal's own.
+func (p *Pane) Pointer() string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.screen.Pointer()
+}
+
 // maxPictureFile is the largest file a program may leave a picture in.
 const maxPictureFile = 256 << 20
 

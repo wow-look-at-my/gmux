@@ -50,6 +50,8 @@ func (s *Screen) dispatchOSC() {
 		s.conemu(string(data))
 	case 10, 11, 12:
 		s.dynamicColor(n, string(data))
+	case 22:
+		s.setPointer(string(data))
 	case 52:
 		s.clipboard(data)
 	case 133:
@@ -58,6 +60,25 @@ func (s *Screen) dispatchOSC() {
 		s.desktopNotify(string(data))
 	}
 }
+
+// setPointer keeps the shape a program asks the mouse pointer to take over it, by its CSS name. A name that is
+// no such word asks for the terminal's own shape.
+func (s *Screen) setPointer(shape string) {
+	if len(shape) > 32 {
+		shape = ""
+	}
+	for _, r := range shape {
+		if r != '-' && (r < 'a' || r > 'z') {
+			shape = ""
+			break
+		}
+	}
+	s.pointer = shape
+	s.dirty = true
+}
+
+// Pointer is the shape the program asked the mouse pointer to take, or "" for the terminal's own.
+func (s *Screen) Pointer() string { return s.pointer }
 
 func (s *Screen) setTitle(t string) {
 	s.title = t

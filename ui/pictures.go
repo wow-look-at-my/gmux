@@ -40,11 +40,6 @@ type pictures struct {
 	places map[[2]int]string
 }
 
-// graphicsSender is a program that sends graphics commands to its terminal.
-type graphicsSender interface {
-	Graphics(control string, payload []byte)
-}
-
 // syncPictures sends the terminal each picture. The panes on screen show that it does not hold yet, and
 // takes back the ones no pane has shown for a while.
 func (c *Client) syncPictures(p *tml.Program) {
@@ -53,15 +48,7 @@ func (c *Client) syncPictures(p *tml.Program) {
 		return
 	}
 	if pics.send == nil {
-		sender, ok := any(p).(graphicsSender)
-		if !ok {
-			// A program that sends none draws none: the panes are told, and their programs draw without.
-			pics.on = false
-			c.mux.SetPictures(false)
-			c.say(p, "this build sends no pictures to the terminal")
-			return
-		}
-		pics.send = sender.Graphics
+		pics.send = p.Graphics
 	}
 	if pics.sent == nil {
 		pics.sent = map[pictureOf]*shownPicture{}

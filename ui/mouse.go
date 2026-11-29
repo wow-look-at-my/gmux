@@ -83,6 +83,8 @@ func (c *Client) hit(x, y int) string {
 
 // mouse routes one pointer event. It reports true for an event the focus ring must not see.
 func (c *Client) mouse(p *tml.Program, event tml.Mouse) bool {
+	// The pane under the pointer is set again below, by the event that is over one.
+	c.pointed = nil
 	if c.drag.kind != dragNone && event.Action != input.Press {
 		return c.dragging(p, inWindow(event))
 	}
@@ -361,6 +363,7 @@ func (c *Client) floatMouse(p *tml.Program, view mux.WindowView, event tml.Mouse
 // paneMouse handles the pointer over a pane's terminal and its scrollbar. The pane's rect holds no frame.
 func (c *Client) paneMouse(p *tml.Program, under mux.PaneView, gutter int, event tml.Mouse) {
 	pane, rect := under.Pane, under.Rect
+	c.pointed = pane
 	x, y := event.X-rect.X, event.Y-rect.Y
 	if event.Action == input.Press && !under.Active {
 		c.mux.SelectPane(c.session, pane)

@@ -341,6 +341,17 @@ func TestAProgramAsksForKeysAndThePointerInFinerForms(t *testing.T) {
 	assert.Equal(t, Modes{AutoWrap: true, Clusters: true}, s.Modes(), "a reset puts both back")
 }
 
+func TestAProgramShapesThePointer(t *testing.T) {
+	s := New(10, 2, Options{})
+	assert.Equal(t, "", s.Pointer())
+	s.Write([]byte("\x1b]22;col-resize\x1b\\"))
+	assert.Equal(t, "col-resize", s.Pointer())
+	s.Write([]byte("\x1b]22;Not A Shape\x07"))
+	assert.Equal(t, "", s.Pointer(), "a name that is no shape is the terminal's own")
+	s.Write([]byte("\x1b]22;text\x07\x1bc"))
+	assert.Equal(t, "", s.Pointer(), "a reset gives the pointer back")
+}
+
 func TestAProgramAsksForTheSizeInPixels(t *testing.T) {
 	s := New(10, 5, Options{})
 	got := replies(s)

@@ -19,6 +19,8 @@ type outer struct {
 	keyboard   int
 	// pane is the pane that was told it has the focus, or nil.
 	pane *mux.Pane
+	// pointer is the shape the mouse pointer was given, or "" for the terminal's own.
+	pointer string
 }
 
 // host is the name of this host, which the terminal compares with its own before it trusts a directory.
@@ -46,6 +48,15 @@ func (c *Client) sync(p *tml.Program) {
 		return
 	}
 	c.syncPictures(p)
+	// The pointer takes the shape the program under it asked for, and its own shape anywhere else.
+	shape := ""
+	if c.pointed != nil && c.overlay() == "" {
+		shape = c.pointed.Pointer()
+	}
+	if shape != c.out.pointer {
+		c.out.pointer = shape
+		c.setPointer(p, shape)
+	}
 	pane := c.mux.ActivePane(c.session)
 	focused := pane
 	if !c.focus {

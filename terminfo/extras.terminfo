@@ -20,3 +20,5 @@ fe=\E[?1004h
 fd=\E[?1004l
 kxIN=\E[I
 kxOUT=\E[O
+Smol=\E[53m
+Rmol=\E[55m

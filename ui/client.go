@@ -84,6 +84,9 @@ type Client struct {
 	focus bool
 	out   outer
 	pics  pictures
+	// pointed is the pane the mouse pointer is over, or nil.
+	pointed    *mux.Pane
+	setPointer func(p *tml.Program, shape string)
 
 	width, height int
 	outcome       Outcome
@@ -134,6 +137,7 @@ func New(opts Options) (*Client, error) {
 	if c.now == nil {
 		c.now = time.Now
 	}
+	c.setPointer = func(p *tml.Program, shape string) { p.SetPointer(shape) }
 	c.window = newPanes(c)
 	return c, c.load(!opts.Light)
 }
