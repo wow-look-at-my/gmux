@@ -94,8 +94,9 @@ type Client struct {
 	// anchorX and anchorY are the cell under the bar element whose action runs now, while anchored is set.
 	anchorX, anchorY int
 	anchored         bool
-	menu             *menu
-	ask              *prompt
+	// menu is the open menu and the submenus open from it, or nil.
+	menu *tml.Cascade
+	ask  *prompt
 	form             *hostForm
 	stopServer       func(keepRemote bool)
 	help             bool

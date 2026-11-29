@@ -182,17 +182,13 @@ func (c *Client) scrollKey(pane *mux.Pane, name string) bool {
 	return true
 }
 
-// menuKey moves through an open menu.
+// menuKey moves through an open menu and its submenus. A key the menu has no use for closes it.
 func (c *Client) menuKey(p *tml.Program, name string) {
-	m := c.menu
-	switch name {
-	case "up", "k", "shift+tab":
-		m.hover = (max(m.hover, 0) - 1 + len(m.items)) % len(m.items)
-	case "down", "j", "tab":
-		m.hover = (m.hover + 1) % len(m.items)
-	case "enter", "space":
-		c.pick(p, m.hover)
-	default:
+	picked, taken := c.menu.Key(name)
+	switch {
+	case picked != nil:
+		c.pick(p, *picked)
+	case !taken:
 		c.closeOverlay()
 	}
 }
@@ -209,6 +205,11 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		}
 		c.formChanged(event)
 	case tml.Scrolled:
+		if c.menu != nil {
+			// The wheel moves a menu with more lines than rows.
+			c.menu.Scroll(event)
+			return
+		}
 		// The wheel over the window row turns through the windows.
 		if event.ID == "session" || event.ID == idMore || event.ID == "bar-windows" ||
 			strings.HasPrefix(event.ID, tabPrefix) || strings.HasPrefix(event.ID, closePrefix) {
@@ -232,12 +233,14 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 		c.formActivated(p, event)
 		return
 	}
-	if event.ID == menuID {
-		// The menu is one element. Its row under the click is the item, and a click on its border is none.
-		if index := c.menuItemOn(event.Y); index >= 0 {
-			c.pick(p, index)
+	if c.menu != nil {
+		// A click on a line with a submenu keeps the menu open, and a click on a border picks nothing.
+		if picked, taken := c.menu.Activate(event); taken {
+			if picked != nil {
+				c.pick(p, *picked)
+			}
+			return
 		}
-		return
 	}
 	if event.Action == "" || c.overlay() != "" {
 		return
@@ -257,18 +260,18 @@ func (c *Client) contextMenu(event tml.Event) {
 		return
 	}
 	// The menu opens under the element, so the element stays in view.
-	x, y := target.Rect.X+max(0, event.X), target.Rect.Y+target.Rect.H
+	where := under(target.Rect.X+max(0, event.X), target.Rect.Y+target.Rect.H)
 	switch {
 	case strings.HasPrefix(event.ID, tabPrefix):
 		index, err := strconv.Atoi(strings.TrimPrefix(event.ID, tabPrefix))
 		if err == nil {
-			c.windowMenu(index, x, y)
+			c.windowMenu(index, where)
 		}
 	case event.ID == "session":
-		c.sessionMenu(x, y)
+		c.sessionMenu(where)
 	case event.ID == idMore:
-		c.windowList(x, y)
+		c.windowList(where)
 	case event.ID == idMainMenu:
-		c.mainMenu(x, y)
+		c.mainMenu(where)
 	}
 }

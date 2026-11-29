@@ -224,24 +224,25 @@ func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
 func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 	hosts := &fakeHosts{}
 	r := newRigOn(t, 80, 20, mux.Config{Hosts: hosts}, hosts)
+	// The line under a verb lists the hosts, in a submenu.
 	r.clickOn(idMainMenu)
-	r.pick("On a host…")
+	r.pick("Pane")
 	labels := r.menuLabels()
-	require.Contains(t, labels, "New window on…")
-	require.Contains(t, labels, "Split right on…")
-	r.clickItem(indexOf(labels, "Split right on…"))
+	require.Contains(t, labels, "Split down on")
+	require.Equal(t, indexOf(labels, "Split right")+1, indexOf(labels, "Split right on"), "the line is under its verb")
+	r.pick("Split right on")
 
 	labels = r.menuLabels()
 	assert.Equal(t, []string{"This machine", "web", "db", "Other…"}, labels)
-	r.clickItem(indexOf(labels, "db"))
+	r.pick("db")
 	assert.Equal(t, []string{"db"}, hosts.spawned)
 	assert.Len(t, r.mux.View(r.session).Panes, 2)
 
 	// Other asks for a name.
 	r.clickOn(idMainMenu)
-	r.pick("On a host…")
-	r.clickItem(indexOf(r.menuLabels(), "New window on…"))
-	r.clickItem(indexOf(r.menuLabels(), "Other…"))
+	r.pick("Window")
+	r.pick("New window on")
+	r.pick("Other…")
 	for _, k := range "box" {
 		r.keys(string(k))
 	}
@@ -258,13 +259,13 @@ func TestTheHostMenuConnectsAgain(t *testing.T) {
 	assert.Equal(t, []string{"web"}, hosts.connected)
 }
 
-// menuLabels is the items of the open menu.
+// menuLabels is the lines of the open menu: of the submenu that opened last, when one is open.
 func (r *rig) menuLabels() []string {
 	r.t.Helper()
 	require.NotNil(r.t, r.client.menu, "no menu is open")
 	var labels []string
-	for _, item := range r.client.menu.items {
-		labels = append(labels, item.label)
+	for _, item := range r.client.menu.Items(r.client.menu.Depth() - 1) {
+		labels = append(labels, item.Label)
 	}
 	return labels
 }

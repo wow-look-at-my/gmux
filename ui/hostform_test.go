@@ -8,15 +8,45 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml/input"
 )
 
-// pick clicks the item of the open menu with a label.
+// pick clicks the line with a label: in the submenu that opened last, or else in a menu it opened from. A click on
+// a line with a submenu opens that submenu.
 func (r *rig) pick(label string) {
 	r.t.Helper()
-	labels := r.menuLabels()
-	index := indexOf(labels, label)
-	require.GreaterOrEqual(r.t, index, 0, "the menu has no item %q; it has %q", label, labels)
-	r.clickItem(index)
+	require.NotNil(r.t, r.client.menu, "no menu is open")
+	menu := r.client.menu
+	for depth := menu.Depth() - 1; depth >= 0; depth-- {
+		for n, item := range menu.Items(depth) {
+			if item.Label == label {
+				rect := r.menuAt(depth).Rect
+				r.click(input.ButtonLeft, rect.X+2, rect.Y+1+n)
+				return
+			}
+		}
+	}
+	r.t.Fatalf("no open menu has a line %q; the last has %q", label, r.menuLabels())
+}
+
+// choose runs a line of the open menu by the labels on the way to it, with no pointer. A test uses it for a menu
+// taller than its screen.
+func (r *rig) choose(path ...string) {
+	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
+	items := r.client.menu.Items(0)
+	var found menuItem
+	for _, label := range path {
+		at := -1
+		for n, item := range items {
+			if item.Label == label {
+				at = n
+			}
+		}
+		require.GreaterOrEqual(r.t, at, 0, "no line %q on the way of %q", label, path)
+		found, items = items[at], items[at].Items
+	}
+	r.client.pick(r.program, found)
 }
 
 // typed types text, a key for each letter.
@@ -31,7 +61,7 @@ func TestTheMainMenuListsEveryHostAndWhatItCanDo(t *testing.T) {
 	fake := &fakeHosts{named: map[string]hosts.Host{"web": {Name: "web"}}}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	r.clickOn(idMainMenu)
-	r.pick("Hosts…")
+	r.pick("Hosts")
 	assert.Equal(t, []string{"web · ssh web · tmux 3.2a", "db · ssh db · tmux 3.2a", "Add a host…"}, r.menuLabels())
 
 	// A host the user named can be forgotten, and one from the ssh config cannot.
@@ -111,19 +141,21 @@ func TestTheSessionMenuStartsASessionOnAHostAndEndsOne(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	r.keys(prefixKey, "s")
-	r.pick("New session on…")
+	r.pick("New session on")
 	r.pick("db")
 	assert.Equal(t, []string{"db"}, fake.spawned)
 	require.Len(t, r.mux.List(), 2)
 
-	// The end of a session is asked about first.
+	// The line that ends a session is a step away, in a submenu, and escape leaves the session as it was.
 	r.keys(prefixKey, "s")
-	r.pick("End this session…")
+	r.pick("End this session")
+	assert.Equal(t, []string{"End the session and its programs"}, r.menuLabels())
 	assert.Len(t, r.mux.List(), 2)
-	r.pick("Keep the session")
+	r.keys("esc")
+	assert.Equal(t, "", r.client.overlay())
 	assert.Len(t, r.mux.List(), 2)
 	r.keys(prefixKey, "s")
-	r.pick("End this session…")
+	r.pick("End this session")
 	r.pick("End the session and its programs")
 	assert.Len(t, r.mux.List(), 1)
 }
@@ -133,16 +165,18 @@ func TestTheMainMenuStopsTheServerAndCanKeepRemotePrograms(t *testing.T) {
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	var stops []bool
 	r.client.stopServer = func(keepRemote bool) { stops = append(stops, keepRemote) }
+	// The lines that stop the server are a step away, in a submenu, and escape leaves it running.
 	r.clickOn(idMainMenu)
-	r.pick("Stop gmux…")
-	r.pick("Keep gmux running")
+	r.pick("Stop gmux")
+	assert.Equal(t, []string{"End every program", "Keep the programs on other hosts"}, r.menuLabels())
+	r.keys("esc")
 	assert.Empty(t, stops)
 	r.clickOn(idMainMenu)
-	r.pick("Stop gmux…")
-	r.pick("Stop gmux, but keep the programs on other hosts")
+	r.pick("Stop gmux")
+	r.pick("Keep the programs on other hosts")
 	r.clickOn(idMainMenu)
-	r.pick("Stop gmux…")
-	r.pick("Stop gmux, and end every program")
+	r.pick("Stop gmux")
+	r.pick("End every program")
 	assert.Equal(t, []bool{true, false}, stops)
 }
 

@@ -10,23 +10,33 @@ import (
 	"github.com/wow-look-at-my/tml/sema"
 )
 
-type menuItem struct{ label, action string }
+// menuItem is one line of a menu. It runs an action, or it opens a submenu.
+type menuItem = tml.MenuItem
 
-// menu is a list of actions opened at a cell of the screen.
-type menu struct {
-	title string
-	x, y  int
-	items []menuItem
-	// hover is the item the keys or the pointer are on, or negative.
-	hover int
+// item is a line that runs an action.
+func item(label, action string) menuItem { return menuItem{Label: label, Action: action} }
+
+// submenu is a line that opens more lines beside it.
+func submenu(label string, items []menuItem) menuItem { return menuItem{Label: label, Items: items} }
+
+// spot is where a menu opens: at a cell of the screen, or in the middle of the screen.
+type spot struct {
+	x, y int
+	set  bool
 }
 
-// menuID is the id of the menu's element. The view's <Menu> sizes itself and stays on screen by itself.
+// under is the cell a menu opens at.
+func under(x, y int) spot { return spot{x: x, y: y, set: true} }
+
+// menuID is the id of the first <Menu> of the open menu. tml places each menu, and names each submenu.
 const menuID = "menu"
 
-// openMenu shows a menu at a cell.
-func (c *Client) openMenu(title string, x, y int, items []menuItem) {
-	c.menu = &menu{title: title, x: x, y: y, items: items, hover: -1}
+// openMenu shows a menu. Its submenus open beside it.
+func (c *Client) openMenu(title string, where spot, items []menuItem) {
+	c.menu = tml.NewCascade(c.view.UI(), menuID, title, items)
+	if where.set {
+		c.menu.At(where.x, where.y)
+	}
 	c.ask, c.form, c.help = nil, nil, false
 }
 
@@ -48,45 +58,16 @@ func (c *Client) closeOverlay() {
 	c.menu, c.ask, c.form, c.help = nil, nil, nil, false
 }
 
-// menuItemOn is the item on a row of the open menu's box, or negative. The first and the last row are the border.
-func (c *Client) menuItemOn(row int) int {
-	if c.menu == nil || row < 1 || row > len(c.menu.items) {
-		return -1
-	}
-	return row - 1
-}
-
-// menuItemAt is the item of the open menu under a cell of the screen, or negative.
-func (c *Client) menuItemAt(x, y int) int {
-	target, ok := c.view.UI().Target(menuID)
-	if !ok || x < target.Rect.X || x >= target.Rect.X+target.Rect.W {
-		return -1
-	}
-	return c.menuItemOn(y - target.Rect.Y)
-}
-
-// pick runs an item of the open menu and closes the menu.
-func (c *Client) pick(p *tml.Program, index int) {
-	m := c.menu
+// pick closes the menu and runs the action of the line that was picked.
+func (c *Client) pick(p *tml.Program, picked menuItem) {
 	c.closeOverlay()
-	if m != nil && index >= 0 && index < len(m.items) {
-		c.act(p, m.items[index].action)
-	}
+	c.act(p, picked.Action)
 }
 
 // overlayProps adds what the menu, the prompt and the help draw from.
 func (c *Client) overlayProps(props tml.Props) {
-	if m := c.menu; m != nil {
-		labels := make([]string, len(m.items))
-		for i, item := range m.items {
-			labels[i] = item.label
-		}
-		props["menuOpen"] = sema.BoolValue(true)
-		props["menuTitle"] = sema.StringValue(m.title)
-		props["menuX"] = sema.StringValue(strconv.Itoa(m.x))
-		props["menuY"] = sema.StringValue(strconv.Itoa(m.y))
-		props["menuItems"] = sema.ListValue(labels)
-		props["menuSelected"] = sema.StringValue(strconv.Itoa(m.hover))
+	if c.menu != nil {
+		props["menus"] = c.menu.Levels()
 	}
 	if a := c.ask; a != nil {
 		props["promptOpen"] = sema.BoolValue(true)
@@ -111,48 +92,41 @@ func (c *Client) overlayProps(props tml.Props) {
 	}
 }
 
-// windowMenu is the actions on one window, opened from its tab.
-func (c *Client) windowMenu(index, x, y int) {
-	n := strconv.Itoa(index)
+// mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
+// clicks, so this menu is there when the program in a pane takes the pointer for itself. Each line is one thing
+// the lines under it act on.
+func (c *Client) mainMenu(where spot) {
 	items := []menuItem{
-		{"Rename…", "rename-window:" + n},
-		{"Move left", "move-window:" + n + ":-1"},
-		{"Move right", "move-window:" + n + ":1"},
-		{"New window", "new-window"},
+		submenu("Window", c.windowItems(c.activeWindow())),
+		submenu("Pane", c.paneItems()),
+		submenu("Session", c.sessionItems()),
 	}
-	items = append(items, c.hostItems("new-window")...)
-	items = append(items, menuItem{"Close", "kill-window:" + n})
-	c.openMenu("window "+strconv.Itoa(windowNumber(index)), x, y, items)
+	if c.hosts != nil {
+		items = append(items, submenu("Hosts", c.hostsItems()))
+	}
+	items = append(items, item("Keyboard shortcuts", "help"))
+	if c.stopServer != nil {
+		items = append(items, submenu("Stop gmux", c.stopItems()))
+	}
+	c.openMenu("gmux", where, items)
 }
 
-// mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
-// clicks, so this menu is there when the program in a pane takes the pointer for itself.
-func (c *Client) mainMenu(x, y int) {
-	items := []menuItem{
-		{"New window", "new-window"},
-		{"Split right", "split-right"},
-		{"Split down", "split-down"},
-	}
-	// The host picks of a new pane share one line, and so does what is done to
-	// the pane in focus.
-	if c.hosts != nil {
-		items = append(items, menuItem{"On a host…", "spawn-menu"})
-	}
-	items = append(items,
-		menuItem{"Pane…", "pane-menu"},
-		menuItem{"Close pane", "kill-pane"},
-		menuItem{"Rename window…", "rename-window"},
-		menuItem{"Sessions…", "sessions"},
+// windowMenu is the actions on one window, opened from its tab.
+func (c *Client) windowMenu(index int, where spot) {
+	c.openMenu("window "+strconv.Itoa(windowNumber(index)), where, c.windowItems(index))
+}
+
+// windowItems make a window, and act on the window with an index.
+func (c *Client) windowItems(index int) []menuItem {
+	n := strconv.Itoa(index)
+	items := []menuItem{item("New window", "new-window")}
+	items = append(items, c.onHost("new-window")...)
+	return append(items,
+		item("Rename…", "rename-window:"+n),
+		item("Move left", "move-window:"+n+":-1"),
+		item("Move right", "move-window:"+n+":1"),
+		item("Close window", "kill-window:"+n),
 	)
-	if c.hosts != nil {
-		items = append(items, menuItem{"Hosts…", "hosts"})
-	}
-	items = append(items, menuItem{"Detach", "detach"})
-	if c.stopServer != nil {
-		items = append(items, menuItem{"Stop gmux…", "stop-menu"})
-	}
-	items = append(items, menuItem{"Keys…", "help"})
-	c.openMenu("gmux", x, y, items)
 }
 
 // floatItems float a new pane, or float or tile the active one. A mirror of a tmux session has none: tmux has no
@@ -162,19 +136,19 @@ func (c *Client) floatItems() []menuItem {
 		return nil
 	}
 	view := c.mux.View(c.session)
-	items := []menuItem{{"Float a new pane", "float"}}
+	items := []menuItem{item("Float a new pane", "float")}
 	if !c.mux.Mirrored(c.session) {
 		// The host of a mirror starts its own programs.
-		items = append(items, c.hostItems("float")...)
+		items = append(items, c.onHost("float")...)
 	}
 	for _, f := range view.Floats {
 		if f.Active {
-			return append(items, menuItem{"Tile this pane", "toggle-float"})
+			return append(items, item("Tile this pane", "toggle-float"))
 		}
 	}
 	// A zoomed window has more than one tiled pane, and a window keeps one.
 	if len(view.Panes) > 1 || view.Zoomed {
-		items = append(items, menuItem{"Float this pane", "toggle-float"})
+		items = append(items, item("Float this pane", "toggle-float"))
 	}
 	return items
 }
@@ -184,42 +158,48 @@ func (c *Client) moveItems() []menuItem {
 	if c.mux.Mirrored(c.session) {
 		return nil
 	}
-	return []menuItem{{"Move to a new window", "move-pane"}, {"Move to…", "move-menu"}}
+	return []menuItem{submenu("Move to", c.destinations("move-pane"))}
 }
 
-// paneMenu is the actions on the active pane, opened in the window, or from the main menu.
-func (c *Client) paneMenu(x, y int) {
+// paneMenu is the actions on the active pane, opened in the window.
+func (c *Client) paneMenu(where spot) {
+	c.openMenu("pane", where, c.paneItems())
+}
+
+// paneItems act on the pane in focus. They go from a new pane, through where this pane is and what it shows, to
+// its end.
+func (c *Client) paneItems() []menuItem {
 	zoom := "Zoom"
 	if c.mux.View(c.session).Zoomed {
 		zoom = "Show every pane"
 	}
-	items := []menuItem{
-		{"Split right", "split-right"},
-		{"Split down", "split-down"},
-	}
-	items = append(items, c.hostItems("split-right", "split-down")...)
+	items := []menuItem{item("Split right", "split-right")}
+	items = append(items, c.onHost("split-right")...)
+	items = append(items, item("Split down", "split-down"))
+	items = append(items, c.onHost("split-down")...)
 	items = append(items, c.floatItems()...)
+	items = append(items, item(zoom, "zoom"), item("Even out panes", "equalize"))
 	items = append(items, c.moveItems()...)
 	items = append(items, c.shareItems()...)
 	items = append(items, c.typingItems()...)
-	items = append(items, []menuItem{
-		{zoom, "zoom"},
-		{"Even out panes", "equalize"},
-		{"Scroll back", "scroll"},
-	}...)
-	if c.clip != "" {
-		items = append(items, menuItem{"Paste", "paste"})
-	}
 	items = append(items,
-		menuItem{"Previous prompt", "prompt:-1"},
-		menuItem{"Copy last output", "copy-output"},
-		menuItem{"Close pane", "kill-pane"},
+		item("Scroll back", "scroll"),
+		item("Previous prompt", "prompt:-1"),
+		item("Copy last output", "copy-output"),
 	)
-	c.openMenu("pane", x, y, items)
+	if c.clip != "" {
+		items = append(items, item("Paste", "paste"))
+	}
+	return append(items, item("Close pane", "kill-pane"))
 }
 
 // sessionMenu lists the sessions to switch to, and what can be done to this.
-func (c *Client) sessionMenu(x, y int) {
+func (c *Client) sessionMenu(where spot) {
+	c.openMenu("sessions", where, c.sessionItems())
+}
+
+// sessionItems are every session, and the actions on the session on screen.
+func (c *Client) sessionItems() []menuItem {
 	var items []menuItem
 	for _, info := range c.mux.List() {
 		label := info.Name + "  " + strconv.Itoa(len(info.Windows)) + " win"
@@ -228,26 +208,35 @@ func (c *Client) sessionMenu(x, y int) {
 		} else {
 			label = "  " + label
 		}
-		items = append(items, menuItem{label, "switch-session:" + strconv.Itoa(info.ID)})
+		items = append(items, item(label, "switch-session:"+strconv.Itoa(info.ID)))
 	}
-	items = append(items, menuItem{"New session", "new-session"})
-	items = append(items, c.hostItems("new-session")...)
-	items = append(items,
-		menuItem{"Rename…", "rename-session"},
-		menuItem{"End this session…", "end-session"},
-		menuItem{"Detach", "detach"},
+	items = append(items, item("New session", "new-session"))
+	items = append(items, c.onHost("new-session")...)
+	return append(items,
+		item("Rename this session…", "rename-session"),
+		// The programs of a session end with it, so the line that ends one is a step away.
+		submenu("End this session", []menuItem{item("End the session and its programs", "kill-session")}),
+		item("Detach", "detach"),
 	)
-	c.openMenu("sessions", x, y, items)
+}
+
+// stopItems end the server. Every session ends with it, so the lines are a step away from the main menu.
+func (c *Client) stopItems() []menuItem {
+	items := []menuItem{item("End every program", "stop-server")}
+	if c.hosts != nil {
+		items = append(items, item("Keep the programs on other hosts", "stop-server:keep"))
+	}
+	return items
 }
 
 // windowList lists every window of the session.
-func (c *Client) windowList(x, y int) {
+func (c *Client) windowList(where spot) {
 	info, _ := c.mux.Info(c.session)
 	items := make([]menuItem, 0, len(info.Windows))
 	for _, w := range info.Windows {
-		items = append(items, menuItem{tabLabel(w) + tabMark(w), actSelect + strconv.Itoa(w.Index)})
+		items = append(items, item(tabLabel(w)+tabMark(w), actSelect+strconv.Itoa(w.Index)))
 	}
-	c.openMenu("windows", x, y, items)
+	c.openMenu("windows", where, items)
 }
 
 // sessionByID is the session with an id, among those that still run.

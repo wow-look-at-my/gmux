@@ -175,10 +175,20 @@ func (r *rig) clickOn(id string) {
 // item is a cell of an item of the open menu, counted from the first.
 func (r *rig) item(n int) (x, y int) {
 	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
+	rect := r.menuAt(r.client.menu.Depth() - 1).Rect
+	return rect.X + 2, rect.Y + 1 + n
+}
+
+// menuAt is where the open menu at a depth is drawn. The first menu is at the first depth, and the last is the
+// submenu that opened last.
+func (r *rig) menuAt(depth int) tml.Target {
+	r.t.Helper()
+	require.NotNil(r.t, r.client.menu, "no menu is open")
 	r.frame()
-	target, ok := r.client.View().UI().Target(menuID)
-	require.True(r.t, ok, "no menu on screen")
-	return target.Rect.X + 2, target.Rect.Y + 1 + n
+	target, ok := r.client.View().UI().Target(r.client.menu.ID(depth))
+	require.True(r.t, ok, "no menu at depth %d on screen", depth)
+	return target
 }
 
 func (r *rig) clickItem(n int) {

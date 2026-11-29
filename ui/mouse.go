@@ -114,12 +114,12 @@ func inWindow(event tml.Mouse) tml.Mouse {
 // overlayMouse leaves a menu or a prompt its own clicks, and closes it on a press anywhere else.
 func (c *Client) overlayMouse(p *tml.Program, event tml.Mouse) bool {
 	over := c.hit(event.X, event.Y)
-	inside := over == menuID || strings.HasPrefix(over, "prompt") || strings.HasPrefix(over, formID) || over == "help-box"
+	inside := strings.HasPrefix(over, "prompt") || strings.HasPrefix(over, formID) || over == "help-box"
 	if c.menu != nil {
-		// The pointer marks the item it is on, as the keys do.
-		if on := c.menuItemAt(event.X, event.Y); on != c.menu.hover {
-			c.menu.hover = on
-			// The menu is one element. The focus ring sees no change in a move inside it, so the frame is asked for here.
+		inside = c.menu.Owns(over)
+		// The pointer marks the line it is on, as the keys do, and opens the
+		// submenu of a line that has one.
+		if c.menu.Hover(event.X, event.Y) {
 			p.Send(frameMsg{})
 		}
 	}
@@ -348,7 +348,7 @@ func (c *Client) floatMouse(p *tml.Program, view mux.WindowView, event tml.Mouse
 			}
 			c.drag = drag{kind: kind, pane: f.Pane, rect: r, startX: event.X, startY: event.Y, wide: wide, tall: tall}
 		case input.ButtonRight:
-			c.paneMenu(event.X, event.Y+topRows)
+			c.paneMenu(under(event.X, event.Y+topRows))
 		}
 		return true
 	}
@@ -450,6 +450,6 @@ func (c *Client) press(p *tml.Program, pane *mux.Pane, rect layout.Rect, event t
 			c.paste(pane, c.clip)
 		}
 	case input.ButtonRight:
-		c.paneMenu(event.X, event.Y+topRows)
+		c.paneMenu(under(event.X, event.Y+topRows))
 	}
 }

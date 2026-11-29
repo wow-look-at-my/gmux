@@ -10,15 +10,15 @@ import (
 )
 
 // moveMenu lists where the pane in focus can go.
-func (c *Client) moveMenu(x, y int) {
-	c.openMenu("move the pane to", x, y, c.destinations("move-pane"))
+func (c *Client) moveMenu(where spot) {
+	c.openMenu("move the pane to", where, c.destinations("move-pane"))
 }
 
 // destinations lists the places for the pane in focus, as items of an action that takes SESSION-ID:INDEX. They are
 // a new window of this session, the other windows of every session, and a new window of each other session. tmux
 // owns the windows of a mirror, so no mirror is listed.
 func (c *Client) destinations(action string) []menuItem {
-	items := []menuItem{{"A new window", action}}
+	items := []menuItem{item("A new window", action)}
 	for _, info := range c.mux.List() {
 		s := c.sessionByID(info.ID)
 		if s == nil || c.mux.Mirrored(s) {
@@ -34,10 +34,10 @@ func (c *Client) destinations(action string) []menuItem {
 			if !here {
 				label = info.Name + " " + label
 			}
-			items = append(items, menuItem{label, action + ":" + id + ":" + strconv.Itoa(w.Index)})
+			items = append(items, item(label, action+":"+id+":"+strconv.Itoa(w.Index)))
 		}
 		if !here {
-			items = append(items, menuItem{info.Name + " new window", action + ":" + id + ":-1"})
+			items = append(items, item(info.Name+" new window", action+":"+id+":-1"))
 		}
 	}
 	return items

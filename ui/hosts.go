@@ -76,29 +76,34 @@ func (c *Client) hostProps(props tml.Props, p mux.PaneInfo) {
 }
 
 // hostMenu is what can be done with a host, opened from the host cell.
-func (c *Client) hostMenu(name string, x, y int) {
+func (c *Client) hostMenu(name string, where spot) {
 	if name == "" {
 		return
 	}
+	c.openMenu("@"+name, where, c.hostItems(name))
+}
+
+// hostItems are what can be done with one host: start a program there, and change its link and its settings.
+func (c *Client) hostItems(name string) []menuItem {
 	items := []menuItem{
-		{"New window on " + name, "new-window-on:" + name},
-		{"Split right on " + name, "split-right-on:" + name},
-		{"Split down on " + name, "split-down-on:" + name},
-		{"Float a new pane on " + name, "float-on:" + name},
+		item("New window on "+name, "new-window-on:"+name),
+		item("Split right on "+name, "split-right-on:"+name),
+		item("Split down on "+name, "split-down-on:"+name),
+		item("Float a new pane on "+name, "float-on:"+name),
 	}
 	if c.hosts != nil {
 		items = append(items,
-			menuItem{"New session on " + name, "new-session-on:" + name},
-			menuItem{"tmux sessions on " + name + "…", "host-sessions:" + name},
-			menuItem{"Connect again", "host-connect:" + name},
-			menuItem{"Disconnect", "host-disconnect:" + name},
-			menuItem{"Settings of " + name + "…", "host-form:" + name},
+			item("New session on "+name, "new-session-on:"+name),
+			item("tmux sessions on "+name+"…", "host-sessions:"+name),
+			item("Connect again", "host-connect:"+name),
+			item("Disconnect", "host-disconnect:"+name),
+			item("Settings of "+name+"…", "host-form:"+name),
 		)
 		if _, named := c.hosts.Entry(name); named {
-			items = append(items, menuItem{"Forget " + name, "host-forget:" + name})
+			items = append(items, item("Forget "+name, "host-forget:"+name))
 		}
 	}
-	c.openMenu("@"+name, x, y, items)
+	return items
 }
 
 // remoteSessions lists a host's tmux sessions in a menu. Picking one shows it.
@@ -112,40 +117,23 @@ func (c *Client) remoteSessions(p *tml.Program, msg remoteSessionsMsg) {
 	}
 	items := make([]menuItem, 0, len(msg.names))
 	for _, name := range msg.names {
-		items = append(items, menuItem{name, "mirror:" + msg.host + "\t" + name})
+		items = append(items, item(name, "mirror:"+msg.host+"\t"+name))
 	}
-	c.openMenu("tmux on "+msg.host, c.width/3, c.height/3, items)
+	c.openMenu("tmux on "+msg.host, spot{}, items)
 }
 
-// hostItems are the items of a menu that make a pane on a host the user picks. A server with no hosts offers none.
-func (c *Client) hostItems(verbs ...string) []menuItem {
+// onHost is the line under a verb that makes its pane on a host the user picks. Its submenu lists this machine,
+// the hosts the server knows, and any other. A server with no hosts has no such line.
+func (c *Client) onHost(verb string) []menuItem {
 	if c.hosts == nil {
 		return nil
 	}
-	items := make([]menuItem, 0, len(verbs))
-	for _, verb := range verbs {
-		items = append(items, menuItem{spawnVerbs[verb] + "…", "choose-host:" + verb})
-	}
-	return items
-}
-
-// spawnMenu lists the host picks of a new pane, under the line the main menu
-// keeps for them.
-func (c *Client) spawnMenu(x, y int) {
-	c.openMenu("on a host", x, y, c.hostItems("new-window", "split-right", "split-down", "float", "new-session"))
-}
-
-// hostChooser lists the hosts a new pane can run on: this machine, the hosts the server knows, and any other.
-func (c *Client) hostChooser(verb string, x, y int) {
-	if _, ok := spawnVerbs[verb]; !ok || c.hosts == nil {
-		return
-	}
-	items := []menuItem{{"This machine", verb + "-on:" + mux.LocalHost}}
+	hosts := []menuItem{item("This machine", verb+"-on:"+mux.LocalHost)}
 	for _, name := range c.hosts.Names() {
-		items = append(items, menuItem{name, verb + "-on:" + name})
+		hosts = append(hosts, item(name, verb+"-on:"+name))
 	}
-	items = append(items, menuItem{"Other…", "host-prompt:" + verb})
-	c.openMenu(strings.ToLower(spawnVerbs[verb]), x, y, items)
+	hosts = append(hosts, item("Other…", "host-prompt:"+verb))
+	return []menuItem{submenu(spawnVerbs[verb], hosts)}
 }
 
 // spawnOn makes a pane on a host: a new window or a split of the pane in focus.
@@ -166,27 +154,23 @@ func (c *Client) spawnOn(p *tml.Program, verb, host string) {
 }
 
 // actHost runs an action about hosts. It reports whether the action was one.
-func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
+func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 	switch name {
 	case "host-menu":
 		// The host cell names no host: it is the host of the pane in focus.
 		if arg != "" {
-			c.hostMenu(arg, x, y)
+			c.hostMenu(arg, where)
 		} else if pane := c.mux.ActivePane(c.session); pane != nil {
-			c.hostMenu(pane.Info().Host, x, y)
+			c.hostMenu(pane.Info().Host, where)
 		}
 	case "hosts":
-		c.hostsMenu(x, y)
-	case "spawn-menu":
-		c.spawnMenu(x, y)
+		c.hostsMenu(where)
 	case "host-form":
 		c.openHostForm(arg)
 	case "host-forget":
 		if c.hosts != nil && c.report(p, c.hosts.Forget(arg)) {
 			c.say(p, "forgot the host "+arg+", and its programs run on")
 		}
-	case "choose-host":
-		c.hostChooser(arg, x, y)
 	case "host-prompt":
 		verb := arg
 		c.openPrompt(strings.ToLower(spawnVerbs[verb])+": a host or an ssh destination", "", func(p *tml.Program, value string) {

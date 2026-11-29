@@ -149,42 +149,22 @@ func words(command string) []string {
 	return nil
 }
 
-// hostsMenu lists every host, each with how it is reached and the state of its link. Picking one opens its menu.
-func (c *Client) hostsMenu(x, y int) {
+// hostsMenu lists every host, each with how it is reached and the state of its link.
+func (c *Client) hostsMenu(where spot) {
 	if c.hosts == nil {
 		return
 	}
+	c.openMenu("hosts", where, c.hostsItems())
+}
+
+// hostsItems are a line for each host, with what can be done with it in a submenu, and the line that names a new
+// host.
+func (c *Client) hostsItems() []menuItem {
 	var items []menuItem
 	for _, name := range c.hosts.Names() {
-		items = append(items, menuItem{c.hosts.Describe(name), "host-menu:" + name})
+		items = append(items, submenu(c.hosts.Describe(name), c.hostItems(name)))
 	}
-	items = append(items, menuItem{"Add a host…", "host-form"})
-	c.openMenu("hosts", x, y, items)
-}
-
-// stopMenu asks before the server ends, since every session ends with it.
-func (c *Client) stopMenu(x, y int) {
-	if c.stopServer == nil {
-		return
-	}
-	items := []menuItem{{"Stop gmux, and end every program", "stop-server"}}
-	if c.hosts != nil {
-		items = append(items, menuItem{"Stop gmux, but keep the programs on other hosts", "stop-server:keep"})
-	}
-	items = append(items, menuItem{"Keep gmux running", "close-menu"})
-	c.openMenu("stop gmux?", x, y, items)
-}
-
-// endSessionMenu asks before a session ends, since its programs end with it.
-func (c *Client) endSessionMenu(x, y int) {
-	info, ok := c.mux.Info(c.session)
-	if !ok {
-		return
-	}
-	c.openMenu("end "+info.Name+"?", x, y, []menuItem{
-		{"End the session and its programs", "kill-session"},
-		{"Keep the session", "close-menu"},
-	})
+	return append(items, item("Add a host…", "host-form"))
 }
 
 // newSessionOn starts a session whose first program runs on a host, and shows it.
