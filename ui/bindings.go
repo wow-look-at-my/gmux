@@ -138,7 +138,7 @@ func (c *Client) act(p *tml.Program, action string) {
 		if arg != "" {
 			index = number(arg)
 		}
-		if name == "kill-window" && c.askToClose(c.mux.Running(s, index), "really-kill-window:"+strconv.Itoa(index), x, y) {
+		if name == "kill-window" && c.askToClose(c.mux.Running(s, index), "really-kill-window:"+strconv.Itoa(index), where) {
 			break
 		}
 		c.mux.KillWindow(s, index)
@@ -183,7 +183,7 @@ func (c *Client) act(p *tml.Program, action string) {
 	case "unshare-pane":
 		c.report(p, c.mux.UnsharePane(s))
 	case "kill-pane", "really-kill-pane":
-		if name == "kill-pane" && c.askToClose(c.mux.Running(s, -1), "really-kill-pane", x, y) {
+		if name == "kill-pane" && c.askToClose(c.mux.Running(s, -1), "really-kill-pane", where) {
 			break
 		}
 		c.mux.KillPane(s)
@@ -291,16 +291,14 @@ func (c *Client) renameWindow(arg string) {
 }
 
 // askToClose opens a menu that asks before a close ends what runs, and reports whether it did. A close that ends
-// nothing but a shell at its prompt asks nothing. The menu's first item closes, which is the second click.
-func (c *Client) askToClose(running []string, really string, x, y int) bool {
+// nothing but a shell at its prompt asks nothing. The menu's one item closes, which is the second click. A click
+// elsewhere, or escape, keeps what runs.
+func (c *Client) askToClose(running []string, really string, where spot) bool {
 	if len(running) == 0 {
 		return false
 	}
 	what := strings.Join(running, ", ")
-	c.openMenu(what+" still runs", x, y, []menuItem{
-		{"Close, and end " + what, really},
-		{"Keep it", "close-menu"},
-	})
+	c.openMenu(what+" still runs", where, []menuItem{item("Close, and end "+what, really)})
 	return true
 }
 

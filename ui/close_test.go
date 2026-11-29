@@ -26,8 +26,8 @@ func TestAClosePaneOrWindowAsksWhileSomethingRuns(t *testing.T) {
 	assert.Contains(t, screen, "Close, and end sleep")
 	assert.Equal(t, "[sh] logs edit", r.windows(), "nothing closed yet")
 
-	// The other answer keeps the window.
-	r.clickItem(1)
+	// Leaving the menu keeps the window.
+	r.keys("escape")
 	assert.Equal(t, "", r.client.overlay())
 	assert.Equal(t, "[sh] logs edit", r.windows())
 
