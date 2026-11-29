@@ -104,7 +104,7 @@ func (n notes) Notify(name, rest string) {
 		if number, ok := tmuxctl.PaneID(strings.TrimSpace(rest)); ok {
 			if r := n.h.byNumber(number); r != nil {
 				n.h.logf("%s: tmux paused the pane %s, which this server fell behind on: reading it again", n.h.cfg.Name, strings.TrimSpace(rest))
-				r.resync()
+				r.paused()
 			}
 		}
 	case "window-close", "unlinked-window-close":

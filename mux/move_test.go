@@ -20,7 +20,7 @@ func windowPanes(m *Mux, s *Session) []int {
 }
 
 func TestAPaneMovesToAnotherWindowAndKeepsItsProgram(t *testing.T) {
-	m := newMux(t)
+	m := newPlainMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 90, Rows: 30})
 	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
 	moved := m.ActivePane(s)

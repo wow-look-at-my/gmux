@@ -23,6 +23,20 @@ func newMux(t *testing.T) *Mux {
 	return m
 }
 
+// newPlainMux is a multiplexer whose shell leaves the line to the terminal. A shell that edits the line draws its
+// prompt again after a resize. A long prompt that wrapped in the narrower pane is then drawn over the output
+// above it.
+func newPlainMux(t *testing.T) *Mux {
+	t.Helper()
+	shell := "/bin/sh"
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		shell = "/bin/dash"
+	}
+	m := New(Config{Shell: shell, Scrollback: 500, Socket: "/tmp/test.sock"})
+	t.Cleanup(m.Close)
+	return m
+}
+
 func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 	t.Helper()
 	if opts.Env == nil {
@@ -36,10 +50,19 @@ func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 // shows waits until the active pane's screen holds text.
 func shows(t *testing.T, m *Mux, s *Session, text string) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		pane := m.ActivePane(s)
-		return pane != nil && strings.Contains(pane.Capture(), text)
-	}, wait, 5*time.Millisecond, "the pane never showed %q", text)
+	if assert.Eventually(t, func() bool { return strings.Contains(screenText(m, s), text) }, wait, 5*time.Millisecond) {
+		return
+	}
+	t.Fatalf("the pane never showed %q. It shows:\n%s", text, screenText(m, s))
+}
+
+// screenText is the active pane's screen as one text. A long line that wrapped at the pane's edge is whole in it.
+func screenText(m *Mux, s *Session) string {
+	pane := m.ActivePane(s)
+	if pane == nil {
+		return ""
+	}
+	return strings.ReplaceAll(pane.Capture(), "\n", "")
 }
 
 func typeLine(m *Mux, s *Session, line string) {
@@ -317,7 +340,9 @@ func TestANarrowerThenWiderSessionKeepsItsText(t *testing.T) {
 
 func TestRefreshFollowsTheRunningProgram(t *testing.T) {
 	m := newMux(t)
-	dir := t.TempDir()
+	// macOS keeps the temporary directory behind a symbolic link, and a process reports the real path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	s := newSession(t, m, SessionOptions{Spawn: Spawn{Dir: dir}})
 	pane := m.ActivePane(s)
 	assert.Equal(t, dir, pane.Dir())

@@ -121,7 +121,8 @@ func TestARefusedKeyWaitsForTheUser(t *testing.T) {
 func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		sshd := sshtest.Start(t)
-		config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%C"), "ControlPersist 30")
+		// %C makes a path too long for a Mac under its temporary directory, and the port tells this master apart.
+		config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
 		manager, l := sshManager(t, tmuxtest.NewServer(t, bin), config, func(_ *Host, o *Options) {
 			o.BeatLimit = time.Second
 		})
@@ -159,4 +160,38 @@ func TestGmuxKeepsAMasterForAHostThatAsksForOne(t *testing.T) {
 	info, err := os.Stat(control)
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm())
+}
+
+// A Mac takes a shorter socket path than Linux, and ssh makes the path longer while it sets a master up. The
+// longest path gmux accepts has to work on every host the tests run on.
+func TestAMasterSocketAtTheLongestPathWorks(t *testing.T) {
+	sshd := sshtest.Start(t)
+	room := maxMasterSocket - len(masterSocket(sshd.Dir, "t")) - 1
+	require.Positive(t, room, "the directory of the test leaves no room for a longer one")
+	control := filepath.Join(sshd.Dir, strings.Repeat("d", room))
+	require.Len(t, masterSocket(control, "t"), maxMasterSocket)
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config(), func(h *Host, o *Options) {
+		h.OwnMaster = true
+		o.ControlDir = control
+	})
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "exec cat")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	entries, err := os.ReadDir(control)
+	require.NoError(t, err)
+	require.Len(t, entries, 1, "ssh made the master's socket at that path")
+}
+
+func TestAMasterSocketThatIsTooLongIsRefused(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), strings.Repeat("d", maxMasterSocket))
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), filepath.Join(dir, "config"), func(h *Host, o *Options) {
+		h.OwnMaster = true
+		o.ControlDir = dir
+	})
+	_, err := newMux(t, manager).NewSession(mux.SessionOptions{
+		Cols: 60, Rows: 20, Spawn: mux.Spawn{Host: "t", Command: []string{"cat"}},
+	})
+	require.ErrorContains(t, err, "XDG_RUNTIME_DIR")
+	_, statErr := os.Stat(dir)
+	assert.ErrorIs(t, statErr, os.ErrNotExist, "gmux made no directory for a socket it refused")
 }

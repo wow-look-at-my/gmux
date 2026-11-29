@@ -325,6 +325,43 @@ func TestAMissingCommandWaitsForTheUser(t *testing.T) {
 	assert.Equal(t, "sh: 1: tmux: not found", s.Message)
 }
 
+func TestAHostThatCannotWaitForTheTransportEndsTheAttempt(t *testing.T) {
+	r := newRig(t, script(t, "silent.sh"), Options{})
+	var leader atomic.Int64
+	r.link.awaitExit = func(pid int) error {
+		leader.Store(int64(pid))
+		return syscall.ENOSYS
+	}
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Unknown, s.Failure)
+	assert.Equal(t, "wait for the transport: function not implemented", s.Message)
+	require.Eventually(t, r.link.settled, wait, tick, "the attempt never ended")
+	require.NotZero(t, leader.Load())
+	assert.True(t, gone(int(leader.Load())), "the transport still runs")
+}
+
+func TestStopReturnsWhenTheHostCannotWaitForTheTransport(t *testing.T) {
+	p, err := start(script(t, "silent.sh"), func(int) error { return syscall.ENOSYS })
+	require.NoError(t, err)
+	defer p.master.Close()
+	defer p.stdin.Close()
+	defer p.stdout.Close()
+	stopped := make(chan struct{})
+	go func() {
+		p.stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(wait):
+		t.Fatal("stop never returned")
+	}
+	assert.ErrorIs(t, p.waitErr, syscall.ENOSYS)
+	assert.Equal(t, -1, p.status)
+}
+
 func TestDisconnectStopsTheRetries(t *testing.T) {
 	dir := t.TempDir()
 	r := newRig(t, script(t, "refused.sh", dir), Options{})

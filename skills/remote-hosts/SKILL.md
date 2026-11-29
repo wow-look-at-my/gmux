@@ -39,11 +39,13 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - The transport's stdin and stdout carry the protocol. Its stderr and its controlling terminal are a pty: the console. ssh's prompts show there. The pane draws the console while the link waits for the user.
 - A network failure retries forever at one fixed interval. Auth, Missing, Protocol and Unknown wait for the user: enter in the pane connects again.
 - Input while the link is down is dropped. Input before a new program starts waits for it.
+- The link learns that the transport exited from `waitid`, which leaves the leader unreaped while its group can still get a signal. A host that fails that call ends the try as Unknown: the link kills the group and names the error.
 
 ## ssh
 
 - gmux runs `ssh -T DEST --` with no option of its own. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
 - A connection that goes silent runs `ssh -O stop DEST` before the next try. The master takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
+- A host with `OwnMaster` set gets a master gmux owns. Its socket is `masterSocket` under `DefaultControlDir`: a short hash of the host's name. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
 
 ## Save and restore
 
@@ -76,7 +78,7 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 
 ## tmux facts the code relies on
 
-Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
+Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 
 - One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
 - A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
@@ -87,8 +89,12 @@ Checked on tmux 3.2a and 3.4, and run in CI on the runner's tmux 3.6.
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.
 - A pause of your own sends `%pause` inside its own reply block.
 - tmux stops reading a pane while every client attached to its session is a control client with output still queued. Alone, gmux therefore holds a program back and gets a `%pause` only by chance. tmux pauses a pane for gmux. This holds while another client keeps the pane read, such as a `tmux attach` on the host. It checks `pause-after` only when new output arrives.
+- tmux 3.8 holds a notification back while it answers a command. The `%pause` of a resync's own pause then comes after the answer, like a pause tmux chose. A remote program ignores a `%pause` while a resync of it has no answer yet (`remote.paused`).
+- tmux 3.8 keeps the `%pause` of a reader that fell behind until it writes something else to that client. The beat's command each second brings it out.
+- tmux queues the answer to a command behind the output a slow reader has not taken. When it then pauses the pane, tmux 3.4 and tmux 3.8 keep that answer, and the `%pause` after it, until a later command arrives. A client that waits for one answer before it sends again never gets it. The beat waits for none.
+- tmux 3.8 writes `#{window_layout}` as JSON for every client but a control client. Which still gets the layout with a checksum. gmux reads layouts through its control client alone.
 
 ## Tests
 
-- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a for it.
+- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a and 3.8 for it.
 - `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test.

@@ -76,7 +76,7 @@ func (a *attempt) connect() (Failure, string) {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
 	l.console.separate()
-	p, err := start(argv)
+	p, err := start(argv, l.awaitExit)
 	if err != nil {
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return Missing, cut(err.Error())
@@ -172,6 +172,8 @@ wait:
 	switch {
 	case stopped:
 		return None, ""
+	case p.waitErr != nil:
+		return Unknown, cut("wait for the transport: " + p.waitErr.Error())
 	case noAnswer:
 		return Network, "no answer"
 	case protocol:
@@ -264,16 +266,20 @@ type proc struct {
 	stdin, stdout *os.File
 	in            *watched
 
+	// awaitExit returns once the leader has exited and is not reaped yet.
+	awaitExit func(pid int) error
+
 	exited chan struct{}
-	// status is valid once exited is closed.
-	status int
-	// reaped is set once the leader is reaped. Its process id is free from then on, so nothing signals it.
+	// status and waitErr are valid once exited is closed. waitErr is why the host could not wait for the leader.
+	status  int
+	waitErr error
+	// reaped is set before the leader is reaped. Its process id is free after the reap, so nothing signals it.
 	reapMu sync.Mutex
 	reaped bool
 }
 
 // start runs argv with pipes for its input and output, and a terminal of its own for everything else.
-func start(argv []string) (*proc, error) {
+func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
 	master, slave, err := pty.Open(consoleCols, consoleRows)
 	if err != nil {
 		return nil, err
@@ -303,21 +309,38 @@ func start(argv []string) (*proc, error) {
 		stdoutR.Close()
 		return nil, err
 	}
-	p := &proc{cmd: cmd, master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR}, exited: make(chan struct{})}
+	p := &proc{
+		cmd: cmd, master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR},
+		awaitExit: awaitExit, exited: make(chan struct{}),
+	}
 	go p.wait()
 	return p, nil
+}
+
+// awaitExit returns once the process has exited, and leaves it a zombie. An error means the host cannot tell.
+func awaitExit(pid int) error {
+	var info unix.Siginfo
+	for {
+		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
+		if err != unix.EINTR {
+			return err
+		}
+	}
 }
 
 // wait reaps the leader and records its status.
 func (p *proc) wait() {
 	// The leader stays a zombie until it is reaped below, so its process group cannot be another's meanwhile.
-	var info unix.Siginfo
-	for unix.Waitid(unix.P_PID, p.cmd.Process.Pid, &info, unix.WEXITED|unix.WNOWAIT, nil) == unix.EINTR {
-	}
+	waitErr := p.awaitExit(p.cmd.Process.Pid)
 	p.reapMu.Lock()
+	if waitErr != nil {
+		// Nothing tells when the leader exits, so the group ends now, while the leader is not reaped.
+		p.waitErr = waitErr
+		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
+	}
 	p.reaped = true
-	err := p.cmd.Wait()
 	p.reapMu.Unlock()
+	err := p.cmd.Wait()
 	var exit *exec.ExitError
 	switch {
 	case err == nil:
