@@ -3,6 +3,7 @@
 package mux
 
 import (
+	"github.com/wow-look-at-my/go-containers/set"
 	"strings"
 	"time"
 )
@@ -15,10 +16,8 @@ type Process struct {
 }
 
 // shells are the programs that wait at a prompt, where a pane closes with nothing lost.
-var shells = map[string]bool{
-	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true, "mksh": true, "ash": true,
-	"tcsh": true, "csh": true, "nu": true, "elvish": true, "xonsh": true, "pwsh": true,
-}
+var shells = set.Of[string]("sh", "bash", "zsh", "fish", "dash", "ksh", "mksh", "ash",
+	"tcsh", "csh", "nu", "elvish", "xonsh", "pwsh")
 
 // Busy reports whether closing the pane would end something that runs. This
 // is a job of its shell, or a program that is no shell at its prompt.
@@ -26,7 +25,7 @@ func (pr Process) Busy() bool {
 	if pr.Name == "" {
 		return false
 	}
-	return pr.Job || !shells[strings.TrimPrefix(pr.Name, "-")]
+	return pr.Job || !shells.Contains(strings.TrimPrefix(pr.Name, "-"))
 }
 
 // Backend is where a pane's program runs. Resize, Close, Release, Process, Host, Key and Answers never wait for
