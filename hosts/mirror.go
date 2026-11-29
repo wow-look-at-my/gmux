@@ -19,15 +19,9 @@ const (
 	// mirrorWindowFormat and mirrorPaneFormat describe a mirrored session's structure, one line for each window or pane.
 	mirrorWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{window_name}"
 	mirrorPaneFormat   = "#{pane_id}\t#{pane_active}\t#{window_id}"
-<<<<<<< HEAD
 	// gmuxWindowFormat adds what only a gmux host has, before the name: the floating panes and the gutter.
 	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
 		tmuxctl.FloatsVar + "}\t#{" + tmuxctl.GutterVar + "}\t#{window_name}"
-=======
-	// gmuxWindowFormat adds the floating panes, which only a gmux host has, before the name.
-	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
-		tmuxctl.FloatsVar + "}\t#{window_name}"
->>>>>>> origin/master
 	// sessionsWait bounds how long a listing of a host's sessions waits for the host.
 	sessionsWait = 10 * time.Second
 )
@@ -134,11 +128,7 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		h.refreshStructure(c)
 		go h.beat(c, h.sessionID())
 	},
-<<<<<<< HEAD
 		tmuxctl.Cmd{"refresh-client", "-f", h.m.o.pauseFlag()},
-=======
-		tmuxctl.Cmd{"refresh-client", "-f", "pause-after=5"},
->>>>>>> origin/master
 		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
 	)
 }
@@ -241,11 +231,7 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 	}
 	n := 5
 	if gmux {
-<<<<<<< HEAD
 		n = 7
-=======
-		n = 6
->>>>>>> origin/master
 	}
 	var st mux.Structure
 	for _, line := range r[0].Lines {
@@ -271,15 +257,12 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 			for _, f := range floats {
 				w.Floats = append(w.Floats, mux.MirrorFloat{Pane: f.Pane, Rect: f.Rect})
 			}
-<<<<<<< HEAD
 			// An older gmux says nothing here, and its mirror keeps no gutter. Anything else must be a number.
 			if fields[5] != "" {
 				if st.Gutter, err = strconv.Atoi(fields[5]); err != nil {
 					return mux.Structure{}, nil, fmt.Errorf("window %s: the gutter is not a number: %q", fields[0], fields[5])
 				}
 			}
-=======
->>>>>>> origin/master
 		}
 		st.Windows = append(st.Windows, w)
 	}

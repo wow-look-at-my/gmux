@@ -10,17 +10,12 @@ import (
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
-<<<<<<< HEAD
 // FloatsVar is the format variable a gmux host expands to the floating panes
 // of a window.
 const (
 	FloatsVar = "gmux_floats"
 	GutterVar = "gmux_gutter"
 )
-=======
-// FloatsVar is the format variable a gmux host expands to the floating panes of a window.
-const FloatsVar = "gmux_floats"
->>>>>>> origin/master
 
 // Float is a floating pane: its number and the cells it takes, frame included.
 type Float struct {

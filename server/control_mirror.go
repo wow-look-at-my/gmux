@@ -98,11 +98,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 			lines = append(lines, expand(flags["F"], map[string]string{
 				"window_id": w.Key, "window_active": flag(i == st.Active), "window_zoomed_flag": flag(w.Zoomed),
 				"window_layout": tmuxctl.FormatLayout(w.Layout), "window_name": w.Name,
-<<<<<<< HEAD
 				tmuxctl.FloatsVar: tmuxctl.FormatFloats(floats), tmuxctl.GutterVar: strconv.Itoa(st.Gutter),
-=======
-				tmuxctl.FloatsVar: tmuxctl.FormatFloats(floats),
->>>>>>> origin/master
 			}))
 		}
 		return lines, nil

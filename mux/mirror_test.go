@@ -175,7 +175,6 @@ func TestTheUsersChangesToAMirrorGoToTmux(t *testing.T) {
 	assert.True(t, m.Empty())
 }
 
-<<<<<<< HEAD
 func TestAMirrorOfAGmuxHostKeepsItsGutterAndShowsASharedPaneInEachWindow(t *testing.T) {
 	auth := &gmuxSide{}
 	m, s, panes := newMirrorWith(t, auth, auth)
@@ -209,8 +208,6 @@ func TestAMirrorOfTmuxRefusesAPaneInSeveralWindows(t *testing.T) {
 	assert.Equal(t, 0, m.View(s).Gutter, "tmux keeps no gutter")
 }
 
-=======
->>>>>>> origin/master
 func TestAMirrorOfAGmuxHostShowsAndMovesItsFloatingPanes(t *testing.T) {
 	auth := &gmuxSide{}
 	m, s, panes := newMirrorWith(t, auth, auth)
