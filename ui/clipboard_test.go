@@ -19,7 +19,7 @@ func TestTheTerminalAnswersAProgramThatReadsTheClipboard(t *testing.T) {
 			asked <- e.Pane
 		}
 	})()
-	r.typeLine(`stty -echo; printf '\033]52;c;?\007'; cat -v`)
+	r.typeLine(`stty raw -echo; printf '\033]52;c;?\007'; cat -v`)
 	var pane *mux.Pane
 	select {
 	case pane = <-asked:
@@ -40,5 +40,5 @@ func TestTheTerminalAnswersAProgramThatReadsTheClipboard(t *testing.T) {
 	r.now = r.now.Add(clipAskLife + time.Second)
 	r.send(tml.ClipboardReport{Text: "late"})
 	assert.Empty(t, r.client.clipAsks)
-	assert.Equal(t, 1, strings.Count(strings.Join(r.window(), ""), "]52;"), "one answer reached the program")
+	assert.Equal(t, 1, strings.Count(strings.Join(r.window(), ""), "^[]52;"), "one answer reached the program")
 }

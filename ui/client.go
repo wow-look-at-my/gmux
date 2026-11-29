@@ -119,7 +119,7 @@ type Client struct {
 	// clipAsks are the questions about the clipboard that the terminal was asked for a pane, oldest first.
 	clipAsks []clipAsked
 	drag     drag
-	click clickTracker
+	click    clickTracker
 
 	paceMu  sync.Mutex
 	pending bool

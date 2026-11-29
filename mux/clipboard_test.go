@@ -20,7 +20,8 @@ func TestAProgramReadsTheClipboard(t *testing.T) {
 	pane := m.ActivePane(s)
 	assert.False(t, pane.AnswerClipboard("nobody asked"), "an answer to no question goes nowhere")
 
-	typeLine(m, s, `stty -echo; printf '\033]52;c;?\007\033]52;p;?\033\\'; cat -v`)
+	// The answer ends with no line end, so the program reads its terminal byte by byte.
+	typeLine(m, s, `stty raw -echo; printf '\033]52;c;?\007\033]52;p;?\033\\'; cat -v`)
 	for range 2 {
 		select {
 		case from := <-asked:

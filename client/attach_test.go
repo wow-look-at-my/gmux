@@ -172,21 +172,21 @@ func TestAProgramInAPaneReadsTheTerminalsClipboard(t *testing.T) {
 	attach(socket, server.Request{Create: true, Name: "clip", Env: env()}, term)
 	term.Shows("1:sh")
 
+	// What a program puts in the clipboard reaches the terminal.
+	term.Send(`printf '\033]52;c;` + base64.StdEncoding.EncodeToString([]byte("from the pane")) + `\007'` + "\r")
+	require.Eventually(t, func() bool { return term.Clipboard() == "from the pane" }, ttytest.Wait, 10*time.Millisecond)
+
 	// A terminal that keeps its clipboard to itself answers nothing.
 	term.Send(`printf '\033]52;c;?\007'; echo asked-on""ce` + "\r")
 	term.Shows("asked-once")
 	term.Send(`echo and-wait""ed` + "\r")
 	term.Shows("and-waited")
 
+	// The answer ends with no line end, so the program reads its terminal byte by byte.
 	term.SetClipboard("from the terminal")
-	term.Send(`stty -echo; printf '\033]52;c;?\007'; cat -v` + "\r")
+	term.Send(`stty raw -echo; printf '\033]52;c;?\007'; cat -v` + "\r")
 	term.Shows("^[]52;c;" + base64.StdEncoding.EncodeToString([]byte("from the terminal")) + "^G")
 	assert.Equal(t, 1, strings.Count(term.Text(), "^[]52;"), "the terminal answered one time, and the program read one answer")
-
-	// What a program puts in the clipboard reaches the terminal as before.
-	term.Send("\x04")
-	term.Send(`printf '\033]52;c;` + base64.StdEncoding.EncodeToString([]byte("from the pane")) + `\007'` + "\r")
-	require.Eventually(t, func() bool { return term.Clipboard() == "from the pane" }, ttytest.Wait, 10*time.Millisecond)
 }
 
 func TestAttachTalksToTheTerminal(t *testing.T) {

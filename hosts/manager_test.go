@@ -100,7 +100,7 @@ func TestARemoteProgramReadsTheClipboard(t *testing.T) {
 				asked <- e.Pane
 			}
 		})()
-		_, p := remoteSession(t, m, `stty -echo; printf '\033]52;c;?\007'; exec cat -v`)
+		_, p := remoteSession(t, m, `stty raw -echo; printf '\033]52;c;?\007'; exec cat -v`)
 		select {
 		case from := <-asked:
 			assert.Same(t, p, from)
@@ -126,7 +126,7 @@ func TestARemoteProgramReadsTheClipboard(t *testing.T) {
 				asked <- e.Pane
 			}
 		})()
-		_, p := remoteSession(t, m, `stty -echo; printf '\033]52;c;?\007'; exec cat -v`)
+		_, p := remoteSession(t, m, `stty raw -echo; printf '\033]52;c;?\007'; exec cat -v`)
 		shows(t, p, "aGVsbG8=^G")
 		assert.Empty(t, asked, "the pane leaves the question to tmux")
 		assert.False(t, p.AnswerClipboard("held"))
