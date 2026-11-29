@@ -1,0 +1,102 @@
+package hosts
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/internal/tmuxtest"
+	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/mux"
+)
+
+// userSession starts a tmux session of the user's own on the test's server: panes side by side.
+func userSession(t *testing.T, srv *tmuxtest.Server) {
+	t.Helper()
+	srv.Must("new-session", "-d", "-s", "work", "-x", "81", "-y", "20", "sh -c 'stty -echo; echo left-pane; exec cat'")
+	srv.Must("split-window", "-h", "-t", "work", "sh -c 'echo right-pane; exec cat'")
+}
+
+// panesOf counts the panes tmux has in a session.
+func panesOf(srv *tmuxtest.Server, session string) int {
+	out, err := srv.Run("list-panes", "-s", "-t", session)
+	if err != nil {
+		return -1
+	}
+	return len(strings.Split(strings.TrimSpace(out), "\n"))
+}
+
+func TestAMirrorShowsATmuxSessionAsItIs(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		manager := newManager(t, srv, "one", 0)
+		m := newMux(t, manager)
+
+		names, err := manager.Sessions("t")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"work"}, names, "the session gmux keeps its own programs in is not listed")
+
+		s, err := manager.Mirror(m, "t", "work")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "tmux's two panes never showed")
+		view := m.View(s)
+		left, right := view.Panes[0].Pane, view.Panes[1].Pane
+		shows(t, left, "left-pane")
+		shows(t, right, "right-pane")
+		assert.Equal(t, 0, view.Gutter)
+
+		// Keys reach tmux's pane, and its output comes back.
+		require.Eventually(t, func() bool { return left.Info().Link == mux.LinkUp }, wait, tick)
+		left.Input([]byte("typed\r"))
+		shows(t, left, "typed")
+
+		// A split the user makes here is tmux's split.
+		m.SelectPane(s, left)
+		require.NoError(t, m.Split(s, layout.Rows, mux.Spawn{}))
+		require.Eventually(t, func() bool { return panesOf(srv, "work") == 3 && len(m.View(s).Panes) == 3 }, wait, tick)
+
+		// A pane killed on the host leaves here.
+		srv.Must("kill-pane", "-t", "work:0.0")
+		require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick)
+
+		// A window made on the host shows here.
+		srv.Must("new-window", "-t", "work", "-n", "logs", "sh -c 'echo in-logs; exec cat'")
+		require.Eventually(t, func() bool {
+			info, _ := m.Info(s)
+			return len(info.Windows) == 2 && info.Windows[1].Name == "logs"
+		}, wait, tick)
+
+		// Closing the mirror detaches. The session keeps running on the host.
+		m.KillSession(s)
+		require.True(t, m.Empty())
+		require.Eventually(t, func() bool {
+			out, _ := srv.Run("list-clients", "-t", "work")
+			return strings.TrimSpace(out) == ""
+		}, wait, tick, "the mirror's client never left")
+		_, err = srv.Run("has-session", "-t", "work")
+		assert.NoError(t, err)
+	})
+}
+
+func TestAMirrorEndsWithItsTmuxSession(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		manager := newManager(t, srv, "two", 0)
+		s, err := manager.Mirror(m, "t", "work")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick)
+		srv.Must("kill-session", "-t", "work")
+		require.Eventually(t, m.Empty, wait, tick, "the mirror outlived its tmux session")
+	})
+}
+
+func TestAMirrorRefusesGmuxsOwnSession(t *testing.T) {
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager := newManager(t, srv, "one", 0)
+	_, err := manager.Mirror(newMux(t, manager), "t", "gmux")
+	require.ErrorContains(t, err, "gmux keeps its own programs in")
+}

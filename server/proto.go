@@ -3,9 +3,11 @@
 package server
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -23,6 +25,21 @@ const (
 	OpSendKeys    = "send-keys"
 	OpCapture     = "capture"
 	OpRename      = "rename"
+	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
+	OpFloat = "float"
+	// OpMove moves the pane in focus of the session Target names to window. Window of the session To names.
+	OpMove = "move"
+	// OpShare shows the pane in focus of the session Target names in window Window of the session To names too.
+	OpShare = "share"
+	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
+	OpHosts      = "hosts"
+	OpConnect    = "connect"
+	OpDisconnect = "disconnect"
+	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
+	OpRemoteSessions = "remote-sessions"
+	OpMirror         = "mirror"
+	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
+	OpControl = "control"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
@@ -38,6 +55,8 @@ type Request struct {
 	Name    string   `json:"name,omitempty"`
 	Command []string `json:"command,omitempty"`
 	Dir     string   `json:"dir,omitempty"`
+	// Host is where a new session's first program runs. Empty is this machine.
+	Host string `json:"host,omitempty"`
 	// Env is the client's environment, which a new session's programs start with.
 	Env  []string `json:"env,omitempty"`
 	Cols int      `json:"cols,omitempty"`
@@ -47,6 +66,11 @@ type Request struct {
 	Literal bool     `json:"literal,omitempty"`
 	// Light says the client's terminal has a light background.
 	Light bool `json:"light,omitempty"`
+	// Keep makes a kill of the server leave the programs on other hosts running, for the next server to take back.
+	Keep bool `json:"keep,omitempty"`
+	// To and Window are where a moved pane goes. An empty To is the session the pane is in.
+	To     string `json:"to,omitempty"`
+	Window int    `json:"window,omitempty"`
 }
 
 // SessionLine is one session in a listing.
@@ -188,6 +212,13 @@ func (r *Reader) takeFiles(oob []byte) {
 	}
 }
 
+// Rest is everything the connection sends after the messages read so far, as plain bytes.
+func (r *Reader) Rest() io.Reader {
+	rest := append([]byte(nil), r.buf...)
+	r.buf = nil
+	return io.MultiReader(bytes.NewReader(rest), r.conn)
+}
+
 // Files hands over the files received so far.
 func (r *Reader) Files() []*os.File {
 	files := r.files
@@ -195,11 +226,14 @@ func (r *Reader) Files() []*os.File {
 	return files
 }
 
+// ErrNoServer is the error of a dial that found no server.
+var ErrNoServer = errors.New("no server is running")
+
 // Dial connects to the server at a socket path.
 func Dial(path string) (*net.UnixConn, error) {
 	conn, err := net.DialUnix("unix", nil, &net.UnixAddr{Name: path, Net: "unix"})
 	if err != nil {
-		return nil, fmt.Errorf("no server is running on %s: %w", path, err)
+		return nil, fmt.Errorf("%w on %s: %w", ErrNoServer, path, err)
 	}
 	return conn, nil
 }

@@ -251,7 +251,7 @@ func TestKillSessionEndsItsPrograms(t *testing.T) {
 	m.KillSession(s)
 	assert.True(t, m.Empty())
 	select {
-	case <-pane.pty.Done():
+	case <-pane.backend.Done():
 	case <-time.After(wait):
 		t.Fatal("the program outlived its session")
 	}

@@ -8,11 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -28,10 +30,9 @@ type Config struct {
 	Socket string
 	// Gutter is the columns at the right edge of every pane that its terminal does not use.
 	Gutter int
+	// Hosts starts programs on other hosts. Nil keeps every pane on this machine.
+	Hosts Hosts
 }
-
-// Gutter is the columns a pane keeps free at its right edge.
-func (m *Mux) Gutter() int { return m.cfg.Gutter }
 
 // DefaultTerm is the terminal type a pane's program is told it runs on.
 const DefaultTerm = "xterm-256color"
@@ -70,6 +71,8 @@ type Mux struct {
 	mu       sync.Mutex
 	sessions []*Session
 	nextID   struct{ session, window, pane int }
+	// typing is the panes that take the keys typed into any of them.
+	typing map[*Pane]bool
 
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)
@@ -122,8 +125,10 @@ func (m *Mux) emit(event Event) {
 type Spawn struct {
 	// Command is the program and its arguments. Empty runs the shell.
 	Command []string
-	// Dir is the working directory. Empty takes the active pane's, or the session's.
+	// Dir is the working directory. Empty takes the active pane's when it runs on the same host, or the session's.
 	Dir string
+	// Host is where the program runs: LocalHost, or the name of another host. Empty is the active pane's host.
+	Host string
 }
 
 // SessionOptions describe a session to create.
@@ -134,6 +139,8 @@ type SessionOptions struct {
 	Env []string
 	// Cols and Rows are the size of the window area before a client attaches.
 	Cols, Rows int
+	// Kept marks a session that a gmux on another host keeps one program in.
+	Kept bool
 	Spawn
 }
 
@@ -148,7 +155,12 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	}
 	name := opts.Name
 	if name == "" {
-		name = m.freeName(dir)
+		// A session on another host takes the host's name, and one here its directory's.
+		base := dir
+		if host := opts.Host; host != "" && host != LocalHost {
+			base = host
+		}
+		name = m.freeName(base)
 	} else if m.find(name) != nil {
 		return nil, fmt.Errorf("a session named %q already exists", name)
 	}
@@ -160,7 +172,10 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	s := &Session{
 		ID: m.nextID.session, Name: name, Created: time.Now(),
 		env: opts.Env, dir: dir, cols: cols, rows: rows,
-		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter,
+		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter, kept: opts.Kept,
+	}
+	if opts.Kept {
+		s.gutter = 0
 	}
 	if _, err := m.addWindow(s, opts.Spawn); err != nil {
 		return nil, err
@@ -289,14 +304,46 @@ func (m *Mux) RenameSession(s *Session, name string) error {
 // KillSession ends every program of a session and removes it.
 func (m *Mux) KillSession(s *Session) {
 	m.mu.Lock()
-	var panes []*Pane
+	var panes, kept []*Pane
+	seen := set.New[*Pane]()
 	for _, w := range s.windows {
 		for _, p := range w.panes {
+			if seen.Contains(p) {
+				continue
+			}
+			seen.Add(p)
+			// A pane that a window of another session shows too keeps running there.
+			rest := slices.DeleteFunc(slices.Clone(p.shownIn()), func(other *Window) bool { return other.session == s })
+			if len(rest) > 0 {
+				p.setWindows(rest...)
+				kept = append(kept, p)
+				continue
+			}
 			panes = append(panes, p)
 		}
 	}
 	m.dropSession(s)
+	for _, p := range kept {
+		p.visible.Store(p.seen())
+		p.refit()
+	}
+	mirror := s.mirror
 	m.mu.Unlock()
+	for _, p := range kept {
+		p.tell(Event{Kind: Changed})
+	}
+	if mirror != nil {
+		// Closing a mirror lets go of the tmux session, which keeps running on its host.
+		if mirror.waiting != nil {
+			panes = append(panes, mirror.waiting)
+		}
+		mirror.Authority.Detach()
+		for _, p := range panes {
+			p.backend.Release()
+		}
+		m.emit(Event{Kind: Ended, Session: s})
+		return
+	}
 	for _, p := range panes {
 		p.close()
 	}
@@ -362,6 +409,11 @@ func (m *Mux) fit(s *Session) {
 		return
 	}
 	s.cols, s.rows = cols, rows
+	if s.mirror != nil {
+		// tmux sizes a mirrored session's windows, and reports the layouts that follow.
+		s.mirror.Authority.Size(cols, rows)
+		return
+	}
 	for _, w := range s.windows {
 		w.arrange()
 	}

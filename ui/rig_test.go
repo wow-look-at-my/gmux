@@ -44,25 +44,37 @@ type rig struct {
 	now           time.Time
 }
 
-func newRig(t *testing.T, width, height int) *rig { return newRigOn(t, width, height, 0, "/bin/sh") }
+func newRig(t *testing.T, width, height int) *rig {
+	t.Helper()
+	return newRigOn(t, width, height, mux.Config{}, nil)
+}
 
 // newRigWith is a rig whose panes keep a gutter of some columns, as a server's panes do. Its tests count rows, so
 // its shell is the plain one.
 func newRigWith(t *testing.T, width, height, gutter int) *rig {
-	return newRigOn(t, width, height, gutter, plainShell())
+	t.Helper()
+	return newRigOn(t, width, height, mux.Config{Gutter: gutter, Shell: plainShell()}, nil)
 }
 
-func newRigOn(t *testing.T, width, height, gutter int, shell string) *rig {
+// newRigOn is a rig whose multiplexer has a configuration, and whose client reaches some hosts. A configuration
+// that names no shell takes /bin/sh.
+func newRigOn(t *testing.T, width, height int, cfg mux.Config, hosts Hosts) *rig {
 	t.Helper()
 	r := &rig{t: t, width: width, height: height, now: time.Date(2026, 3, 4, 15, 4, 5, 0, time.UTC)}
-	r.mux = mux.New(mux.Config{Shell: shell, Scrollback: 500, Gutter: gutter})
+	if cfg.Shell == "" {
+		cfg.Shell = "/bin/sh"
+	}
+	cfg.Scrollback = 500
+	r.mux = mux.New(cfg)
 	t.Cleanup(r.mux.Close)
 	var err error
 	r.session, err = r.mux.NewSession(mux.SessionOptions{
 		Name: "main", Env: append(os.Environ(), "PS1=$ ", "ENV="), Spawn: mux.Spawn{Dir: t.TempDir()},
 	})
 	require.NoError(t, err)
-	r.client, err = New(Options{Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Now: func() time.Time { return r.now }})
+	r.client, err = New(Options{
+		Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Hosts: hosts, Now: func() time.Time { return r.now },
+	})
 	require.NoError(t, err)
 	r.program, err = tml.NewProgram(r.client.View(), r.client, tml.ProgramOptions{
 		Input: strings.NewReader(""), Output: io.Discard, Width: width, Height: height,

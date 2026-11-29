@@ -15,6 +15,14 @@
 	<Color name="paneBeyond" for="the dotted field past the session's area on a larger terminal" value="8"/>
 	<Color name="scrollNote" for="the surface of the counter on a pane that is scrolled back" value="11"/>
 	<Color name="scrollNoteText" for="the text of the counter on a pane that is scrolled back" value="0"/>
+	<Color name="linkNote" for="the surface of the note on a pane whose host is out of reach" light="#df8e1d" dark="#e0af68"/>
+	<Color name="linkNoteText" for="the text of the note on a pane whose host is out of reach" light="#eff1f5" dark="#15161e"/>
+	<Color name="linkAsk" for="the surface of the note on a pane whose host waits for the user" light="#d20f39" dark="#f7768e"/>
+	<Color name="linkAskText" for="the text of the note on a pane whose host waits for the user" light="#eff1f5" dark="#15161e"/>
+	<Color name="typingNote" for="the surface of the mark on a pane that takes the keys typed into the others of its set" light="#1e66f5" dark="#7aa2f7"/>
+	<Color name="typingNoteText" for="the text of the mark on a pane that takes the keys typed into the others of its set" light="#eff1f5" dark="#15161e"/>
+	<Color name="sharedNote" for="the surface of the mark on a pane that other windows show too" light="#8839ef" dark="#bb9af7"/>
+	<Color name="sharedNoteText" for="the text of the mark on a pane that other windows show too" light="#eff1f5" dark="#15161e"/>
 
 	<Style name="bar" bg="{theme.bar}" fg="{theme.barText}"/>
 	<Style name="dim" fg="{theme.dim}"/>
@@ -25,6 +33,7 @@
 	<Style name="tab.alert" extends="tab" fg="{theme.alert}" bold="true"/>
 	<Style name="tab.busy" extends="tab" fg="{theme.warm}"/>
 	<Style name="tab.drag" extends="tab" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
+	<Style name="tab.stale" extends="tab" fg="{theme.dim}" italic="true"/>
 	<Style name="close"/>
 	<Style name="close.hover" fg="{theme.alert}" bold="true"/>
 
@@ -33,6 +42,8 @@
 	<Style name="chip.session" extends="chip" bg="{theme.good}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
+	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>
+	<Style name="chip.linkAsk" extends="chip" fg="{theme.alert}" bold="true"/>
 
 	<Style name="menu" bg="{theme.menu}" fg="{theme.barText}"/>
 	<Style name="key" fg="{theme.accent}" bold="true"/>

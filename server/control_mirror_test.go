@@ -1,0 +1,138 @@
+package server
+
+import (
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/tmuxctl"
+	"github.com/wow-look-at-my/go-tmux/vt"
+)
+
+func TestAControlSessionMirrorsASessionOfTheServer(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 81, Rows: 20,
+		Command: []string{"sh", "-c", "stty -echo; echo left-side; exec cat"}})
+	require.NoError(t, err)
+	s, err := srv.Mux().Find("shared")
+	require.NoError(t, err)
+	c, h := controlClientOf(t, path, "shared")
+
+	r := ask(t, c, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}"})
+	assert.Equal(t, "gmux\t$1", r[0].Lines[0])
+
+	// The mirror's client sizes the session the way tmux's does.
+	ask(t, c, tmuxctl.Cmd{"refresh-client", "-C", "101x30"})
+	r = ask(t, c, tmuxctl.Cmd{"list-windows", "-F", "#{window_id}\t#{window_active}\t#{window_layout}\t#{window_name}"})
+	require.Len(t, r[0].Lines, 1)
+	fields := strings.Split(r[0].Lines[0], "\t")
+	require.Len(t, fields, 4)
+	cells, err := tmuxctl.ParseLayout(fields[2])
+	require.NoError(t, err)
+	assert.Equal(t, [2]int{101, 30}, [2]int{cells.W, cells.H})
+	assert.Equal(t, "1", fields[1])
+
+	r = ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}\t#{pane_active}\t#{window_id}"})
+	require.Len(t, r[0].Lines, 1)
+	pane, _, _ := strings.Cut(r[0].Lines[0], "\t")
+	number, ok := tmuxctl.PaneID(pane)
+	require.True(t, ok)
+
+	// Keys and output, both ways.
+	for _, cmd := range tmuxctl.Keys(pane, []byte("from-far\r")) {
+		ask(t, c, cmd)
+	}
+	require.Eventually(t, func() bool { return strings.Contains(h.of(number), "from-far") }, wait, tick)
+
+	// A split the far side asks for is a split here, and the far side hears that the structure changed.
+	r = ask(t, c, tmuxctl.Cmd{"split-window", "-h", "-t", pane})
+	require.False(t, r[0].Err, r[0].Error())
+	require.Eventually(t, func() bool { return len(srv.Mux().View(s).Panes) == 2 }, wait, tick)
+	require.Eventually(t, func() bool { return h.noted("layout-change ") }, wait, tick)
+
+	// A layout the far side sends gives the window that shape.
+	view := srv.Mux().View(s)
+	a, b := view.Panes[0].Pane.ID, view.Panes[1].Pane.ID
+	shape := layout.Cell{W: 101, H: 30, Dir: layout.Columns, Kids: []layout.Cell{
+		{W: 30, H: 30, ID: layout.ID(a)}, {X: 31, W: 70, H: 30, ID: layout.ID(b)},
+	}}
+	r = ask(t, c, tmuxctl.Cmd{"select-layout", "-t", fields[0], tmuxctl.FormatLayout(shape)})
+	require.False(t, r[0].Err, r[0].Error())
+	assert.Equal(t, 30, srv.Mux().View(s).Panes[0].Rect.W)
+
+	screen, err := tmuxctl.ParseReplay(ask(t, c, tmuxctl.Replay(pane)...))
+	require.NoError(t, err)
+	got := vt.New(screen.Cols, screen.Rows, vt.Options{})
+	_, _ = got.Write(screen.Bytes)
+	assert.Contains(t, got.String(), "left-side")
+
+	r = ask(t, c, tmuxctl.Cmd{"kill-pane", "-t", "%" + strconv.Itoa(b)})
+	require.False(t, r[0].Err)
+	require.Eventually(t, func() bool { return len(srv.Mux().View(s).Panes) == 1 }, wait, tick)
+
+	// The mirror ends with its session.
+	srv.Mux().KillSession(s)
+	require.Eventually(t, func() bool { return h.noted("exit ") }, wait, tick)
+}
+
+func TestAControlMirrorReportsAndMovesFloatingPanes(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 90, Rows: 30, Command: []string{"cat"}})
+	require.NoError(t, err)
+	s, err := srv.Mux().Find("shared")
+	require.NoError(t, err)
+	c, _ := controlClientOf(t, path, "shared")
+	ask(t, c, tmuxctl.Cmd{"refresh-client", "-C", "90x30"})
+	floats := func() (string, []tmuxctl.Float) {
+		t.Helper()
+		r := ask(t, c, tmuxctl.Cmd{"list-windows", "-F", "#{window_id}\t#{" + tmuxctl.FloatsVar + "}"})
+		require.Len(t, r[0].Lines, 1)
+		window, text, _ := strings.Cut(r[0].Lines[0], "\t")
+		floats, err := tmuxctl.ParseFloats(text)
+		require.NoError(t, err)
+		return window, floats
+	}
+	window, none := floats()
+	assert.Empty(t, none)
+
+	_, err = Ask(path, Request{Op: OpFloat, Target: "shared", Command: []string{"cat"}})
+	require.NoError(t, err)
+	_, got := floats()
+	require.Len(t, got, 1, "pane float floats a pane, and the far side hears of it")
+	pane := "%" + strconv.Itoa(got[0].Pane)
+	r := ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}"})
+	assert.Contains(t, r[0].Lines, pane, "the far side reads a floating pane like any other")
+
+	r = ask(t, c, tmuxctl.MoveFloat(pane, layout.Rect{X: 1, Y: 2, W: 30, H: 10}))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	require.Len(t, got, 1)
+	assert.Equal(t, layout.Rect{X: 1, Y: 2, W: 30, H: 10}, got[0].Rect)
+
+	r = ask(t, c, tmuxctl.ToggleFloat(pane))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	assert.Empty(t, got)
+	assert.Len(t, srv.Mux().View(s).Panes, 2, "the pane went back among the tiled ones")
+
+	r = ask(t, c, tmuxctl.NewFloat(window))
+	require.False(t, r[0].Err, r[0].Error())
+	_, got = floats()
+	assert.Len(t, got, 1)
+	r = ask(t, c, tmuxctl.MoveFloat(pane, layout.Rect{W: 0, H: 4}))
+	assert.True(t, r[0].Err, "a place with no cells is refused")
+}
+
+func TestAMirrorOfASessionThatIsNotThereFails(t *testing.T) {
+	_, path := startServer(t)
+	conn, err := Dial(path)
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, WriteMessage(conn, Request{Op: OpControl, Target: "nothing"}))
+	var resp Response
+	require.NoError(t, NewReader(conn).Read(&resp))
+	assert.Contains(t, resp.Error, "no session")
+}
