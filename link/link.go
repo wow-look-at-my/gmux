@@ -95,6 +95,8 @@ type Link struct {
 	retryGen int
 	// attempts counts the attempt goroutines, which Close waits for.
 	attempts sync.WaitGroup
+	// awaitExit waits for a transport's leader to exit. A test replaces it.
+	awaitExit func(pid int) error
 }
 
 // New makes a link. It stays Idle until Connect.
@@ -105,7 +107,7 @@ func New(o Options) *Link {
 	if o.Patience <= 0 {
 		o.Patience = DefaultPatience
 	}
-	l := &Link{o: o, state: State{Phase: Idle, Since: time.Now()}}
+	l := &Link{o: o, state: State{Phase: Idle, Since: time.Now()}, awaitExit: awaitExit}
 	l.console = newConsole(l)
 	return l
 }
