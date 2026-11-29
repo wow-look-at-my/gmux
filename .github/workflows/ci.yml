@@ -39,7 +39,7 @@ jobs:
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
 
-  # Every test on a Mac, as the cosmo APE a mac downloads: ptys, the attach over a unix socket. The readings need the proc filesystem a Mac has not, so the bars leave them out there and the stats test checks that they do.
+  # Every test on a Mac, as the cosmo APE a mac downloads: ptys, the attach over a unix socket.
   macos:
     if: github.event.repository.visibility == 'public'
     runs-on: macos-latest
