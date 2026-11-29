@@ -46,9 +46,11 @@ func remoteSession(t *testing.T, m *mux.Mux, script string) (*mux.Session, *mux.
 	return s, m.ActivePane(s)
 }
 
+// shows waits for a text on the pane's screen. A long line that wrapped at the pane's edge is whole in the text it
+// searches.
 func shows(t *testing.T, p *mux.Pane, text string) {
 	t.Helper()
-	require.Eventually(t, func() bool { return strings.Contains(p.Capture(), text) }, wait, tick,
+	require.Eventually(t, func() bool { return strings.Contains(strings.ReplaceAll(p.Capture(), "\n", ""), text) }, wait, tick,
 		"the pane never showed %q", text)
 }
 

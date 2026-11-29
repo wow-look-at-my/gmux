@@ -44,6 +44,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 - gmux runs `ssh -T DEST --` with no option of its own. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
 - A connection that goes silent runs `ssh -O stop DEST` before the next try. The master takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
+- A host with `OwnMaster` set gets a master gmux owns. Its socket is `masterSocket` under `DefaultControlDir`: a short hash of the host's name. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
 
 ## Save and restore
 
