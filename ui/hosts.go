@@ -129,6 +129,12 @@ func (c *Client) hostItems(verbs ...string) []menuItem {
 	return items
 }
 
+// spawnMenu lists the host picks of a new pane, under the line the main menu
+// keeps for them.
+func (c *Client) spawnMenu(x, y int) {
+	c.openMenu("a pane on a host", x, y, c.hostItems("new-window", "split-right", "split-down", "float"))
+}
+
 // hostChooser lists the hosts a new pane can run on: this machine, the hosts the server knows, and any other.
 func (c *Client) hostChooser(verb string, x, y int) {
 	if _, ok := spawnVerbs[verb]; !ok || c.hosts == nil {
@@ -171,6 +177,8 @@ func (c *Client) actHost(p *tml.Program, name, arg string, x, y int) bool {
 		}
 	case "hosts":
 		c.hostsMenu(x, y)
+	case "spawn-menu":
+		c.spawnMenu(x, y)
 	case "host-form":
 		c.openHostForm(arg)
 	case "host-forget":

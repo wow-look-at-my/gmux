@@ -225,6 +225,7 @@ func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 	hosts := &fakeHosts{}
 	r := newRigOn(t, 80, 20, mux.Config{Hosts: hosts}, hosts)
 	r.clickOn(idMainMenu)
+	r.pick("On a host…")
 	labels := r.menuLabels()
 	require.Contains(t, labels, "New window on…")
 	require.Contains(t, labels, "Split right on…")
@@ -238,6 +239,7 @@ func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
 
 	// Other asks for a name.
 	r.clickOn(idMainMenu)
+	r.pick("On a host…")
 	r.clickItem(indexOf(r.menuLabels(), "New window on…"))
 	r.clickItem(indexOf(r.menuLabels(), "Other…"))
 	for _, k := range "box" {
