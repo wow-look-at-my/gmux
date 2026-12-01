@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -142,6 +143,20 @@ func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
 		p.Input([]byte("back\r"))
 		shows(t, p, "back")
 	})
+}
+
+func TestTheLinkRidesAMasterTheUserOpened(t *testing.T) {
+	sshd := sshtest.Start(t)
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
+	out, err := exec.Command("ssh", "-F", config, "-Nf", "t").CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	// The key is gone, as a security key nobody touches is: only the master reaches the host.
+	require.NoError(t, os.Remove(sshd.Key))
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, nil)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ridden; exec cat")
+	showsOr(t, p, "ridden", func() string { return p.Info().Message })
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
 }
 
 func TestGmuxKeepsAMasterForAHostThatAsksForOne(t *testing.T) {
