@@ -32,6 +32,27 @@ func newManager(t *testing.T, srv *tmuxtest.Server, owner string, retry time.Dur
 	return m
 }
 
+func TestATmuxThatExitsBeforeItAnswersShowsItsReason(t *testing.T) {
+	for name, c := range map[string]struct{ script, want string }{
+		"exit":    {"echo '%exit server exited unexpectedly'; exit 1", "tmux exited: server exited unexpectedly"},
+		"refused": {"printf '%s\\n' '%begin 1 1 0' 'no space left' '%error 1 1 0' '%exit'; exit 1", "tmux refused to start: no space left"},
+		"stray":   {"echo 'this account is locked'; exit 1", "tmux did not start: this account is locked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			manager := New(Options{
+				Registry: func() (Registry, error) {
+					return Registry{Hosts: []Host{{Name: "t", Kind: "local", Tmux: []string{"sh", "-c", c.script}}}}, nil
+				},
+				Owner: "one", Scrollback: 2000, Logf: t.Logf,
+			})
+			t.Cleanup(func() { manager.Shutdown(time.Second) })
+			_, p := remoteSession(t, newMux(t, manager), "exec cat")
+			require.Eventually(t, func() bool { return p.Info().Link == mux.LinkWaiting }, wait, tick, "the link kept trying")
+			assert.Equal(t, c.want, p.Info().Message)
+		})
+	}
+}
+
 func newMux(t *testing.T, hosts *Manager) *mux.Mux {
 	m := mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 2000, Hosts: hosts})
 	t.Cleanup(m.Close)

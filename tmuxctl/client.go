@@ -107,7 +107,8 @@ func (cl *call) fail() {
 }
 
 // Run speaks the protocol until in ends, tmux says it exits, or ctx is done. in is tmux's output and out its
-// input. up is called at tmux's first answer. Commands still waiting when Run returns fail.
+// input. up is called once tmux's first answer is whole. A tmux that ends before that gives its reason as the
+// error. Commands still waiting when Run returns fail.
 func (c *Client) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
 	stop := make(chan struct{})
 	writeErr := make(chan error, 1)
@@ -175,7 +176,7 @@ func parseGuard(rest string) (guard, bool) {
 	return guard{fields[0], fields[1], fields[2]}, true
 }
 
-// read parses what tmux writes. It returns nil when tmux says it exits or in ends.
+// read parses what tmux writes. It returns nil when tmux says it exits or in ends after an answer.
 func (c *Client) read(in io.Reader, up func()) error {
 	r := bufio.NewReaderSize(in, 64<<10)
 	var (
@@ -183,25 +184,38 @@ func (c *Client) read(in io.Reader, up func()) error {
 		open    guard
 		lines   []string
 		said    bool
+		// stray is the last line that came before tmux's first answer and is not the protocol.
+		stray string
 	)
 	for {
 		raw, err := r.ReadString('\n')
 		if raw == "" && err != nil {
-			if errors.Is(err, io.EOF) {
-				return nil
+			if !errors.Is(err, io.EOF) {
+				return err
 			}
-			return err
+			if !said && stray != "" {
+				// A command that never spoke the protocol may have said why on its output.
+				return fmt.Errorf("tmux did not start: %s", stray)
+			}
+			return nil
 		}
 		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
 		if inBlock {
 			if g, ok := closing(line); ok && g == open {
 				inBlock = false
+				failed := strings.HasPrefix(line, "%error ")
 				if open.flags == "1" {
-					failed := strings.HasPrefix(line, "%error ")
 					if perr := c.answer(Result{Lines: lines, Err: failed}); perr != nil {
 						return perr
 					}
+				} else if failed && !said {
+					// tmux refused the command it was started with, and exits.
+					return fmt.Errorf("tmux refused to start: %s", strings.Join(lines, " "))
 				}
+				if !said && up != nil {
+					up()
+				}
+				said = true
 				lines = nil
 				continue
 			}
@@ -211,6 +225,9 @@ func (c *Client) read(in io.Reader, up func()) error {
 		name, rest, isNote := strings.Cut(line, " ")
 		if !strings.HasPrefix(name, "%") {
 			// The host may print text before tmux starts, from a login script. It is not the protocol.
+			if !said && strings.TrimSpace(line) != "" {
+				stray = strings.TrimSpace(line)
+			}
 			continue
 		}
 		name = name[1:]
@@ -222,10 +239,6 @@ func (c *Client) read(in io.Reader, up func()) error {
 			g, ok := parseGuard(rest)
 			if !ok {
 				return fmt.Errorf("tmux wrote a malformed answer header: %q", line)
-			}
-			if !said && up != nil {
-				said = true
-				up()
 			}
 			inBlock, open, lines = true, g, nil
 		case "output":
@@ -242,6 +255,10 @@ func (c *Client) read(in io.Reader, up func()) error {
 			c.notify.Output(pane, data)
 		case "exit":
 			c.notify.Notify(name, rest)
+			if !said && rest != "" {
+				// tmux gives its reason on this line when it exits before any answer.
+				return fmt.Errorf("tmux exited: %s", rest)
+			}
 			return nil
 		default:
 			c.notify.Notify(name, rest)

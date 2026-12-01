@@ -142,6 +142,11 @@ wait:
 		}
 	}
 	protocol := runEnded && runErr != nil && !exited && !p.in.ended.Load() && (l.isUp(a) || p.in.traffic.Load())
+	// A driver that ended with the transport may know what the remote command said on its output.
+	var said string
+	if !stopped && runEnded && runErr != nil {
+		said = cut(strings.Join(strings.Fields(runErr.Error()), " "))
+	}
 
 	dcancel()
 	close(stopWrite)
@@ -177,13 +182,13 @@ wait:
 	case noAnswer:
 		return Network, "no answer"
 	case protocol:
-		return Protocol, cut(strings.Join(strings.Fields(runErr.Error()), " "))
+		return Protocol, said
 	case l.isUp(a):
 		// A connection that worked and then ended is a network failure.
 		return Network, or(line, "the connection ended")
 	}
-	failure := Classify(p.status, string(tail))
-	return failure, or(line, failureText(failure, p.status))
+	failure := Classify(p.status, string(tail)+"\n"+said)
+	return failure, or(line, or(said, failureText(failure, p.status)))
 }
 
 // failureText is the message of a failure the transport wrote nothing about.
