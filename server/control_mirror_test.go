@@ -46,6 +46,8 @@ func TestAControlSessionMirrorsASessionOfTheServer(t *testing.T) {
 		ask(t, c, cmd)
 	}
 	require.Eventually(t, func() bool { return strings.Contains(h.of(number), "from-far") }, wait, tick)
+	// The replay below reads the screen at one moment, so the program's own line has to be on it by then.
+	require.Eventually(t, func() bool { return strings.Contains(srv.Mux().ActivePane(s).Capture(), "left-side") }, wait, tick)
 
 	// A split the far side asks for is a split here, and the far side hears that the structure changed.
 	r = ask(t, c, tmuxctl.Cmd{"split-window", "-h", "-t", pane})
