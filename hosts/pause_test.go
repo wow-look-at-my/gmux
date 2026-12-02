@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/internal/tmuxtest"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
 // wideLines is how many lines wideFlood prints.
@@ -72,8 +73,14 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 		case <-time.After(wait):
 			t.Fatal("the program printed nothing")
 		}
-		// Alone, this server only holds the program back: tmux stops reading a pane all of whose clients are full.
-		srv.Watch("gmux")
+		// An old tmux pauses no pane. It keeps what the reader does not take, and the reader gets every line late.
+		version, err := srv.Run("-V")
+		require.NoError(t, err)
+		pauses := tmuxctl.Pauses(strings.TrimPrefix(strings.TrimSpace(version), "tmux "))
+		if pauses {
+			// Alone, this server only holds the program back: tmux stops reading a pane all of whose clients are full.
+			srv.Watch("gmux")
+		}
 		time.Sleep(2500 * time.Millisecond)
 		let()
 
@@ -83,6 +90,9 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 		}
 		require.Eventually(t, func() bool { return slices.Equal(lines(p), want) }, 3*wait, 5*tick,
 			"the pane holds every line once")
+		if !pauses {
+			return
+		}
 		mu.Lock()
 		defer mu.Unlock()
 		assert.True(t, slices.ContainsFunc(logged, func(line string) bool { return strings.Contains(line, "tmux paused the pane") }),
