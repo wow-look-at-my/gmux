@@ -81,6 +81,7 @@ var bindings = []binding{
 	{key: "H", action: "hosts", help: "hosts"},
 	{key: "$", action: "rename-session", help: "rename session"},
 	{key: "d", action: "detach", help: "detach"},
+	{key: "D", action: "fit-session", help: "size the session to this terminal"},
 	{key: prefixKey, action: "send-prefix", help: "send ctrl+b itself"},
 	{key: "?", action: "help", help: "this help"},
 }
@@ -262,6 +263,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 		})
 	case "detach":
 		c.quit(p, Detached)
+	case "fit-session":
+		c.mux.Claim(c.session, c.id)
 	case "help":
 		c.help = true
 		c.menu, c.ask = nil, nil

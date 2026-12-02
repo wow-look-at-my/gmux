@@ -317,6 +317,59 @@ func TestClientsSizeTheSession(t *testing.T) {
 	shows(t, m, s, "30 100")
 }
 
+func TestAnIdleClientStopsSizingTheSession(t *testing.T) {
+	m := New(Config{Shell: "/bin/sh", Idle: 2 * time.Minute})
+	t.Cleanup(m.Close)
+	now := time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	s := newSession(t, m, SessionOptions{})
+	pane := m.ActivePane(s)
+
+	m.Attach(s, 1, 100, 30)
+	now = now.Add(time.Hour)
+	m.Attach(s, 2, 300, 80)
+	assert.Equal(t, 300, pane.Info().Cols, "a client idle for an hour does not size the session")
+	assert.Equal(t, 80, pane.Info().Rows)
+
+	now = now.Add(time.Minute)
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "input brings it back, and the other client had input a minute ago")
+	assert.Equal(t, 30, pane.Info().Rows)
+
+	m.Attach(s, 2, 300, 80)
+	now = now.Add(5 * time.Minute)
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "the same area again is not input")
+	now = now.Add(5 * time.Minute)
+	m.Input(s, 2)
+	assert.Equal(t, 300, pane.Info().Cols)
+
+	m.Detach(s, 2)
+	assert.Equal(t, 100, pane.Info().Cols, "the client left is the only one, idle or not")
+}
+
+func TestAClaimSizesTheSessionToOneClient(t *testing.T) {
+	m := newMux(t)
+	s := newSession(t, m, SessionOptions{})
+	pane := m.ActivePane(s)
+	m.Attach(s, 1, 100, 30)
+	m.Attach(s, 2, 300, 80)
+	require.Equal(t, 100, pane.Info().Cols, "with no idle time every client sizes the session")
+
+	m.Claim(s, 2)
+	assert.Equal(t, 300, pane.Info().Cols)
+	assert.Equal(t, 80, pane.Info().Rows)
+	m.Claim(s, 3)
+	assert.Equal(t, 300, pane.Info().Cols, "a client that is not attached claims nothing")
+
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "input from the other client ends the claim")
+
+	m.Claim(s, 2)
+	m.Detach(s, 2)
+	assert.Equal(t, 100, pane.Info().Cols, "a claim leaves with its client")
+}
+
 func TestANarrowerThenWiderSessionKeepsItsText(t *testing.T) {
 	m := newMux(t)
 	long := strings.Repeat("0123456789", 6)

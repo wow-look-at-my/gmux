@@ -19,6 +19,10 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 	if c.heard(p, msg) {
 		return false
 	}
+	switch msg.(type) {
+	case tml.Key, tml.Paste, tml.Mouse:
+		c.input()
+	}
 	switch msg := msg.(type) {
 	case tml.Resize:
 		c.width, c.height = msg.Width, msg.Height

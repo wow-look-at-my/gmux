@@ -15,7 +15,6 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-containers/set"
-	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
 // Config is what every pane the multiplexer starts shares.
@@ -34,7 +33,12 @@ type Config struct {
 	Gutter int
 	// Hosts starts programs on other hosts. Nil keeps every pane on this machine.
 	Hosts Hosts
+	// Idle is how long a client can go with no input.
+	Idle time.Duration
 }
+
+// DefaultIdle is the Idle of a server.
+const DefaultIdle = 2 * time.Minute
 
 // DefaultTerm is the terminal type a pane's program is told it runs on.
 const DefaultTerm = "xterm-256color"
@@ -88,6 +92,9 @@ type Mux struct {
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)
 	watchID  int
+
+	// now is the clock, replaced in a test.
+	now func() time.Time
 }
 
 // New returns an empty multiplexer.
@@ -98,7 +105,7 @@ func New(cfg Config) *Mux {
 	if cfg.Term == "" {
 		cfg.Term = DefaultTerm
 	}
-	return &Mux{cfg: cfg, watchers: map[int]func(Event){}}
+	return &Mux{cfg: cfg, watchers: map[int]func(Event){}, now: time.Now}
 }
 
 // defaultShell is the user's shell, or the one every host has.
@@ -387,49 +394,3 @@ func (m *Mux) Touch(s *Session) {
 	defer m.mu.Unlock()
 	s.used = time.Now()
 }
-
-// Attach records a client's window area and resizes the session to the smallest area any client shows.
-func (m *Mux) Attach(s *Session, client, cols, rows int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s.sizes[client] = size{cols: cols, rows: rows}
-	s.used = time.Now()
-	m.fit(s)
-}
-
-// Detach forgets a client's window area.
-func (m *Mux) Detach(s *Session, client int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(s.sizes, client)
-	m.fit(s)
-}
-
-// fit sizes the session to the smallest client. A session with no client keeps its size. The caller holds the lock.
-func (m *Mux) fit(s *Session) {
-	cols, rows := 0, 0
-	for _, sz := range s.sizes {
-		if cols == 0 || sz.cols < cols {
-			cols = sz.cols
-		}
-		if rows == 0 || sz.rows < rows {
-			rows = sz.rows
-		}
-	}
-	if cols <= 0 || rows <= 0 || (cols == s.cols && rows == s.rows) {
-		return
-	}
-	s.cols, s.rows = cols, rows
-	if s.mirror != nil {
-		// tmux sizes a mirrored session's windows, and reports the layouts that follow.
-		s.mirror.Authority.Size(cols, rows)
-		return
-	}
-	for _, w := range s.windows {
-		w.arrange()
-	}
-	m.emit(Event{Kind: Changed, Session: s})
-}
-
-// area is the cells a session's windows lay their panes out in.
-func (s *Session) area() layout.Rect { return layout.Rect{W: s.cols, H: s.rows} }

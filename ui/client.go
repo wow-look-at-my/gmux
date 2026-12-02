@@ -89,8 +89,10 @@ type Client struct {
 	setPointer func(p *tml.Program, shape string)
 
 	width, height int
-	outcome       Outcome
-	quitting      bool
+	// lastInput is when the client last told the multiplexer of input.
+	lastInput time.Time
+	outcome   Outcome
+	quitting  bool
 
 	// prefix is set between the prefix key and the key it applies to.
 	prefix      bool
@@ -270,6 +272,20 @@ func (c *Client) attach() {
 	if c.width > 0 && c.height > barRows {
 		c.mux.Attach(c.session, c.id, c.width, c.height-barRows)
 	}
+}
+
+// inputEvery is the least time between reports of input to the multiplexer.
+const inputEvery = time.Second
+
+// input tells the session that this client's user typed or used the pointer,
+// so this client sizes the session again.
+func (c *Client) input() {
+	now := c.now()
+	if now.Sub(c.lastInput) < inputEvery {
+		return
+	}
+	c.lastInput = now
+	c.mux.Input(c.session, c.id)
 }
 
 // pace asks the program for a frame, and holds a burst of pane output to one frame per minFrame. It runs on the

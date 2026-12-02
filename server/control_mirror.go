@@ -149,6 +149,8 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		c.s.mux.MoveFloat(s, p, rect)
 		return nil, nil
 	case "send-keys":
+		// The keys are the input of the user of the gmux on the other host.
+		c.s.mux.Input(s, c.id)
 		return nil, c.sendKeysTo(c.mirrorPane(flags["t"]))(flags, args)
 	case "split-window":
 		p, err := c.mirrorPane(flags["t"])

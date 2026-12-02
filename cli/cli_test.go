@@ -308,6 +308,30 @@ func TestThePanesTermIsOneEveryHostHas(t *testing.T) {
 	assert.Empty(t, entries)
 }
 
+func TestTheIdleTimeOfAClientComesFromTheEnvironment(t *testing.T) {
+	t.Serial("the test sets an environment variable")
+	t.Setenv(IdleEnv, "")
+	idle, err := idleTime()
+	require.NoError(t, err)
+	assert.Equal(t, mux.DefaultIdle, idle)
+
+	t.Setenv(IdleEnv, "30s")
+	idle, err = idleTime()
+	require.NoError(t, err)
+	assert.Equal(t, 30*time.Second, idle)
+
+	t.Setenv(IdleEnv, "0")
+	idle, err = idleTime()
+	require.NoError(t, err)
+	assert.Zero(t, idle, "zero lets every client size the session")
+
+	for _, bad := range []string{"soon", "-1m"} {
+		t.Setenv(IdleEnv, bad)
+		_, err = idleTime()
+		assert.ErrorContains(t, err, "GMUX_IDLE=")
+	}
+}
+
 func TestGhosttyConfigPrintsTheBindingsTheClientReads(t *testing.T) {
 	h := newHarness(t)
 	assert.Regexp(t, `(?m)^  config `, h.ok("ghostty"))
