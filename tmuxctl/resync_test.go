@@ -68,7 +68,7 @@ func TestResyncDrawsThePaneAgain(t *testing.T) {
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "cursor here") },
 			wait, 10*time.Millisecond)
 
-		screen, err := ParseResync(l.do(Resync(pane)...))
+		screen, err := ParseResync(l.do(Resync(pane, l.pauses())...))
 		require.NoError(t, err)
 		assert.Equal(t, 80, screen.Cols)
 		assert.Equal(t, 24, screen.Rows)
@@ -118,7 +118,7 @@ func TestResyncReadsTheAlternateScreen(t *testing.T) {
 		require.Eventually(t, func() bool { return strings.Contains(l.direct("capture-pane", "-p", "-t", pane), "bottom") },
 			wait, 10*time.Millisecond)
 
-		screen, err := ParseResync(l.do(Resync(pane)...))
+		screen, err := ParseResync(l.do(Resync(pane, l.pauses())...))
 		require.NoError(t, err)
 		local := replay(t, screen, 1000)
 		assert.True(t, local.Modes().AltScreen)
@@ -153,7 +153,7 @@ func TestTheLinesAResyncSendsAreOnesTmuxTakes(t *testing.T) {
 			}
 		}
 		// The aside reads the primary screen of a pane on the alternate screen, so it is not a prefix here.
-		cmds := Resync(pane)[:answerAside]
+		cmds := Resync(pane, l.pauses())[:answerAside]
 		for n := 1; n <= len(cmds); n++ {
 			refuse(cmds[:n]...)
 		}
@@ -260,7 +260,7 @@ func resync(t *testing.T, l *live, f *follow, pane string) {
 	require.NoError(t, l.client.Send(func(r []Result) {
 		f.replace(t, r)
 		close(done)
-	}, Resync(pane)...))
+	}, Resync(pane, l.pauses())...))
 	select {
 	case <-done:
 	case <-time.After(wait):
@@ -271,7 +271,7 @@ func resync(t *testing.T, l *live, f *follow, pane string) {
 func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
-		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=5"})
+		l.flags("ignore-size,pause-after=5")
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1}
 		pane := floodPane(t, l, f)
 		require.Eventually(t, func() bool { return len(f.lines()) > 2000 }, wait, 5*time.Millisecond)
@@ -284,6 +284,9 @@ func TestAResyncJoinsTheLiveOutputExactly(t *testing.T) {
 func TestAPausedPaneComesBackThroughAResync(t *testing.T) {
 	eachTmux(t, func(t *testing.T, bin string) {
 		l := start(t, bin)
+		if !l.pauses() {
+			t.Skip("this tmux pauses no pane")
+		}
 		l.one(Cmd{"refresh-client", "-f", "ignore-size,pause-after=1"})
 		release := make(chan struct{})
 		f := &follow{screen: vt.New(80, 24, vt.Options{Scrollback: 100000}), pane: -1, block: release}

@@ -38,15 +38,49 @@ var stateFormat = func() string {
 // Resync is the commands that read a pane's whole screen. They pause the pane's output, read its state and its
 // text, and let its output go on from that moment. Sent as one line, they run with nothing from the pane between
 // them, so the screen they read and the output after them join exactly.
-func Resync(pane string) []Cmd {
+//
+// An old tmux cannot pause a pane: see Pauses. It gets a command that does nothing in the place of the pause and
+// of the continue. The line still runs whole, and the output after its answer is the output after the screen.
+func Resync(pane string, pauses bool) []Cmd {
+	pause, resume := Cmd{"refresh-client", "-A", pane + ":pause"}, Cmd{"refresh-client", "-A", pane + ":continue"}
+	if !pauses {
+		pause, resume = Cmd{"display-message", "-p", ""}, Cmd{"display-message", "-p", ""}
+	}
 	return []Cmd{
-		{"refresh-client", "-A", pane + ":pause"},
+		pause,
 		{"display-message", "-p", "-t", pane, stateFormat},
 		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "-", "-E", "-1"},
 		{"capture-pane", "-p", "-e", "-J", "-t", pane, "-S", "0", "-E", "-"},
-		{"refresh-client", "-A", pane + ":continue"},
+		resume,
 		{"capture-pane", "-p", "-e", "-J", "-a", "-t", pane, "-S", "0", "-E", "-"},
 	}
+}
+
+// Pauses reports whether a tmux version pauses a pane for one client and
+// takes client flags. An older tmux has neither.
+func Pauses(version string) bool {
+	major, minor, ok := Version(version)
+	return !ok || major > 3 || (major == 3 && minor >= 2)
+}
+
+// Version reads the numbers of a tmux version such as 3.2a or next-3.5. ok is false for a version with no number,
+// such as master.
+func Version(version string) (major, minor int, ok bool) {
+	version = strings.TrimPrefix(version, "next-")
+	first, rest, _ := strings.Cut(version, ".")
+	digits := rest
+	for i, r := range rest {
+		if r < '0' || r > '9' {
+			digits = rest[:i]
+			break
+		}
+	}
+	major, err := strconv.Atoi(first)
+	if err != nil {
+		return 0, 0, false
+	}
+	minor, _ = strconv.Atoi(digits)
+	return major, minor, true
 }
 
 // The answers of a resync, by place.

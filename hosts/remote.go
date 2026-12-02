@@ -295,7 +295,7 @@ func (r *remote) resyncOn(c *tmuxctl.Client) {
 		return
 	}
 	// A gmux replays a pane exactly in one answer. tmux takes a pause and several captures.
-	cmds, parse := tmuxctl.Resync(pane), tmuxctl.ParseResync
+	cmds, parse := tmuxctl.Resync(pane, r.h.pauses()), tmuxctl.ParseResync
 	r.h.mu.Lock()
 	if r.h.gmux {
 		cmds, parse = tmuxctl.Replay(pane), tmuxctl.ParseReplay

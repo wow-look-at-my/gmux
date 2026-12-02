@@ -130,10 +130,9 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		h.poke()
 		h.refreshStructure(c)
 		go h.beat(c, h.sessionID())
-	},
-		tmuxctl.Cmd{"refresh-client", "-f", h.m.o.pauseFlag()},
+	}, append(h.clientFlags(h.m.o.pauseFlag()),
 		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
-	)
+	)...)
 }
 
 func (h *host) sessionID() string {

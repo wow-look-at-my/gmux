@@ -118,22 +118,9 @@ func (n notes) Notify(name, rest string) {
 
 // supported reports whether a tmux version has the control mode gmux speaks.
 func supported(version string) bool {
-	version = strings.TrimPrefix(version, "next-")
-	if version == "master" {
+	if strings.TrimPrefix(version, "next-") == "master" {
 		return true
 	}
-	major, rest, _ := strings.Cut(version, ".")
-	minor := rest
-	for i, r := range rest {
-		if r < '0' || r > '9' {
-			minor = rest[:i]
-			break
-		}
-	}
-	ma, err := strconv.Atoi(major)
-	if err != nil {
-		return false
-	}
-	mi, _ := strconv.Atoi(minor)
-	return ma > 3 || (ma == 3 && mi >= 2)
+	major, _, ok := tmuxctl.Version(version)
+	return ok && major >= 3
 }
