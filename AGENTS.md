@@ -78,6 +78,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A screen draws no frame of an animation. It keeps each step as the program sent it (`vt/animation.go`), and `Client.sync` hands the steps to the terminal for the terminal's own picture.
 - A colour a program sets is its pane's (`vt/palette.go`). The pane's widget draws it as a true colour, and the palette of the terminal around gmux stays as it is.
 - Only a terminal says what the clipboard holds. A program's question waits in its pane (`mux/clipboard.go`). Every client asks its terminal (`ui/clipboard.go`). The first answer is the program's. gmux never answers from what it copied itself.
+- A session fits the smallest client that counts (`Mux.fit`). A client stops counting when it is `Config.Idle` behind the newest input of the session, or after a `Mux.Claim` by another client. A client reports input with `Mux.Input`. No timer runs: only input or an attach changes who counts.
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
 ## Tests

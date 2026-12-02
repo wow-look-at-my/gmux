@@ -232,6 +232,7 @@ func (c *Client) sessionItems() []menuItem {
 	items = append(items, c.onHost("new-session")...)
 	return append(items,
 		item("Rename this session…", "rename-session"),
+		item("Size to this terminal", "fit-session"),
 		// The programs of a session end with it, so the line that ends one is a step away.
 		submenu("End this session", []menuItem{item("End the session and its programs", "kill-session")}),
 		item("Detach", "detach"),

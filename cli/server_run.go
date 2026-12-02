@@ -4,8 +4,10 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"log"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/wow-look-at-my/go-tmux/hosts"
@@ -31,10 +33,14 @@ var serverRunCmd = &cobra.Command{
 			path = socket()
 		}
 		term, entries := paneTerm(logger.Printf)
+		idle, err := idleTime()
+		if err != nil {
+			return err
+		}
 		srv := server.New(server.Options{
 			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(),
 			SSHConfig: hosts.DefaultSSHConfig(), StateFile: server.StatePath(path), Logf: logger.Printf,
-			Mux: mux.Config{Term: term, Terminfo: entries},
+			Mux: mux.Config{Term: term, Terminfo: entries, Idle: idle},
 		})
 		if err := srv.Listen(); err != nil {
 			// A second server started in the same moment has nothing to do: the first one answers.
@@ -67,6 +73,23 @@ func paneTerm(logf func(string, ...any)) (term, entries string) {
 		return terminfo.Name, ""
 	}
 	return terminfo.Name, dir
+}
+
+// IdleEnv names the variable that sets how long a client goes with no input before it stops sizing its session.
+const IdleEnv = "GMUX_IDLE"
+
+// idleTime is the Idle of the server's multiplexer: IdleEnv as a Go duration, or mux.DefaultIdle when it is unset.
+// Zero lets every client size its session.
+func idleTime() (time.Duration, error) {
+	value := os.Getenv(IdleEnv)
+	if value == "" {
+		return mux.DefaultIdle, nil
+	}
+	idle, err := time.ParseDuration(value)
+	if err != nil || idle < 0 {
+		return 0, fmt.Errorf("%s=%q is not a duration of zero or more, such as 2m or 0", IdleEnv, value)
+	}
+	return idle, nil
 }
 
 func init() {
