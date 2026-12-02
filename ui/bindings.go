@@ -64,12 +64,24 @@ var bindings = []binding{
 	{key: "{", action: "swap:-1", help: "swap pane with previous", repeat: true},
 	{key: "}", action: "swap:1", help: "swap pane with next", repeat: true},
 	{key: "z", action: "zoom", help: "zoom pane"},
+	{key: "f", action: "float", help: "new floating pane"},
+	{key: "F", action: "toggle-float", help: "float or tile the pane"},
+	{key: "!", action: "move-pane", help: "move the pane to a new window"},
+	{key: "m", action: "move-menu", help: "move the pane to another window or session"},
+	{key: "L", action: "share-menu", help: "show the pane in more windows or sessions"},
+	{key: "b", action: "typing", help: "type into this pane with the others you add"},
+	{key: "B", action: "typing-off", help: "stop typing into many panes"},
 	{key: "x", action: "kill-pane", help: "close pane"},
 	{key: "[", action: "scroll", help: "scroll back (pgup too)"},
 	{key: "pgup", action: "scroll"},
+	{key: "shift+up", action: "prompt:-1", help: "previous prompt, in a shell that marks them", repeat: true},
+	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
+	{key: "y", action: "copy-output", help: "copy the last command's output"},
 	{key: "s", action: "sessions", help: "sessions"},
+	{key: "H", action: "hosts", help: "hosts"},
 	{key: "$", action: "rename-session", help: "rename session"},
 	{key: "d", action: "detach", help: "detach"},
+	{key: "D", action: "fit-session", help: "size the session to this terminal"},
 	{key: prefixKey, action: "send-prefix", help: "send ctrl+b itself"},
 	{key: "?", action: "help", help: "this help"},
 }
@@ -108,10 +120,10 @@ func (c *Client) command(p *tml.Program, key tml.Key) bool {
 func (c *Client) act(p *tml.Program, action string) {
 	name, arg, _ := strings.Cut(action, ":")
 	s := c.session
-	// A menu opens under the bar element that asked for it, or in the middle of the window.
-	x, y := c.width/3, c.height/3
+	// A menu opens under the bar element that asked for it. A menu that a key opens is in the middle of the screen.
+	var where spot
 	if c.anchored {
-		x, y = c.anchorX, c.anchorY
+		where = under(c.anchorX, c.anchorY)
 	}
 	switch name {
 	case "new-window":
@@ -122,10 +134,13 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.StepWindow(s, number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
-	case "kill-window":
+	case "kill-window", "really-kill-window":
 		index := c.activeWindow()
 		if arg != "" {
 			index = number(arg)
+		}
+		if name == "kill-window" && c.askToClose(c.mux.Running(s, index), "really-kill-window:"+strconv.Itoa(index), where) {
+			break
 		}
 		c.mux.KillWindow(s, index)
 	case "move-window":
@@ -134,7 +149,7 @@ func (c *Client) act(p *tml.Program, action string) {
 	case "rename-window":
 		c.renameWindow(arg)
 	case "windows":
-		c.windowList(x, y)
+		c.windowList(where)
 	case "split-right":
 		c.report(p, c.mux.Split(s, layout.Columns, mux.Spawn{}))
 	case "split-down":
@@ -154,15 +169,32 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.SwapPane(s, number(arg))
 	case "zoom":
 		c.mux.ToggleZoom(s)
-	case "kill-pane":
+	case "float":
+		c.report(p, c.mux.FloatPane(s, mux.Spawn{}))
+	case "toggle-float":
+		c.report(p, c.mux.ToggleFloat(s))
+	case "move-pane":
+		c.movePane(p, arg)
+	case "move-menu":
+		c.moveMenu(where)
+	case "share-pane":
+		c.sharePane(p, arg)
+	case "share-menu":
+		c.shareMenu(where)
+	case "unshare-pane":
+		c.report(p, c.mux.UnsharePane(s))
+	case "kill-pane", "really-kill-pane":
+		if name == "kill-pane" && c.askToClose(c.mux.Running(s, -1), "really-kill-pane", where) {
+			break
+		}
 		c.mux.KillPane(s)
 	default:
-		c.actClient(p, name, arg, x, y)
+		c.actClient(p, name, arg, where)
 	}
 }
 
 // actClient runs the actions that change this client and not the session.
-func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
+func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	pane := c.mux.ActivePane(c.session)
 	switch name {
 	case "scroll":
@@ -171,12 +203,31 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		}
 	case "paste":
 		if pane != nil && c.clip != "" {
-			pane.Paste(c.clip)
+			c.paste(pane, c.clip)
+		}
+	case "prompt":
+		if pane != nil && !pane.JumpPrompt(number(arg)) && !pane.Marked() {
+			c.say(p, "the shell marks no prompt")
+		}
+	case "copy-output":
+		if pane == nil {
+			break
+		}
+		if text := pane.LastOutput(); text != "" {
+			c.clip = text
+			p.Copy(text)
+			c.say(p, "copied the last output")
+		} else {
+			c.say(p, "no command output to copy")
 		}
 	case "send-prefix":
 		if pane != nil {
-			pane.Key(input.ParseKey(prefixKey))
+			c.typeKey(pane, input.ParseKey(prefixKey))
 		}
+	case "typing":
+		c.toggleTyping(p)
+	case "typing-off":
+		c.mux.StopTyping()
 	case "copy-dir":
 		if pane != nil {
 			dir := pane.Info().Dir
@@ -185,9 +236,9 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 			c.say(p, "copied "+shortDir(dir))
 		}
 	case "main-menu":
-		c.mainMenu(x, y)
+		c.mainMenu(where)
 	case "sessions":
-		c.sessionMenu(x, y)
+		c.sessionMenu(where)
 	case "switch-session":
 		if next := c.sessionByID(number(arg)); next != nil && next != c.session {
 			c.show(next)
@@ -197,6 +248,14 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		if c.report(p, err) {
 			c.show(next)
 		}
+	case "pane-menu":
+		c.paneMenu(where)
+	case "kill-session":
+		c.mux.KillSession(c.session)
+	case "stop-server":
+		if c.stopServer != nil {
+			c.stopServer(arg == "keep")
+		}
 	case "rename-session":
 		info, _ := c.mux.Info(c.session)
 		c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
@@ -204,6 +263,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		})
 	case "detach":
 		c.quit(p, Detached)
+	case "fit-session":
+		c.mux.Claim(c.session, c.id)
 	case "help":
 		c.help = true
 		c.menu, c.ask = nil, nil
@@ -211,6 +272,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, x, y int) {
 		c.statsOpen = !c.statsOpen
 	case "clock":
 		c.longClock = !c.longClock
+	default:
+		c.actHost(p, name, arg, where)
 	}
 }
 
@@ -228,6 +291,18 @@ func (c *Client) renameWindow(arg string) {
 	c.openPrompt("rename window", info.Windows[index].Name, func(_ *tml.Program, value string) {
 		c.mux.RenameWindow(c.session, index, value)
 	})
+}
+
+// askToClose opens a menu that asks before a close ends what runs, and reports whether it did. A close that ends
+// nothing but a shell at its prompt asks nothing. The menu's one item closes, which is the second click. A click
+// elsewhere, or escape, keeps what runs.
+func (c *Client) askToClose(running []string, really string, where spot) bool {
+	if len(running) == 0 {
+		return false
+	}
+	what := strings.Join(running, ", ")
+	c.openMenu(what+" still runs", where, []menuItem{item("Close, and end "+what, really)})
+	return true
 }
 
 // activeWindow is the index of the window on screen.

@@ -331,6 +331,25 @@ func TestLinesJoinWherePanesMeet(t *testing.T) {
 	assert.True(t, theme["paneLine"].IsSet())
 }
 
+func TestAClientSizesTheSessionToItsTerminal(t *testing.T) {
+	r := newRig(t, 60, 12)
+	r.mux.Attach(r.session, 99, 30, 5)
+	require.Equal(t, 30, r.mux.ActivePane(r.session).Info().Cols)
+	r.keys("ctrl+b", "D")
+	info := r.mux.ActivePane(r.session).Info()
+	assert.Equal(t, 60, info.Cols, "the other client no longer sizes the session")
+	assert.Equal(t, 12-barRows, info.Rows)
+}
+
+func TestAClientSmallerThanTheSessionShowsWhatFits(t *testing.T) {
+	r := newRig(t, 30, 8)
+	r.mux.Attach(r.session, 99, 200, 50)
+	r.mux.Claim(r.session, 99)
+	require.Equal(t, 200, r.mux.ActivePane(r.session).Info().Cols)
+	r.typeLine("echo fits")
+	r.shows("fits")
+}
+
 func TestAClientLargerThanTheSessionShowsTheRestAsAField(t *testing.T) {
 	r := newRig(t, 60, 12)
 	r.mux.Attach(r.session, 99, 30, 5)

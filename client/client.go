@@ -72,7 +72,7 @@ type Terminal struct {
 }
 
 // restore is what puts a terminal back when the server could not: out of the alternate screen, cursor shown.
-const restore = "\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?25h\x1b[?1049l"
+const restore = "\x1b[<u\x1b[?1000l\x1b[?1003l\x1b[?1006l\x1b[?2004l\x1b[?1004l\x1b[?2031l\x1b[?25h\x1b[?1049l"
 
 // Attach hands the terminal to the server and waits until the server gives it back. It reports why the attach
 // ended.

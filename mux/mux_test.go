@@ -23,6 +23,20 @@ func newMux(t *testing.T) *Mux {
 	return m
 }
 
+// newPlainMux is a multiplexer whose shell leaves the line to the terminal. A shell that edits the line draws its
+// prompt again after a resize. A long prompt that wrapped in the narrower pane is then drawn over the output
+// above it.
+func newPlainMux(t *testing.T) *Mux {
+	t.Helper()
+	shell := "/bin/sh"
+	if _, err := os.Stat("/bin/dash"); err == nil {
+		shell = "/bin/dash"
+	}
+	m := New(Config{Shell: shell, Scrollback: 500, Socket: "/tmp/test.sock"})
+	t.Cleanup(m.Close)
+	return m
+}
+
 func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 	t.Helper()
 	if opts.Env == nil {
@@ -36,14 +50,23 @@ func newSession(t *testing.T, m *Mux, opts SessionOptions) *Session {
 // shows waits until the active pane's screen holds text.
 func shows(t *testing.T, m *Mux, s *Session, text string) {
 	t.Helper()
-	require.Eventually(t, func() bool {
-		pane := m.ActivePane(s)
-		return pane != nil && strings.Contains(pane.Capture(), text)
-	}, wait, 5*time.Millisecond, "the pane never showed %q", text)
+	if assert.Eventually(t, func() bool { return strings.Contains(screenText(m, s), text) }, wait, 5*time.Millisecond) {
+		return
+	}
+	t.Fatalf("the pane never showed %q. It shows:\n%s", text, screenText(m, s))
+}
+
+// screenText is the active pane's screen as one text. A long line that wrapped at the pane's edge is whole in it.
+func screenText(m *Mux, s *Session) string {
+	pane := m.ActivePane(s)
+	if pane == nil {
+		return ""
+	}
+	return strings.ReplaceAll(pane.Capture(), "\n", "")
 }
 
 func typeLine(m *Mux, s *Session, line string) {
-	m.ActivePane(s).Input([]byte(line + "\n"))
+	m.ActivePane(s).Type([]byte(line + "\n"))
 }
 
 func TestASessionRunsTheShellOnATerminal(t *testing.T) {
@@ -251,7 +274,7 @@ func TestKillSessionEndsItsPrograms(t *testing.T) {
 	m.KillSession(s)
 	assert.True(t, m.Empty())
 	select {
-	case <-pane.pty.Done():
+	case <-pane.backend.Done():
 	case <-time.After(wait):
 		t.Fatal("the program outlived its session")
 	}
@@ -294,6 +317,59 @@ func TestClientsSizeTheSession(t *testing.T) {
 	shows(t, m, s, "30 100")
 }
 
+func TestAnIdleClientStopsSizingTheSession(t *testing.T) {
+	m := New(Config{Shell: "/bin/sh", Idle: 2 * time.Minute})
+	t.Cleanup(m.Close)
+	now := time.Date(2026, 3, 4, 15, 0, 0, 0, time.UTC)
+	m.now = func() time.Time { return now }
+	s := newSession(t, m, SessionOptions{})
+	pane := m.ActivePane(s)
+
+	m.Attach(s, 1, 100, 30)
+	now = now.Add(time.Hour)
+	m.Attach(s, 2, 300, 80)
+	assert.Equal(t, 300, pane.Info().Cols, "a client idle for an hour does not size the session")
+	assert.Equal(t, 80, pane.Info().Rows)
+
+	now = now.Add(time.Minute)
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "input brings it back, and the other client had input a minute ago")
+	assert.Equal(t, 30, pane.Info().Rows)
+
+	m.Attach(s, 2, 300, 80)
+	now = now.Add(5 * time.Minute)
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "the same area again is not input")
+	now = now.Add(5 * time.Minute)
+	m.Input(s, 2)
+	assert.Equal(t, 300, pane.Info().Cols)
+
+	m.Detach(s, 2)
+	assert.Equal(t, 100, pane.Info().Cols, "the client left is the only one, idle or not")
+}
+
+func TestAClaimSizesTheSessionToOneClient(t *testing.T) {
+	m := newMux(t)
+	s := newSession(t, m, SessionOptions{})
+	pane := m.ActivePane(s)
+	m.Attach(s, 1, 100, 30)
+	m.Attach(s, 2, 300, 80)
+	require.Equal(t, 100, pane.Info().Cols, "with no idle time every client sizes the session")
+
+	m.Claim(s, 2)
+	assert.Equal(t, 300, pane.Info().Cols)
+	assert.Equal(t, 80, pane.Info().Rows)
+	m.Claim(s, 3)
+	assert.Equal(t, 300, pane.Info().Cols, "a client that is not attached claims nothing")
+
+	m.Input(s, 1)
+	assert.Equal(t, 100, pane.Info().Cols, "input from the other client ends the claim")
+
+	m.Claim(s, 2)
+	m.Detach(s, 2)
+	assert.Equal(t, 100, pane.Info().Cols, "a claim leaves with its client")
+}
+
 func TestANarrowerThenWiderSessionKeepsItsText(t *testing.T) {
 	m := newMux(t)
 	long := strings.Repeat("0123456789", 6)
@@ -317,7 +393,9 @@ func TestANarrowerThenWiderSessionKeepsItsText(t *testing.T) {
 
 func TestRefreshFollowsTheRunningProgram(t *testing.T) {
 	m := newMux(t)
-	dir := t.TempDir()
+	// macOS keeps the temporary directory behind a symbolic link, and a process reports the real path.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
 	s := newSession(t, m, SessionOptions{Spawn: Spawn{Dir: dir}})
 	pane := m.ActivePane(s)
 	assert.Equal(t, dir, pane.Dir())

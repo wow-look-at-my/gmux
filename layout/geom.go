@@ -60,21 +60,30 @@ func after(r Rect, d Dir) Rect {
 	return Rect{r.X, r.Y + r.H, r.W, 0}
 }
 
+// parts is where a split puts its children in r. A split with no room gives its second child an empty rect.
+func (n *node) parts(r Rect) (a, div, b Rect, first int, room bool) {
+	total := span(r, n.dir)
+	if total < 3 || cross(r, n.dir) <= 0 {
+		return r, Rect{}, after(r, n.dir), total, false
+	}
+	avail := total - 1
+	first = clampInt(int(math.Round(n.ratio*float64(avail))), 1, avail-1)
+	a, div, b = cut(r, n.dir, first)
+	return a, div, b, first, true
+}
+
 func (p *pass) lay(t *Tree, n *node, r Rect) {
 	if n.isLeaf() {
 		p.f.Panes = append(p.f.Panes, Placed{ID: n.id, Rect: r})
 		return
 	}
-	total := span(r, n.dir)
-	if total < 3 || cross(r, n.dir) <= 0 {
-		p.splits[n] = splitGeom{rect: r, first: total}
-		p.lay(t, n.a, r)
-		p.lay(t, n.b, after(r, n.dir))
+	a, div, b, first, room := n.parts(r)
+	if !room {
+		p.splits[n] = splitGeom{rect: r, first: first}
+		p.lay(t, n.a, a)
+		p.lay(t, n.b, b)
 		return
 	}
-	avail := total - 1
-	first := clampInt(int(math.Round(n.ratio*float64(avail))), 1, avail-1)
-	a, div, b := cut(r, n.dir, first)
 	p.splits[n] = splitGeom{rect: r, first: first, room: true}
 	p.f.Dividers = append(p.f.Dividers, Divider{Rect: div, Dir: n.dir, Ref: Ref{t: t, n: n, gen: t.gen}})
 	p.lay(t, n.a, a)

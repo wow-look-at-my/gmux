@@ -3,6 +3,7 @@ package link
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -192,6 +193,15 @@ func TestTransportCommand(t *testing.T) {
 	assert.Nil(t, Transport{Kind: "carrier pigeon"}.Command(remote))
 }
 
+func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
+	own := Transport{Kind: "ssh", Dest: "box", SSH: []string{"ssh", "-F", "/etc/work"}, Options: []string{"-o", "ControlMaster=auto"}}
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-T", "box", "--", "tmux", "-V"},
+		own.Command([]string{"tmux", "-V"}))
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-O", "stop", "box"}, own.StopMaster())
+	assert.Equal(t, []string{"ssh", "-O", "stop", "box"}, Transport{Kind: "ssh", Dest: "box"}.StopMaster())
+	assert.Nil(t, Transport{Kind: "local"}.StopMaster())
+}
+
 func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
 	r := newRig(t, script(t, "up.sh"), Options{})
 	assert.Equal(t, Idle, r.link.State().Phase)
@@ -314,6 +324,71 @@ func TestAMissingCommandWaitsForTheUser(t *testing.T) {
 	s := r.link.State()
 	assert.Equal(t, Missing, s.Failure)
 	assert.Equal(t, "sh: 1: tmux: not found", s.Message)
+}
+
+// deafDriver never hears the other side, and says why once its output ends.
+type deafDriver struct {
+	argv []string
+	err  error
+}
+
+func (d deafDriver) Command() []string { return d.argv }
+
+func (d deafDriver) Run(_ context.Context, in io.Reader, _ io.Writer, _ func()) error {
+	_, _ = io.Copy(io.Discard, in)
+	return d.err
+}
+
+func TestATransportThatExitsWithNoWordShowsWhatTheDriverRead(t *testing.T) {
+	r := newRig(t, nil, Options{})
+	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}, err: errors.New("tmux exited:\tlost server")}
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Unknown, s.Failure)
+	assert.Equal(t, "tmux exited: lost server", s.Message)
+
+	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}}
+	r.link.Connect()
+	r.waitFor("waiting again", func(s State) bool { return s.Phase == Waiting && s.Message != "tmux exited: lost server" })
+	assert.Equal(t, "the transport exited with status 1", r.link.State().Message)
+}
+
+func TestAHostThatCannotWaitForTheTransportEndsTheAttempt(t *testing.T) {
+	r := newRig(t, script(t, "silent.sh"), Options{})
+	var leader atomic.Int64
+	r.link.awaitExit = func(pid int) error {
+		leader.Store(int64(pid))
+		return syscall.ENOSYS
+	}
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Unknown, s.Failure)
+	assert.Equal(t, "wait for the transport: function not implemented", s.Message)
+	require.Eventually(t, r.link.settled, wait, tick, "the attempt never ended")
+	require.NotZero(t, leader.Load())
+	assert.True(t, gone(int(leader.Load())), "the transport still runs")
+}
+
+func TestStopReturnsWhenTheHostCannotWaitForTheTransport(t *testing.T) {
+	p, err := start(script(t, "silent.sh"), func(int) error { return syscall.ENOSYS })
+	require.NoError(t, err)
+	defer p.master.Close()
+	defer p.stdin.Close()
+	defer p.stdout.Close()
+	stopped := make(chan struct{})
+	go func() {
+		p.stop()
+		close(stopped)
+	}()
+	select {
+	case <-stopped:
+	case <-time.After(wait):
+		t.Fatal("stop never returned")
+	}
+	assert.ErrorIs(t, p.waitErr, syscall.ENOSYS)
+	assert.Equal(t, -1, p.status)
 }
 
 func TestDisconnectStopsTheRetries(t *testing.T) {

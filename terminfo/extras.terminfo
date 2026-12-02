@@ -1,0 +1,24 @@
+# What a pane can do past the xterm-256color entry of a host. One capability to a line.
+# A capability the host's entry already has stays as the host wrote it.
+Su
+Tc
+XT
+AX
+Smulx=\E[4:%p1%dm
+Setulc=\E[58:2::%p1%{65536}%/%d:%p1%{256}%/%{255}%&%d:%p1%{255}%&%dm
+setrgbf=\E[38:2:%p1%d:%p2%d:%p3%dm
+setrgbb=\E[48:2:%p1%d:%p2%d:%p3%dm
+Ms=\E]52;%p1%s;%p2%s\007
+Ss=\E[%p1%d q
+Se=\E[2 q
+Sync=\E[?2026%?%p1%{1}%-%tl%eh%;
+BE=\E[?2004h
+BD=\E[?2004l
+PS=\E[200~
+PE=\E[201~
+fe=\E[?1004h
+fd=\E[?1004l
+kxIN=\E[I
+kxOUT=\E[O
+Smol=\E[53m
+Rmol=\E[55m

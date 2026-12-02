@@ -1,6 +1,8 @@
 package stats
 
 import (
+	"os"
+	"sync"
 	"testing"
 	"time"
 
@@ -166,16 +168,41 @@ func TestBytes(t *testing.T) {
 	}
 }
 
+// procfs is whether this host has the proc filesystem the readings come from.
+func procfs() bool {
+	_, err := os.Stat("/proc/stat")
+	return err == nil
+}
+
 func TestTheSamplerReadsThisHost(t *testing.T) {
-	var lines []string
-	s := Start(func(format string, args ...any) { lines = append(lines, format) })
+	var mu sync.Mutex
+	var said []string
+	s := Start(func(format string, args ...any) {
+		mu.Lock()
+		defer mu.Unlock()
+		said = append(said, format)
+	})
 	defer s.Close()
-	// The load needs a second sample to measure against the first.
-	require.Eventually(t, func() bool { return s.Bar().CPU != "" }, 20*time.Second, 10*time.Millisecond)
-	bar := s.Bar()
-	assert.NotEmpty(t, bar.CPUHistory)
-	assert.NotEmpty(t, bar.Mem)
-	assert.NotEmpty(t, s.Detail())
+	reasons := func() []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), said...)
+	}
+	if !procfs() {
+		// The readings come from the proc filesystem, so a host without one has none, and the bars leave them out (see
+		// the README). The sampler says what it could not read.
+		require.Eventually(t, func() bool { return len(reasons()) > 0 }, 20*time.Second, 10*time.Millisecond,
+			"a host with no proc filesystem must say what it cannot read")
+		assert.Empty(t, s.Bar().CPU, "no proc filesystem, so no processor load to read")
+	} else {
+		// The load needs a second sample to measure against the first.
+		require.Eventually(t, func() bool { return s.Bar().CPU != "" }, 20*time.Second, 10*time.Millisecond,
+			"the sampler never read this host: %v", reasons())
+		bar := s.Bar()
+		assert.NotEmpty(t, bar.CPUHistory)
+		assert.NotEmpty(t, bar.Mem)
+		assert.NotEmpty(t, s.Detail())
+	}
 
 	s.Close()
 	assert.Nil(t, s.Read())

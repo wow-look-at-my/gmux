@@ -2,6 +2,6 @@
 
 package cli
 
-var serverCmd = group("server", "End the server")
+var serverCmd = group("server", "Start or end the server")
 
 func init() { root.AddCommand(serverCmd) }

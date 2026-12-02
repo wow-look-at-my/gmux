@@ -14,6 +14,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/stats"
@@ -33,14 +34,24 @@ type Options struct {
 	Mux mux.Config
 	// NoStats leaves the host's load off the bars.
 	NoStats bool
+	// HostsFile is the file of the hosts the user named. Empty names none, and a host is then an ssh destination.
+	HostsFile string
+	// SSHConfig is the ssh config file whose hosts a user can pick a new pane's host from. Empty reads none.
+	SSHConfig string
+	// StateFile is where the server keeps the sessions that hold programs on other hosts. Empty keeps none.
+	StateFile string
 	// Logf receives what the server has to say. Nil discards it.
 	Logf func(format string, args ...any)
 }
+
+// shutdownWait is how long a closing server waits for each host to take its last commands.
+const shutdownWait = 2 * time.Second
 
 // Server owns the sessions and the attached clients.
 type Server struct {
 	opts  Options
 	mux   *mux.Mux
+	hosts *hosts.Manager
 	stats *stats.Sampler
 	ln    *net.UnixListener
 
@@ -50,6 +61,17 @@ type Server struct {
 	busy     int
 	lastUsed time.Time
 	hadWork  bool
+	// keep is set by a kill that leaves the programs on other hosts running.
+	keep bool
+
+	saveMu    sync.Mutex
+	saveTimer *time.Timer
+	frozen    bool
+	writeMu   sync.Mutex
+
+	// controls are the control-mode clients, and keeps the sessions they made.
+	controls map[*control]bool
+	keeps    keeps
 
 	closeOnce sync.Once
 	done      chan struct{}
@@ -68,11 +90,34 @@ func New(opts Options) *Server {
 	}
 	opts.Mux.Socket = opts.Socket
 	opts.Mux.Gutter = ui.Gutter
-	return &Server{
-		opts: opts, mux: mux.New(opts.Mux), attached: map[int]*attachment{},
-		done: make(chan struct{}), lastUsed: time.Now(),
+	file := opts.HostsFile
+	s := &Server{
+		opts: opts, attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),
+		lastUsed: time.Now(),
 	}
+	s.hosts = hosts.New(hosts.Options{
+		Registry: func() (hosts.Registry, error) {
+			if file == "" {
+				return hosts.Registry{}, nil
+			}
+			return hosts.Load(file)
+		},
+		Save: func(reg hosts.Registry) error {
+			if file == "" {
+				return errors.New("this server keeps no file of hosts")
+			}
+			return reg.Save(file)
+		},
+		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf, SSHConfig: opts.SSHConfig,
+		Orphans: s.adoptOrphans,
+	})
+	s.opts.Mux.Hosts = s.hosts
+	s.mux = mux.New(s.opts.Mux)
+	return s
 }
+
+// Hosts is the hosts the server reaches.
+func (s *Server) Hosts() *hosts.Manager { return s.hosts }
 
 // Mux is the server's sessions.
 func (s *Server) Mux() *mux.Mux { return s.mux }
@@ -104,15 +149,21 @@ func (s *Server) Listen() error {
 	if !s.opts.NoStats {
 		s.stats = stats.Start(s.opts.Logf)
 	}
+	// Only the server that holds the socket takes back the sessions: servers never adopt the same programs.
+	s.restore()
 	return nil
 }
 
 // Serve answers clients until the server closes: on a kill, or once the last session has ended.
 func (s *Server) Serve() error {
 	stopWatch := s.mux.Watch(func(event mux.Event) {
-		if event.Kind == mux.Ended {
+		switch event.Kind {
+		case mux.Ended:
 			// The watcher must not call back into the multiplexer, so the check runs on its own goroutine.
 			go s.closeIfEmpty()
+			s.saveSoon()
+		case mux.Changed:
+			s.saveSoon()
 		}
 	})
 	defer stopWatch()
@@ -159,7 +210,8 @@ func (s *Server) idle() bool {
 // closeIfEmpty ends the server once its last session has ended.
 func (s *Server) closeIfEmpty() {
 	s.mu.Lock()
-	had := s.hadWork
+	// A gmux on another host that keeps programs here starts more of them: its connection keeps the server.
+	had := s.hadWork && len(s.controls) == 0
 	s.mu.Unlock()
 	if had && s.mux.Empty() {
 		s.shutdown(ui.SessionEnded)
@@ -181,8 +233,22 @@ func (s *Server) shutdown(why ui.Outcome) {
 		for _, a := range s.attached {
 			a.client.Close(a.program, why)
 		}
+		for c := range s.controls {
+			c.close()
+		}
+		keep := s.keep
 		s.mu.Unlock()
-		s.mux.Close()
+		s.freeze()
+		if keep {
+			// The kill saved the state, which names every program left running for the next server.
+			s.mux.Release()
+		} else {
+			s.mux.Close()
+			// What is left to save is the ends of programs on hosts out of reach.
+			s.save()
+		}
+		// Ending a session sends the end of each of its remote programs. The links stay until the hosts take them.
+		s.hosts.Shutdown(shutdownWait)
 		if s.stats != nil {
 			s.stats.Close()
 		}
@@ -220,6 +286,10 @@ func (s *Server) handle(conn *net.UnixConn) {
 		s.attach(conn, reader, req, files)
 		return
 	}
+	if req.Op == OpControl {
+		s.control(conn, reader, req.Target)
+		return
+	}
 	resp, err := s.answer(req)
 	if err != nil {
 		resp.Error = err.Error()
@@ -227,6 +297,18 @@ func (s *Server) handle(conn *net.UnixConn) {
 	_ = WriteMessage(conn, resp)
 	if req.Op == OpKillServer && err == nil {
 		s.Close()
+	}
+}
+
+// wind readies the server for its end. keep leaves the programs on other
+// hosts running.
+func (s *Server) wind(keep bool) {
+	s.mu.Lock()
+	s.keep = keep
+	s.mu.Unlock()
+	s.freeze()
+	if keep {
+		s.save()
 	}
 }
 
@@ -249,7 +331,23 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 		return resp, nil
 	case OpKillServer:
+		s.wind(req.Keep)
 		return Response{}, nil
+	case OpHosts:
+		return Response{Output: strings.Join(s.hosts.List(), "\n")}, nil
+	case OpConnect:
+		return Response{}, s.hosts.Connect(req.Target)
+	case OpDisconnect:
+		return Response{}, s.hosts.Disconnect(req.Target)
+	case OpRemoteSessions:
+		names, err := s.hosts.Sessions(req.Host)
+		return Response{Output: strings.Join(names, "\n")}, err
+	case OpMirror:
+		session, err := s.sessionFor(Request{Host: req.Host, Target: req.Target})
+		if err != nil {
+			return Response{}, err
+		}
+		return Response{Session: session.Name}, nil
 	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {
@@ -267,22 +365,47 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 	case OpSendKeys:
 		err = s.sendKeys(session, req)
+	case OpFloat:
+		err = s.mux.FloatPane(session, mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host})
+	case OpMove, OpShare:
+		err = s.move(session, req)
 	default:
 		err = fmt.Errorf("unknown request %q", req.Op)
 	}
 	return resp, err
 }
 
+// move moves the pane in focus of a session where a request says, or shows it there too for OpShare.
+func (s *Server) move(from *mux.Session, req Request) error {
+	to := from
+	if req.To != "" {
+		var err error
+		if to, err = s.mux.Find(req.To); err != nil {
+			return err
+		}
+	}
+	pane := s.mux.ActivePane(from)
+	if pane == nil {
+		return fmt.Errorf("session %s has ended", from.Name)
+	}
+	if req.Op == OpShare {
+		return s.mux.SharePane(pane, to, req.Window-1)
+	}
+	return s.mux.MovePane(pane, to, req.Window-1)
+}
+
 // create starts a session for a request.
 func (s *Server) create(req Request) (*mux.Session, error) {
 	session, err := s.mux.NewSession(mux.SessionOptions{
 		Name: req.Name, Env: req.Env, Cols: req.Cols, Rows: req.Rows,
-		Spawn: mux.Spawn{Command: req.Command, Dir: req.Dir},
+		Spawn: mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host},
 	})
 	if err == nil {
 		s.mu.Lock()
 		s.hadWork = true
 		s.mu.Unlock()
+		// A program that ends at once can end its session before this. That end found no work and closed nothing.
+		go s.closeIfEmpty()
 	}
 	return session, err
 }
@@ -334,7 +457,7 @@ func (s *Server) sendKeys(session *mux.Session, req Request) error {
 			pane.Key(key)
 			continue
 		}
-		pane.Input(keys.Paste(name, keys.Modes{}))
+		pane.Type(keys.Paste(name, keys.Modes{}))
 	}
 	return nil
 }

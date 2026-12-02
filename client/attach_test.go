@@ -1,9 +1,12 @@
 package client
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -136,6 +139,85 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	}
 }
 
+// The client and the terminal talk past the frame: the key reports, the focus, and the name of the window. A
+// program in a pane prints a picture, and the terminal the client is attached to ends up holding it. This covers
+// the whole way from the pane's screen through the client's program to the terminal.
+func TestAPictureInAPaneReachesTheTerminal(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	attach(socket, server.Request{Create: true, Name: "pictures", Env: append(env(), mux.PicturesEnv+"=1")}, term)
+	term.Shows("1:sh")
+	assert.Empty(t, term.Pictures())
+
+	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
+	head = binary.BigEndian.AppendUint32(head, 30)
+	file := append(binary.BigEndian.AppendUint32(head, 40), "pixels"...)
+	term.Send(`printf '\033_Ga=T,f=100,i=4,c=3,r=2,q=2;` + base64.StdEncoding.EncodeToString(file) + `\033\\'` + "\r")
+
+	var shown []vt.Picture
+	assert.Eventually(t, func() bool {
+		shown = term.Pictures()
+		return len(shown) == 1
+	}, ttytest.Wait, 10*time.Millisecond)
+	// The screen is read after the wait, so a failure shows what the terminal held at its end.
+	require.Len(t, shown, 1, "the terminal never held the picture; it shows:\n%q", term.Text())
+
+	assert.Equal(t, vt.Picture{Key: shown[0].Key, Format: 100, Width: 30, Height: 40, Data: file, Cols: 3, Rows: 2}, shown[0])
+}
+
+// A program in a pane asks what the clipboard holds, and reads what the terminal around the client holds.
+func TestAProgramInAPaneReadsTheTerminalsClipboard(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	attach(socket, server.Request{Create: true, Name: "clip", Env: env()}, term)
+	term.Shows("1:sh")
+
+	// What a program puts in the clipboard reaches the terminal.
+	term.Send(`printf '\033]52;c;` + base64.StdEncoding.EncodeToString([]byte("from the pane")) + `\007'` + "\r")
+	require.Eventually(t, func() bool { return term.Clipboard() == "from the pane" }, ttytest.Wait, 10*time.Millisecond)
+
+	// A terminal that keeps its clipboard to itself answers nothing.
+	term.Send(`printf '\033]52;c;?\007'; echo asked-on""ce` + "\r")
+	term.Shows("asked-once")
+	term.Send(`echo and-wait""ed` + "\r")
+	term.Shows("and-waited")
+
+	// The answer ends with no line end, so the program reads its terminal byte by byte.
+	term.SetClipboard("from the terminal")
+	term.Send(`stty raw -echo; printf '\033]52;c;?\007'; cat -v` + "\r")
+	term.Shows("^[]52;c;" + base64.StdEncoding.EncodeToString([]byte("from the terminal")) + "^G")
+	assert.Equal(t, 1, strings.Count(term.Text(), "^[]52;"), "the terminal answered one time, and the program read one answer")
+}
+
+func TestAttachTalksToTheTerminal(t *testing.T) {
+	_, socket := serve(t)
+	term := ttytest.Open(t, 100, 24)
+	done := attach(socket, server.Request{Create: true, Name: "talk", Env: env()}, term)
+	term.Shows(" talk ")
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == vt.KeysDisambiguate && modes.FocusEvents && modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the client asks for plain key reports, the focus and the colour scheme")
+	require.Eventually(t, func() bool { return strings.HasSuffix(term.Title(), " — talk") },
+		ttytest.Wait, 10*time.Millisecond, "the window is named after the session: %q", term.Title())
+
+	// A program that asks for more gets it from the terminal, and reads a key the form cannot say.
+	term.Send("printf '\\033[>3u'; stty raw -echo; echo reader-is-\"up\"; cat -v\r")
+	term.Shows("reader-is-up")
+	require.Eventually(t, func() bool { return term.Modes().Keyboard == vt.KeysDisambiguate|vt.KeysEvents },
+		ttytest.Wait, 10*time.Millisecond, "the terminal is asked for what the program reads")
+	term.Send("\x1b[13;2u\x1b[97;5:3u\x1b[O")
+	term.Shows("^[[13;2u^[[97;5:3u")
+
+	term.Send("\x02d")
+	r := await(t, done)
+	require.NoError(t, r.err)
+	require.Eventually(t, func() bool {
+		modes := term.Modes()
+		return modes.Keyboard == 0 && !modes.FocusEvents && !modes.SchemeEvents
+	}, ttytest.Wait, 10*time.Millisecond, "the terminal gets its keys back")
+}
+
 func TestATerminalThatGoesAwayStopsCountingForTheSize(t *testing.T) {
 	_, socket := serve(t)
 	small := ttytest.Open(t, 80, 24)
@@ -157,12 +239,12 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 	term.Shows("≡")
 	x, y := term.Find("≡")
 	term.Click(x, y)
-	term.Shows("Split down")
+	term.Shows("Keyboard shortcuts")
 
 	// The clock paints a frame each second. A mark that waits for the clock is late on most of these moves.
 	const soon = 250 * time.Millisecond
 	for range 4 {
-		for _, item := range []string{"Split right", "Split down"} {
+		for _, item := range []string{"Session", "Keyboard shortcuts"} {
 			x, y := term.Find(item)
 			plain := term.Style(x, y)
 			term.Move(x, y)
@@ -170,6 +252,14 @@ func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
 				"the mark did not reach %q", item)
 		}
 	}
+
+	// The pointer on a line with a submenu opens it beside the line, with no click.
+	x, y = term.Find("Pane")
+	term.Move(x, y)
+	term.Shows("Close pane")
+	sx, sy := term.Find("Split right")
+	assert.Equal(t, y, sy, "the first line of the submenu is on the row of the line that opened it")
+	assert.Greater(t, sx, x, "and the submenu is on its right")
 }
 
 func TestAttachEndsWhenTheServerCloses(t *testing.T) {

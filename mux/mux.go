@@ -8,12 +8,13 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"sync"
 	"time"
 
-	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // Config is what every pane the multiplexer starts shares.
@@ -22,16 +23,22 @@ type Config struct {
 	Shell string
 	// Scrollback is how many lines of history a pane keeps.
 	Scrollback int
-	// Term is the TERM a pane's program sees.
+	// Term is the TERM a pane's program sees, here and on every other host.
 	Term string
+	// Terminfo is a directory a program on this machine reads Term's entry from. Empty leaves the host's own entry.
+	Terminfo string
 	// Socket is the server's address, exported to a pane's program as GMUX.
 	Socket string
 	// Gutter is the columns at the right edge of every pane that its terminal does not use.
 	Gutter int
+	// Hosts starts programs on other hosts. Nil keeps every pane on this machine.
+	Hosts Hosts
+	// Idle is how long a client can go with no input.
+	Idle time.Duration
 }
 
-// Gutter is the columns a pane keeps free at its right edge.
-func (m *Mux) Gutter() int { return m.cfg.Gutter }
+// DefaultIdle is the Idle of a server.
+const DefaultIdle = 2 * time.Minute
 
 // DefaultTerm is the terminal type a pane's program is told it runs on.
 const DefaultTerm = "xterm-256color"
@@ -54,6 +61,12 @@ const (
 	Ended
 	// Clipboard is a program in a pane setting the clipboard. Text carries what it set.
 	Clipboard
+	// ClipboardAsk is a program in a pane asking what the clipboard holds.
+	ClipboardAsk
+	// Bell is a program in a pane ringing the bell.
+	Bell
+	// Notify is a program in a pane asking for a notification. Title and Text carry it, and Pane is the pane.
+	Notify
 )
 
 // Event is one change, sent to every watcher.
@@ -61,6 +74,8 @@ type Event struct {
 	Kind    EventKind
 	Session *Session
 	Text    string
+	Title   string
+	Pane    *Pane
 }
 
 // Mux holds every session of one server.
@@ -69,11 +84,17 @@ type Mux struct {
 
 	mu       sync.Mutex
 	sessions []*Session
+	out      outside
 	nextID   struct{ session, window, pane int }
+	// typing is the panes that take the keys typed into any of them.
+	typing map[*Pane]bool
 
 	watchMu  sync.RWMutex
 	watchers map[int]func(Event)
 	watchID  int
+
+	// now is the clock, replaced in a test.
+	now func() time.Time
 }
 
 // New returns an empty multiplexer.
@@ -84,7 +105,7 @@ func New(cfg Config) *Mux {
 	if cfg.Term == "" {
 		cfg.Term = DefaultTerm
 	}
-	return &Mux{cfg: cfg, watchers: map[int]func(Event){}}
+	return &Mux{cfg: cfg, watchers: map[int]func(Event){}, now: time.Now}
 }
 
 // defaultShell is the user's shell, or the one every host has.
@@ -122,8 +143,10 @@ func (m *Mux) emit(event Event) {
 type Spawn struct {
 	// Command is the program and its arguments. Empty runs the shell.
 	Command []string
-	// Dir is the working directory. Empty takes the active pane's, or the session's.
+	// Dir is the working directory. Empty takes the active pane's when it runs on the same host, or the session's.
 	Dir string
+	// Host is where the program runs: LocalHost, or the name of another host. Empty is the active pane's host.
+	Host string
 }
 
 // SessionOptions describe a session to create.
@@ -134,6 +157,8 @@ type SessionOptions struct {
 	Env []string
 	// Cols and Rows are the size of the window area before a client attaches.
 	Cols, Rows int
+	// Kept marks a session that a gmux on another host keeps one program in.
+	Kept bool
 	Spawn
 }
 
@@ -148,7 +173,12 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	}
 	name := opts.Name
 	if name == "" {
-		name = m.freeName(dir)
+		// A session on another host takes the host's name, and one here its directory's.
+		base := dir
+		if host := opts.Host; host != "" && host != LocalHost {
+			base = host
+		}
+		name = m.freeName(base)
 	} else if m.find(name) != nil {
 		return nil, fmt.Errorf("a session named %q already exists", name)
 	}
@@ -160,7 +190,10 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	s := &Session{
 		ID: m.nextID.session, Name: name, Created: time.Now(),
 		env: opts.Env, dir: dir, cols: cols, rows: rows,
-		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter,
+		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter, kept: opts.Kept,
+	}
+	if opts.Kept {
+		s.gutter = 0
 	}
 	if _, err := m.addWindow(s, opts.Spawn); err != nil {
 		return nil, err
@@ -289,14 +322,46 @@ func (m *Mux) RenameSession(s *Session, name string) error {
 // KillSession ends every program of a session and removes it.
 func (m *Mux) KillSession(s *Session) {
 	m.mu.Lock()
-	var panes []*Pane
+	var panes, kept []*Pane
+	seen := set.New[*Pane]()
 	for _, w := range s.windows {
 		for _, p := range w.panes {
+			if seen.Contains(p) {
+				continue
+			}
+			seen.Add(p)
+			// A pane that a window of another session shows too keeps running there.
+			rest := slices.DeleteFunc(slices.Clone(p.shownIn()), func(other *Window) bool { return other.session == s })
+			if len(rest) > 0 {
+				p.setWindows(rest...)
+				kept = append(kept, p)
+				continue
+			}
 			panes = append(panes, p)
 		}
 	}
 	m.dropSession(s)
+	for _, p := range kept {
+		p.visible.Store(p.seen())
+		p.refit()
+	}
+	mirror := s.mirror
 	m.mu.Unlock()
+	for _, p := range kept {
+		p.tell(Event{Kind: Changed})
+	}
+	if mirror != nil {
+		// Closing a mirror lets go of the tmux session, which keeps running on its host.
+		if mirror.waiting != nil {
+			panes = append(panes, mirror.waiting)
+		}
+		mirror.Authority.Detach()
+		for _, p := range panes {
+			p.backend.Release()
+		}
+		m.emit(Event{Kind: Ended, Session: s})
+		return
+	}
 	for _, p := range panes {
 		p.close()
 	}
@@ -329,44 +394,3 @@ func (m *Mux) Touch(s *Session) {
 	defer m.mu.Unlock()
 	s.used = time.Now()
 }
-
-// Attach records a client's window area and resizes the session to the smallest area any client shows.
-func (m *Mux) Attach(s *Session, client, cols, rows int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	s.sizes[client] = size{cols: cols, rows: rows}
-	s.used = time.Now()
-	m.fit(s)
-}
-
-// Detach forgets a client's window area.
-func (m *Mux) Detach(s *Session, client int) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	delete(s.sizes, client)
-	m.fit(s)
-}
-
-// fit sizes the session to the smallest client. A session with no client keeps its size. The caller holds the lock.
-func (m *Mux) fit(s *Session) {
-	cols, rows := 0, 0
-	for _, sz := range s.sizes {
-		if cols == 0 || sz.cols < cols {
-			cols = sz.cols
-		}
-		if rows == 0 || sz.rows < rows {
-			rows = sz.rows
-		}
-	}
-	if cols <= 0 || rows <= 0 || (cols == s.cols && rows == s.rows) {
-		return
-	}
-	s.cols, s.rows = cols, rows
-	for _, w := range s.windows {
-		w.arrange()
-	}
-	m.emit(Event{Kind: Changed, Session: s})
-}
-
-// area is the cells a session's windows lay their panes out in.
-func (s *Session) area() layout.Rect { return layout.Rect{W: s.cols, H: s.rows} }
