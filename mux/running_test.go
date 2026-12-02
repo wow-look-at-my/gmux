@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -36,8 +37,10 @@ func TestRunningNamesWhatACloseWouldEnd(t *testing.T) {
 	assert.Empty(t, m.Running(s, 7), "a window that is not there runs nothing")
 
 	typeLine(m, s, "sleep 600")
-	require.Eventually(t, func() bool { return len(m.Running(s, -1)) == 1 }, wait, 10*time.Millisecond)
-	assert.Equal(t, []string{"sleep"}, m.Running(s, 0))
+	// The shell forks before it runs sleep, so for a moment the job is a copy of sh.
+	require.Eventually(t, func() bool { return slices.Equal(m.Running(s, 0), []string{"sleep"}) }, wait,
+		10*time.Millisecond, "the job is named, not the shell")
+	assert.Equal(t, []string{"sleep"}, m.Running(s, -1))
 
 	// A shell nobody typed into runs only its own start, which a close loses nothing of.
 	untouched := newSession(t, m, SessionOptions{Name: "untouched"})
