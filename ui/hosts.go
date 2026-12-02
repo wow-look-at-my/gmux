@@ -46,6 +46,7 @@ const idHost = "host"
 // The verbs that make a pane on a host the user picks.
 var spawnVerbs = map[string]string{
 	"new-window":  "New window on",
+	"new-tab":     "New tab on",
 	"split-right": "Split right on",
 	"split-down":  "Split down on",
 	"float":       "Float a new pane on",
@@ -143,6 +144,8 @@ func (c *Client) spawnOn(p *tml.Program, verb, host string) {
 	switch verb {
 	case "new-window":
 		c.report(p, c.mux.NewWindow(c.session, spawn))
+	case "new-tab":
+		c.report(p, c.mux.NewTab(c.session, nil, spawn))
 	case "split-right":
 		c.report(p, c.mux.Split(c.session, layout.Columns, spawn))
 	case "split-down":
@@ -179,7 +182,7 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 				c.spawnOn(p, verb, value)
 			}
 		})
-	case "new-window-on", "split-right-on", "split-down-on", "float-on", "new-session-on":
+	case "new-window-on", "new-tab-on", "split-right-on", "split-down-on", "float-on", "new-session-on":
 		c.spawnOn(p, name[:len(name)-len("-on")], arg)
 	case "host-sessions":
 		if c.hosts != nil {

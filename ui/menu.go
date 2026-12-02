@@ -117,6 +117,7 @@ func (c *Client) mainMenu(where spot) {
 	items := []menuItem{
 		submenu("Window", c.windowItems(c.activeWindow())),
 		submenu("Pane", c.paneItems()),
+		submenu("Tab", c.tabItems()),
 		submenu("Session", c.sessionItems()),
 	}
 	if c.hosts != nil {

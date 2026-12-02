@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -123,12 +124,12 @@ func (w *Window) dropTab(id layout.ID) bool {
 // syncTabs sizes the panes behind the tabs to their places, and says which panes show. A pane that comes to the
 // front loses its marks. The caller holds the lock.
 func (w *Window) syncTabs() {
-	done := map[*stack]bool{}
+	done := set.New[*stack]()
 	for _, st := range w.stacks {
-		if done[st] {
+		if done.Contains(st) {
 			continue
 		}
-		done[st] = true
+		done.Add(st)
 		for _, id := range st.ids {
 			p := w.panes[id]
 			if p == nil {
@@ -244,6 +245,13 @@ func (m *Mux) SelectTab(s *Session, p *Pane) {
 		w.arrange()
 		return true
 	})
+}
+
+// Tabbed reports whether the session's tiled panes have tabs. A mirror of a tmux session has none.
+func (m *Mux) Tabbed(s *Session) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return s.tabRows > 0
 }
 
 // StepTab shows the tab step places after the shown one, in the place of the pane in focus. It wraps at both ends.

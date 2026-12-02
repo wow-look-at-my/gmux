@@ -253,8 +253,11 @@ func (m *Mux) output(p *Pane) {
 		return
 	}
 	// The first output marks the pane's tab, and its window.
-	if ws := p.shownIn(); len(ws) > 0 && (!p.activity.Swap(true) || !ws[0].activity.Swap(true)) {
-		m.emit(Event{Kind: Changed, Session: ws[0].session})
+	if ws := p.shownIn(); len(ws) > 0 {
+		tab, window := !p.activity.Swap(true), !ws[0].activity.Swap(true)
+		if tab || window {
+			m.emit(Event{Kind: Changed, Session: ws[0].session})
+		}
 	}
 }
 
@@ -266,8 +269,11 @@ func (p *Pane) bell() {
 
 // mark marks the window of a pane that wants attention while nobody looks at it.
 func (p *Pane) mark() {
-	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && (!p.belled.Swap(true) || !ws[0].bell.Swap(true)) {
-		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
+	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() {
+		tab, window := !p.belled.Swap(true), !ws[0].bell.Swap(true)
+		if tab || window {
+			p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
+		}
 	}
 }
 
