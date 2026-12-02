@@ -19,6 +19,8 @@ type PaneView struct {
 	Typing bool
 	// Shared is set while other windows show the pane too.
 	Shared bool
+	// Tabs are the panes of the pane's place, in order. A floating pane has none.
+	Tabs []TabView
 }
 
 // WindowView is the active window of a session as a client draws it.
@@ -29,6 +31,8 @@ type WindowView struct {
 	Zoomed   bool
 	// Gutter is the columns at the right edge of each pane that its terminal does not use.
 	Gutter int
+	// TabRows is the rows at the top of each tiled pane that hold its tabs.
+	TabRows int
 	// Floats are the panes over the tiled ones, the front one last. Each rect takes in the pane's frame.
 	Floats []PaneView
 }
@@ -47,8 +51,12 @@ func (m *Mux) View(s *Session) WindowView {
 	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
+			if placed.Rect.H > s.tabRows {
+				view.TabRows = s.tabRows
+			}
 			view.Panes = append(view.Panes, PaneView{
 				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
+				Tabs: w.tabs(placed.ID),
 			})
 		}
 	}
@@ -140,8 +148,10 @@ func (m *Mux) SelectPane(s *Session, p *Pane) {
 		if w.panes[id] != p || id == w.active {
 			return false
 		}
+		behind := w.hidden(id)
+		w.showTab(id)
 		w.focus(id)
-		if w.zoomed {
+		if w.zoomed || behind {
 			w.arrange()
 		}
 		m.tell(w.session, w, focusChanged)
@@ -172,7 +182,8 @@ func (m *Mux) FocusSide(s *Session, side layout.Side) {
 // StepPane moves the focus step panes on, in layout order.
 func (m *Mux) StepPane(s *Session, step int) {
 	m.change(s, func(w *Window) bool {
-		order := w.order()
+		// A pane behind another tab is not a step: the tabs have their own keys.
+		order := slices.DeleteFunc(w.order(), w.hidden)
 		n := len(order)
 		if n < 2 {
 			return false
@@ -359,6 +370,12 @@ func (m *Mux) takeOut(w *Window, p *Pane) (ended bool) {
 				w.active = w.tree.Panes()[0]
 			}
 		}
+		if w.panes[w.previous] == nil {
+			w.previous = w.active
+		}
+		w.arrange()
+	} else if w.dropTab(id) {
+		// The place keeps its other tabs, and the one beside the pane shows.
 		if w.panes[w.previous] == nil {
 			w.previous = w.active
 		}

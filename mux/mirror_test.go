@@ -102,6 +102,18 @@ func twoPanes(key string, cols, rows int) MirrorWindow {
 	}
 }
 
+func TestAMirrorsInfoNamesItsHostAndItsSessionThere(t *testing.T) {
+	m, s, _, _ := newMirror(t)
+	info, _ := m.Info(s)
+	assert.Equal(t, "web", info.Host)
+	assert.Equal(t, "work", info.Target)
+	local, err := m.NewSession(SessionOptions{Name: "here"})
+	require.NoError(t, err)
+	info, _ = m.Info(local)
+	assert.Empty(t, info.Host, "a session of this machine has no host")
+	assert.Empty(t, info.Target)
+}
+
 func TestAMirrorShowsTheWindowsAndSplitsTmuxReports(t *testing.T) {
 	m, s, _, panes := newMirror(t)
 	info, _ := m.Info(s)

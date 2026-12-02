@@ -23,7 +23,8 @@ The commands are in groups. A group with no command after it lists its commands.
 
 | Key | Does |
 | --- | --- |
-| `c` `n` `p` `1`-`9` | new window, next, previous, by number |
+| `c` `n` `p` `1`-`9` | new tab in the pane, next tab, previous, by number |
+| `C` `N` `P` | new window, next, previous |
 | `%` `"` | split right, split down |
 | arrows | focus the pane on that side |
 | `z` `x` | zoom the pane, close the pane |
@@ -36,21 +37,27 @@ The commands are in groups. A group with no command after it lists its commands.
 
 ## The bars
 
-The window row is at the top of the screen. It holds the menu, the session, a tab for each window, and the cells that act on your view. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
+The window row is at the top of the screen. It holds the menu, the session, and the cells that act on your view. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
+
+Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 
 ```text
- ≡  work  1:sh ×  2:logs ×  +                                  □  ─
+ ≡  work                                                       □  ─
+ vim ×  sh ×  +                    │ logs @web ×  +
 ```
+
+- `+` after a pane's tabs adds a tab there. `×` on a tab closes it. A tab of a program on another host names the host.
+- Drag a tab onto another pane's tabs to move it there. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
+- A session with more than one window shows a tab for each window on the window row, and a `+` that adds a window.
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
-- `×` on a tab closes that tab's window. `+` adds a window.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
 - Rest the pointer on any cell of a bar for a second, and the cell says what it does.
-- Click a tab to show its window. Turn the wheel over the tabs to go through the windows.
-- Drag a tab to move its window. Click it with the middle button to close it. Click it again to rename it.
+- Click a tab to show it. Turn the wheel over a row of tabs to go through them. The middle button closes a tab.
+- A window's tab on the window row drags along the row, and a second click renames the window.
 - Right-click a tab, the session or a pane for a menu.
 - Click the working directory to copy it. Click the clock for the date. Click a reading of the host for a box of graphs over the window. The box takes no key, and a click on it or on a reading closes it.
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
@@ -127,6 +134,7 @@ gmux host add box -- docker exec -i box   # a host reached by a command
 gmux host add lab --gmux                  # a host that keeps the programs with a gmux of its own
 gmux host list                            # how each host is reached, and its link
 gmux session list --host web              # the tmux sessions already on web
+gmux session list -a                      # every session here, then those of each host that is up
 gmux session attach --host web -t work    # show one with tmux's own windows and splits
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
@@ -135,6 +143,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
+- The sessions menu (`ctrl+b s`) lists the tmux sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
 
 ## Platforms
 

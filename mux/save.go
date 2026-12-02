@@ -46,6 +46,8 @@ type SavedWindow struct {
 	Panes  []SavedPane `json:"panes"`
 	// Floats are the panes over the tiled ones, the front one last, at the cells each takes.
 	Floats []SavedFloat `json:"floats,omitempty"`
+	// Stacks are the places that hold several panes, each with its tabs in order.
+	Stacks []SavedStack `json:"stacks,omitempty"`
 }
 
 // SavedFloat is where a floating pane stood.
@@ -122,8 +124,11 @@ func (s *Session) save(written map[*Pane]bool) (SavedSession, bool, []*Pane) {
 			return true
 		}
 		for _, id := range w.tree.Panes() {
-			add(id)
+			for _, member := range w.stackOf(id) {
+				add(member)
+			}
 		}
+		window.Stacks = w.savedStacks()
 		for _, f := range w.floats {
 			if add(f.id) {
 				window.Floats = append(window.Floats, SavedFloat{ID: f.id, Rect: f.rect})
@@ -172,7 +177,7 @@ func (m *Mux) restoreSession(saved SavedSession, env []string, panes map[layout.
 	s := &Session{
 		ID: m.nextID.session, Name: name, Created: time.Now(),
 		env: env, dir: saved.Dir, cols: cols, rows: rows,
-		sizes: map[int]size{}, active: -1, last: -1, gutter: m.cfg.Gutter,
+		sizes: map[int]size{}, active: -1, last: -1, gutter: m.cfg.Gutter, tabRows: m.cfg.TabRows,
 	}
 	var problems []error
 	for _, saved := range saved.Windows {
@@ -257,7 +262,22 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 			floated.Add(id)
 		}
 	}
-	if tree == nil || tree.Len() != len(w.panes)-len(w.floats) {
+	// A pane behind another tab is in no tree. Its place has to come back with it.
+	behind := set.New[layout.ID]()
+	if tree != nil {
+		for _, st := range saved.Stacks {
+			shown, ok := ids[st.Shown]
+			if !ok || !tree.Has(shown) {
+				continue
+			}
+			for _, old := range st.Tabs {
+				if id, ok := ids[old]; ok && id != shown && !tree.Has(id) && !floated.Contains(id) {
+					behind.Add(id)
+				}
+			}
+		}
+	}
+	if tree == nil || tree.Len() != len(w.panes)-len(w.floats)-behind.Len() {
 		// A layout that does not hold the tiled panes lines them up instead.
 		tree = nil
 		order := make([]layout.ID, 0, len(w.panes))
@@ -283,8 +303,12 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 		tree.Equalize()
 	}
 	w.tree = tree
+	w.setStacks(saved.Stacks, func(id layout.ID) (layout.ID, bool) {
+		next, ok := ids[id]
+		return next, ok
+	})
 	w.active = ids[saved.Active]
-	if w.panes[w.active] == nil {
+	if w.panes[w.active] == nil || w.hidden(w.active) {
 		w.active = tree.Panes()[0]
 	}
 	w.previous = w.active

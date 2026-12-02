@@ -36,11 +36,14 @@ type binding struct {
 func (b binding) label() string { return b.key }
 
 var bindings = []binding{
-	{key: "c", action: "new-window", help: "new window"},
-	{key: "n", action: "step-window:1", help: "next window", repeat: true},
-	{key: "p", action: "step-window:-1", help: "previous window", repeat: true},
+	{key: "c", action: "new-tab", help: "new tab in the pane"},
+	{key: "n", action: "step-tab:1", help: "next tab", repeat: true},
+	{key: "p", action: "step-tab:-1", help: "previous tab", repeat: true},
+	{key: "1-9, 0", help: "tab by number, 0 for the tenth"},
+	{key: "C", action: "new-window", help: "new window"},
+	{key: "N", action: "step-window:1", help: "next window", repeat: true},
+	{key: "P", action: "step-window:-1", help: "previous window", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
-	{key: "1-9, 0", help: "window by number, 0 for the tenth"},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
 	{key: "&", action: "kill-window", help: "close window"},
@@ -104,7 +107,7 @@ func repeats(name string) bool {
 func (c *Client) command(p *tml.Program, key tml.Key) bool {
 	name := key.String()
 	if len(name) == 1 && name[0] >= '0' && name[0] <= '9' {
-		c.act(p, actSelect+strconv.Itoa(numberedWindow(int(name[0]-'0'))))
+		c.act(p, "tab-number:"+strconv.Itoa(numberedWindow(int(name[0]-'0'))))
 		return false
 	}
 	for _, b := range bindings {
@@ -189,7 +192,9 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillPane(s)
 	default:
-		c.actClient(p, name, arg, where)
+		if !c.actTab(p, name, arg, where) {
+			c.actClient(p, name, arg, where)
+		}
 	}
 }
 
@@ -236,9 +241,9 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.say(p, "copied "+shortDir(dir))
 		}
 	case "main-menu":
-		c.mainMenu(where)
+		c.mainMenu(p, where)
 	case "sessions":
-		c.sessionMenu(where)
+		c.sessionMenu(p, where)
 	case "switch-session":
 		if next := c.sessionByID(number(arg)); next != nil && next != c.session {
 			c.show(next)

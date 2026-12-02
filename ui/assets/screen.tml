@@ -3,8 +3,10 @@
 	<Import src="./theme.tml"/>
 
 	<Property name="session" type="string" default=""/>
+	<Property name="sessionTip" type="string" default="This session. Click for the list of sessions"/>
 	<Property name="tabs" type="record[]" default=""/>
 	<Property name="actions" type="record[]" default=""/>
+	<Property name="paneBars" type="record[]" default=""/>
 
 	<Property name="infoColumns" type="string" default="auto,auto,*,auto,auto,auto,*,auto,auto,auto,auto,auto"/>
 	<Property name="mode" type="string" default=""/>
@@ -87,6 +89,23 @@
 		</Template>
 	</DataTemplate>
 
+	<!-- The row of tabs of one tiled pane, over the pane's first row: a tab for each pane of the place, and the cell
+	     that adds one. -->
+	<DataTemplate name="PaneBar">
+		<Property name="id" type="string" required="true"/>
+		<Property name="x" type="int" required="true"/>
+		<Property name="y" type="int" required="true"/>
+		<Property name="columns" type="string" required="true"/>
+		<Property name="tabs" type="record[]" default=""/>
+		<Template>
+			<Hit id="{id}" style="bar" Canvas.x="{x}" Canvas.y="{y}">
+				<Grid columns="{columns}" rows="1">
+					<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>
+				</Grid>
+			</Hit>
+		</Template>
+	</DataTemplate>
+
 	<!-- One reading of the detail view of the host: its name, a graph of its recent values, and the value in words. -->
 	<DataTemplate name="StatRow">
 		<Property name="label" type="string" required="true"/>
@@ -146,7 +165,7 @@
 							<Text>≡</Text>
 						</Hit>
 						<Hit id="session" action="sessions" style="chip.session"
-							tooltip="This session. Click for the list of sessions">
+							tooltip="{sessionTip}">
 							<Text overflow="clip">{session}</Text>
 						</Hit>
 						<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>
@@ -218,6 +237,9 @@
 					</Hit>
 				</Grid>
 			</Grid>
+
+			<!-- Each tiled pane has its row of tabs, a layer over the window. -->
+			<Canvas itemsSource="{paneBars}" itemTemplate="PaneBar"/>
 
 			<!-- The detail view of the host stands over the window, in the corner over the readings. It takes no key. -->
 			<Popup id="stats-box" title="host" style="menu" width="{statsWidth}" if="{statsOpen}"

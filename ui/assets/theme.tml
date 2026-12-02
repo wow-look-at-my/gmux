@@ -32,6 +32,7 @@
 	<Style name="tab" padding="0 1"/>
 	<Style name="tab.hover" extends="tab" bg="{theme.hover}"/>
 	<Style name="tab.active" extends="tab" bg="{theme.accent}" fg="{theme.accentText}" bold="true"/>
+	<Style name="tab.shown" extends="tab" bg="{theme.hover}" bold="true"/>
 	<Style name="tab.alert" extends="tab" fg="{theme.alert}" bold="true"/>
 	<Style name="tab.busy" extends="tab" fg="{theme.warm}"/>
 	<Style name="tab.drag" extends="tab" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>

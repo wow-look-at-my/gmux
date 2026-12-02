@@ -366,3 +366,17 @@ func TestStatusNamesEachHost(t *testing.T) {
 		assert.NoError(t, err)
 	})
 }
+
+func TestUpNamesTheHostsWhoseLinkIsUp(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		hm := newManager(t, srv, "one", 0)
+		assert.Empty(t, hm.Up(), "a host nobody reached is not up")
+		m := newMux(t, hm)
+		_, p := remoteSession(t, m, "exec cat")
+		require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+		assert.Equal(t, []string{"t"}, hm.Up())
+		require.NoError(t, hm.Disconnect("t"))
+		require.Eventually(t, func() bool { return len(hm.Up()) == 0 }, wait, tick, "a host that disconnected is not up")
+	})
+}

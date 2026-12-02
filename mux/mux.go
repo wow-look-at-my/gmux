@@ -31,6 +31,8 @@ type Config struct {
 	Socket string
 	// Gutter is the columns at the right edge of every pane that its terminal does not use.
 	Gutter int
+	// TabRows is the rows at the top of every tiled pane that hold the tabs of its place.
+	TabRows int
 	// Hosts starts programs on other hosts. Nil keeps every pane on this machine.
 	Hosts Hosts
 	// Idle is how long a client can go with no input.
@@ -190,10 +192,10 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	s := &Session{
 		ID: m.nextID.session, Name: name, Created: time.Now(),
 		env: opts.Env, dir: dir, cols: cols, rows: rows,
-		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter, kept: opts.Kept,
+		sizes: map[int]size{}, last: -1, gutter: m.cfg.Gutter, tabRows: m.cfg.TabRows, kept: opts.Kept,
 	}
 	if opts.Kept {
-		s.gutter = 0
+		s.gutter, s.tabRows = 0, 0
 	}
 	if _, err := m.addWindow(s, opts.Spawn); err != nil {
 		return nil, err

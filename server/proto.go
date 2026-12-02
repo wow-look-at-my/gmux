@@ -73,6 +73,8 @@ type Request struct {
 	// To and Window are where a moved pane goes. An empty To is the session the pane is in.
 	To     string `json:"to,omitempty"`
 	Window int    `json:"window,omitempty"`
+	// All makes a listing add the sessions of every host that is up.
+	All bool `json:"all,omitempty"`
 }
 
 // SessionLine is one session in a listing.
@@ -83,6 +85,10 @@ type SessionLine struct {
 	Created  int64  `json:"created"`
 	Cols     int    `json:"cols"`
 	Rows     int    `json:"rows"`
+	// Host is the host of a mirror, or of a session no mirror here shows. It is empty for this machine.
+	Host string `json:"host,omitempty"`
+	// Remote is set on a session of a host that no mirror here shows.
+	Remote bool `json:"remote,omitempty"`
 }
 
 // Response is the server's answer.

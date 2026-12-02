@@ -188,8 +188,22 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh ×  2:sh × "
+			- " demo  1:sh ×  2:sh ×  3:sh × "
 			- "MEM "
+
+	- desc: the cell after a pane's tabs adds a tab, a click on a tab shows it, and its close cell closes it
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_tabs'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "tabs: 2\nthe first tab shows: 1\ntabs: 1"
+
+	- desc: a tab let go on the right of its pane takes that half as a pane of its own
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_drags_to_a_side'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "panes side by side: 38×20\neach has its tabs: 1"
 
 	- desc: the window row is the first row of the screen, and the information row the last
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene bars_at_both_ends'
@@ -217,7 +231,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "pane menu: 0\nsplit: 38×22"
+			- "pane menu: 0\nsplit: 38×20"
 
 	- desc: a cell of the window row shows its tooltip after the pointer rests on it, and a move takes it away
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tooltip_after_a_rest'
@@ -238,7 +252,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "zoom cell with one pane: 0\nright 38×22\nbelow 38×10\nzoomed 78×22\nclosed 38×22\n1"
+			- "zoom cell with one pane: 0\nright 38×20\nbelow 38×9\nzoomed 78×20\nclosed 38×20\n1"
 
 	- desc: the wheel over the tabs turns through the windows
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene wheel_turns_windows'
@@ -252,7 +266,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh × "
+			- "≡  demo "
 		"!stdout":
 			- "2:sh"
 
@@ -282,7 +296,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "free cells: 26 left, 25 right\nfree rows: 7 over, 8 under"
+			- "free cells: 26 left, 25 right\nfree rows: 7 over, 7 under"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
@@ -387,6 +401,16 @@ tests:
 	  outputs:
 		stdout:
 			- "work\ninner got it\n1\n"
+
+	- desc: session list -a names the sessions of a host that is up, and a mirror's line names its host
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux host connect t && listed "· connected ·" >/dev/null && gmux session list -a && gmux session mirror --host t -t proj && echo mirrored && gmux session list && echo "remote $(gmux session list -a | grep -c "not attached here")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "proj @t (not attached here)\nproj\nmirrored\nproj: 1 windows (created "
+			- "] @t\nremote 0\n"
+		"!stdout":
+			- "gmux @t"
 
 	- desc: a mirror of a gmux session wraps a long line where that session does
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'

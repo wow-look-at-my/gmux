@@ -60,6 +60,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
+- `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while its link is up (`Manager.Up`).
 
 ## gmux on both ends
 
@@ -71,6 +72,7 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
 - Floating panes cross only between a pair of gmux, since tmux has none (`tmuxctl/float.go`). `list-windows` expands `#{gmux_floats}` to `%N:X,Y,W,H` for each, the front one last, and `list-panes` lists them.
+- Tabs cross only between a pair of gmux too (`tmuxctl/tabs.go`). `list-windows` expands `#{gmux_tabs}` to `%SHOWN:%A,%B` for each place that holds several panes, and `#{gmux_tabrows}` to the rows a pane keeps for its tabs. `list-panes` lists the panes behind a tab. `new-tab` and `move-tab` change them, and `select-pane` brings a pane to the front of its place.
 - `#{gmux_gutter}` is the scrollbar column the far session keeps in each pane. The mirror keeps the same gutter, so its terminals are as wide as the programs' own. Without it a long line wraps one column later here than there.
 - A pane the far session shows in several windows is in each window's layout with one id. The mirror shows one pane in each (`mirrorLeaf` in `mux/mirror.go`). A mirror of tmux refuses a pane reported twice.
 - The server answers a control request before the protocol starts, so a session that is not there fails on the far side with its reason.
