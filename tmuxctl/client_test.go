@@ -214,6 +214,46 @@ func TestAnAnswerNobodyAskedForEndsTheConnection(t *testing.T) {
 	}
 }
 
+func TestATmuxThatEndsBeforeItAnswersGivesItsReason(t *testing.T) {
+	for name, c := range map[string]struct {
+		lines []string
+		want  string
+	}{
+		"exit":    {[]string{"%exit server exited unexpectedly"}, "tmux exited: server exited unexpectedly"},
+		"refused": {[]string{"%begin 1 1 0", "no sessions", "%error 1 1 0", "%exit"}, "tmux refused to start: no sessions"},
+		"stray":   {[]string{"welcome", "", "this account is locked"}, "tmux did not start: this account is locked"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := newScripted(t)
+			s.say(t, c.lines...)
+			s.tmux.Close()
+			select {
+			case err := <-s.done:
+				assert.EqualError(t, err, c.want)
+			case <-time.After(wait):
+				t.Fatal("the client kept reading")
+			}
+			select {
+			case <-s.up:
+				t.Fatal("the client called a tmux that never answered up")
+			default:
+			}
+		})
+	}
+}
+
+func TestTextBeforeTheFirstAnswerIsNoReasonOnceTmuxAnswered(t *testing.T) {
+	s := newScripted(t)
+	s.say(t, "welcome", "%begin 1 1 0", "%end 1 1 0", "%exit detached")
+	select {
+	case err := <-s.done:
+		assert.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatal("the client kept reading")
+	}
+	<-s.up
+}
+
 func TestMalformedLinesEndTheConnection(t *testing.T) {
 	for _, line := range []string{"%begin 1 2", "%output nonsense", "%extended-output %1 0 no colon"} {
 		s := newScripted(t)

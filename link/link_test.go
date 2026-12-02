@@ -3,6 +3,7 @@ package link
 import (
 	"bufio"
 	"context"
+	"errors"
 	"io"
 	"os"
 	"path/filepath"
@@ -323,6 +324,34 @@ func TestAMissingCommandWaitsForTheUser(t *testing.T) {
 	s := r.link.State()
 	assert.Equal(t, Missing, s.Failure)
 	assert.Equal(t, "sh: 1: tmux: not found", s.Message)
+}
+
+// deafDriver never hears the other side, and says why once its output ends.
+type deafDriver struct {
+	argv []string
+	err  error
+}
+
+func (d deafDriver) Command() []string { return d.argv }
+
+func (d deafDriver) Run(_ context.Context, in io.Reader, _ io.Writer, _ func()) error {
+	_, _ = io.Copy(io.Discard, in)
+	return d.err
+}
+
+func TestATransportThatExitsWithNoWordShowsWhatTheDriverRead(t *testing.T) {
+	r := newRig(t, nil, Options{})
+	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}, err: errors.New("tmux exited:\tlost server")}
+	r.link.Connect()
+	r.waitFor("waiting", phase(Waiting))
+	s := r.link.State()
+	assert.Equal(t, Unknown, s.Failure)
+	assert.Equal(t, "tmux exited: lost server", s.Message)
+
+	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}}
+	r.link.Connect()
+	r.waitFor("waiting again", func(s State) bool { return s.Phase == Waiting && s.Message != "tmux exited: lost server" })
+	assert.Equal(t, "the transport exited with status 1", r.link.State().Message)
 }
 
 func TestAHostThatCannotWaitForTheTransportEndsTheAttempt(t *testing.T) {
