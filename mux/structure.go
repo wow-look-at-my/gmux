@@ -92,8 +92,10 @@ func (m *Mux) FocusPane(s *Session, p *Pane) {
 			m.show(s, i)
 			m.shown(s)
 		}
+		behind := w.hidden(layout.ID(p.ID))
+		w.showTab(layout.ID(p.ID))
 		w.focus(layout.ID(p.ID))
-		if w.zoomed {
+		if w.zoomed || behind {
 			w.arrange()
 		}
 		m.tell(s, w, focusChanged)

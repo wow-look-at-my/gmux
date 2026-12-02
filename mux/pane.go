@@ -37,6 +37,8 @@ type Pane struct {
 
 	// visible is set while the pane's window is the one its session shows.
 	visible atomic.Bool
+	// activity and belled are set by output and by a bell while nobody can see the pane.
+	activity, belled atomic.Bool
 
 	mu         sync.Mutex
 	screen     *vt.Screen
@@ -250,7 +252,8 @@ func (m *Mux) output(p *Pane) {
 		p.tell(Event{Kind: Dirty})
 		return
 	}
-	if ws := p.shownIn(); len(ws) > 0 && !ws[0].activity.Swap(true) {
+	// The first output marks the pane's tab, and its window.
+	if ws := p.shownIn(); len(ws) > 0 && (!p.activity.Swap(true) || !ws[0].activity.Swap(true)) {
 		m.emit(Event{Kind: Changed, Session: ws[0].session})
 	}
 }
@@ -263,7 +266,7 @@ func (p *Pane) bell() {
 
 // mark marks the window of a pane that wants attention while nobody looks at it.
 func (p *Pane) mark() {
-	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && !ws[0].bell.Swap(true) {
+	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() && (!p.belled.Swap(true) || !ws[0].bell.Swap(true)) {
 		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
 	}
 }

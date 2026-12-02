@@ -55,6 +55,8 @@ type Mirror struct {
 	Waiting func(sink Sink) Backend
 	// Floats floats panes on a host that has floating panes. It is nil for tmux.
 	Floats FloatAuthority
+	// Tabs moves the tabs of a host that has them. It is nil for tmux.
+	Tabs TabAuthority
 }
 
 // Structure is what tmux reports of a session: its windows in order, and the one on screen.

@@ -90,7 +90,7 @@ func (m *Mux) ToggleFloat(s *Session) error {
 	}
 	id := w.active
 	i := w.floatAt(id)
-	if i < 0 && w.tree.Len() < 2 {
+	if i < 0 && w.tree.Len() < 2 && w.stacks[id] == nil {
 		return errors.New("a window keeps one tiled pane")
 	}
 	if s.mirror != nil {
@@ -106,8 +106,12 @@ func (m *Mux) ToggleFloat(s *Session) error {
 		w.floats = append(w.floats[:i], w.floats[i+1:]...)
 		w.tree.Split(w.tiled(), layout.Columns, id, false)
 	} else {
-		w.tree.Remove(id)
+		if !w.dropTab(id) {
+			w.tree.Remove(id)
+		}
 		w.floats = append(w.floats, floating{id: id, rect: clampFloat(floatRect(w.frame.Area), w.frame.Area)})
+		// The place the pane left shows another tab, and the focus stays with the pane.
+		w.active = id
 	}
 	w.zoomed = false
 	w.arrange()
@@ -139,7 +143,10 @@ func (m *Mux) MoveFloat(s *Session, p *Pane, rect layout.Rect) {
 // order is every pane of the window: the tiled ones in layout order, then the
 // floating ones by id.
 func (w *Window) order() []layout.ID {
-	ids := w.tree.Panes()
+	var ids []layout.ID
+	for _, id := range w.tree.Panes() {
+		ids = append(ids, w.stackOf(id)...)
+	}
 	tiled := len(ids)
 	for _, f := range w.floats {
 		ids = append(ids, f.id)

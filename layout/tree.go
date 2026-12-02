@@ -113,6 +113,16 @@ func (t *Tree) Remove(id ID) bool {
 	return true
 }
 
+// Rename gives the leaf old the id renamed. The place and its share stay.
+func (t *Tree) Rename(old, renamed ID) bool {
+	leaf := t.root.find(old)
+	if leaf == nil || (old != renamed && t.Has(renamed)) {
+		return false
+	}
+	leaf.id = renamed
+	return true
+}
+
 // Swap exchanges the positions of the panes a and b.
 func (t *Tree) Swap(a, b ID) bool {
 	na, nb := t.root.find(a), t.root.find(b)
