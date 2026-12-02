@@ -6,7 +6,7 @@
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer "≡  demo .* sh × " >/dev/null
+	shows outer "≡  demo " >/dev/null && shows outer "^ sh ×  +" >/dev/null
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -122,21 +122,21 @@ click_adds_window() {
 
 # The cell after a pane's tabs adds a tab. A click on a tab shows its pane, and its close cell closes it.
 pane_tabs() {
-	marked first-tab && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  + " >/dev/null && gone outer "^first-tab" &&
+	marked first-tab && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
 		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" &&
 		click 0 "$tabs_row" "sh" && shows outer "^first-tab" | grep -c "^first-tab" | sed 's/^/the first tab shows: /' || return 1
-	x=$(column "$tabs_row" " + ") || return 1
-	report 0 $((x - 2)) "$tabs_row" M && report 0 $((x - 2)) "$tabs_row" m && gone outer " sh ×  sh × " &&
+	x=$(column "$tabs_row" "+") || return 1
+	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×" &&
 		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)"
 }
 
 # A tab let go on the right of its pane takes the right half of it.
 tab_drags_to_a_side() {
-	whole=$(size) && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  + " >/dev/null || return 1
+	whole=$(size) && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null || return 1
 	from=$(column "$tabs_row" "sh") || return 1
 	report 0 "$from" "$tabs_row" M && report 32 40 8 M && report 32 75 12 M && report 0 75 12 m &&
 		gone outer " $whole " && echo "panes side by side: $(size)" &&
-		row "$tabs_row" | grep -c " sh ×  + .* sh ×  + " | sed 's/^/each has its tabs: /'
+		row "$tabs_row" | grep -c " sh ×  + .* sh ×  +" | sed 's/^/each has its tabs: /'
 }
 
 # The window row is the first row of what gmux draws, and the information row is the last.

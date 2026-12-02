@@ -188,8 +188,22 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh ×  2:sh × "
+			- " demo  1:sh ×  2:sh ×  3:sh × "
 			- "MEM "
+
+	- desc: the cell after a pane's tabs adds a tab, a click on a tab shows it, and its close cell closes it
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_tabs'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "tabs: 2\nthe first tab shows: 1\ntabs: 1"
+
+	- desc: a tab let go on the right of its pane takes that half as a pane of its own
+	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_drags_to_a_side'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "panes side by side: 38×20\neach has its tabs: 1"
 
 	- desc: the window row is the first row of the screen, and the information row the last
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene bars_at_both_ends'
@@ -217,7 +231,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "pane menu: 0\nsplit: 38×22"
+			- "pane menu: 0\nsplit: 38×20"
 
 	- desc: a cell of the window row shows its tooltip after the pointer rests on it, and a move takes it away
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tooltip_after_a_rest'
@@ -238,7 +252,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "zoom cell with one pane: 0\nright 38×22\nbelow 38×10\nzoomed 78×22\nclosed 38×22\n1"
+			- "zoom cell with one pane: 0\nright 38×20\nbelow 38×9\nzoomed 78×20\nclosed 38×20\n1"
 
 	- desc: the wheel over the tabs turns through the windows
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene wheel_turns_windows'
@@ -252,7 +266,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh × "
+			- "≡  demo "
 		"!stdout":
 			- "2:sh"
 
