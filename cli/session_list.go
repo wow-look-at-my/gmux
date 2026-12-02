@@ -30,25 +30,40 @@ var listCmd = &cobra.Command{
 			}
 			return nil
 		}
-		resp, err := server.Ask(socket(), server.Request{Op: server.OpList})
+		resp, err := server.Ask(socket(), server.Request{Op: server.OpList, All: listAll})
 		if err != nil {
 			return err
 		}
 		for _, s := range resp.Sessions {
+			if s.Remote {
+				fmt.Fprintf(cmd.OutOrStdout(), "%s @%s (not attached here)\n", s.Name, s.Host)
+				continue
+			}
 			line := fmt.Sprintf("%s: %d windows (created %s) [%dx%d]", s.Name, s.Windows,
 				time.Unix(s.Created, 0).Format("Mon Jan _2 15:04:05 2006"), s.Cols, s.Rows)
 			if s.Attached > 0 {
 				line += " (attached)"
 			}
+			if s.Host != "" {
+				line += " @" + s.Host
+			}
 			fmt.Fprintln(cmd.OutOrStdout(), line)
+		}
+		// A host that did not list its sessions says why.
+		if resp.Output != "" {
+			fmt.Fprintln(cmd.ErrOrStderr(), resp.Output)
 		}
 		return nil
 	},
 }
 
-var listHost string
+var (
+	listHost string
+	listAll  bool
+)
 
 func init() {
 	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the tmux sessions of this host instead")
+	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "add the sessions of every host that is up")
 	sessionCmd.AddCommand(listCmd)
 }

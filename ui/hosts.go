@@ -17,6 +17,8 @@ import (
 type Hosts interface {
 	// Names are the hosts a user can pick from.
 	Names() []string
+	// Up names the hosts whose link is up, sorted.
+	Up() []string
 	// Describe is one line about a host, for its tooltip.
 	Describe(name string) string
 	Connect(name string) error

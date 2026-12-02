@@ -63,6 +63,8 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		c.notified(p, msg)
 	case remoteSessionsMsg:
 		c.remoteSessions(p, msg)
+	case remoteListMsg:
+		c.remoteListed(p, msg)
 	case closeMsg:
 		c.quit(p, msg.why)
 	}
@@ -228,7 +230,7 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 			c.mux.StepWindow(c.session, event.Delta)
 		}
 	case tml.Menu:
-		c.contextMenu(event)
+		c.contextMenu(p, event)
 	}
 }
 
@@ -266,7 +268,7 @@ func (c *Client) activated(p *tml.Program, event tml.Event) {
 }
 
 // contextMenu opens the menu of the bar element under a right click.
-func (c *Client) contextMenu(event tml.Event) {
+func (c *Client) contextMenu(p *tml.Program, event tml.Event) {
 	target, ok := c.view.UI().Target(event.ID)
 	if !ok {
 		return
@@ -280,10 +282,10 @@ func (c *Client) contextMenu(event tml.Event) {
 			c.windowMenu(index, where)
 		}
 	case event.ID == "session":
-		c.sessionMenu(where)
+		c.sessionMenu(p, where)
 	case event.ID == idMore:
 		c.windowList(where)
 	case event.ID == idMainMenu:
-		c.mainMenu(where)
+		c.mainMenu(p, where)
 	}
 }

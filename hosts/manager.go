@@ -199,6 +199,17 @@ func (m *Manager) Status() []Status {
 	return out
 }
 
+// Up names the hosts whose link is up, sorted.
+func (m *Manager) Up() []string {
+	var up []string
+	for _, s := range m.Status() {
+		if s.Phase == link.Up {
+			up = append(up, s.Name)
+		}
+	}
+	return up
+}
+
 // Names are the hosts a user can pick from: those this server reached. This also covers the registered hosts, and
 // the hosts of the ssh config, each name once, in that order.
 func (m *Manager) Names() []string {

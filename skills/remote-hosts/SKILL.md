@@ -60,6 +60,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
+- `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while its link is up (`Manager.Up`).
 
 ## gmux on both ends
 

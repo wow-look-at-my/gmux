@@ -388,6 +388,16 @@ tests:
 		stdout:
 			- "work\ninner got it\n1\n"
 
+	- desc: session list -a names the sessions of a host that is up, and a mirror's line names its host
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux host connect t && listed "· connected ·" >/dev/null && gmux session list -a && gmux session mirror --host t -t proj && echo mirrored && gmux session list && echo "remote $(gmux session list -a | grep -c "not attached here")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "proj @t (not attached here)\nproj\nmirrored\nproj: 1 windows (created "
+			- "] @t\nremote 0\n"
+		"!stdout":
+			- "gmux @t"
+
 	- desc: a mirror of a gmux session wraps a long line where that session does
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'
 	  exit: 0

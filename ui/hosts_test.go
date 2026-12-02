@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/hosts"
+	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/vt"
 	"github.com/wow-look-at-my/tml/cell"
@@ -26,6 +27,15 @@ type fakeHosts struct {
 	names []string
 	// named is the hosts the user named, by name.
 	named map[string]hosts.Host
+	// up is the hosts whose link is up, and asked the hosts that were asked for their sessions.
+	up    []string
+	asked []string
+}
+
+func (f *fakeHosts) Up() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.up
 }
 
 func (f *fakeHosts) Entry(name string) (hosts.Host, bool) {
@@ -89,14 +99,51 @@ func (f *fakeHosts) Connect(name string) error {
 
 func (f *fakeHosts) Disconnect(string) error { return nil }
 
-func (f *fakeHosts) Sessions(string) ([]string, error) { return []string{"work", "logs"}, nil }
+func (f *fakeHosts) Sessions(name string) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.asked = append(f.asked, name)
+	return []string{"work", "logs"}, nil
+}
+
+func (f *fakeHosts) wasAsked() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.asked...)
+}
 
 func (f *fakeHosts) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error) {
 	f.mu.Lock()
 	f.mirrored = append(f.mirrored, name+"/"+target)
 	f.mu.Unlock()
-	return mx.NewSession(mux.SessionOptions{Name: target, Spawn: mux.Spawn{Host: name}})
+	backend := func(sink mux.Sink) *fakeRemote { return &fakeRemote{host: name, sink: sink, done: make(chan struct{})} }
+	return mx.NewMirror(mux.Mirror{
+		Name: target, Host: name, Target: target, Authority: farTmux{},
+		NewPane: func(_ int, sink mux.Sink) (mux.Backend, error) { return backend(sink), nil },
+		Waiting: func(sink mux.Sink) mux.Backend { return backend(sink) },
+	})
 }
+
+func (f *fakeHosts) mirrors() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.mirrored...)
+}
+
+// farTmux is the tmux of a mirror's host. It takes every change and reports none.
+type farTmux struct{}
+
+func (farTmux) Split(string, layout.Dir)    {}
+func (farTmux) NewWindow()                  {}
+func (farTmux) SelectWindow(string)         {}
+func (farTmux) SelectPane(string)           {}
+func (farTmux) Zoom(string)                 {}
+func (farTmux) Swap(string, string)         {}
+func (farTmux) Layout(string, layout.Cell)  {}
+func (farTmux) SwapWindows(string, string)  {}
+func (farTmux) RenameWindow(string, string) {}
+func (farTmux) Size(int, int)               {}
+func (farTmux) Detach()                     {}
 
 func (f *fakeHosts) last() *fakeRemote {
 	f.mu.Lock()

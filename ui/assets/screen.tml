@@ -3,6 +3,7 @@
 	<Import src="./theme.tml"/>
 
 	<Property name="session" type="string" default=""/>
+	<Property name="sessionTip" type="string" default="This session. Click for the list of sessions"/>
 	<Property name="tabs" type="record[]" default=""/>
 	<Property name="actions" type="record[]" default=""/>
 	<Property name="paneBars" type="record[]" default=""/>
@@ -164,7 +165,7 @@
 							<Text>≡</Text>
 						</Hit>
 						<Hit id="session" action="sessions" style="chip.session"
-							tooltip="This session. Click for the list of sessions">
+							tooltip="{sessionTip}">
 							<Text overflow="clip">{session}</Text>
 						</Hit>
 						<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>

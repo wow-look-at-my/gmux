@@ -110,10 +110,16 @@ func (c *Client) overlayProps(props tml.Props) {
 	}
 }
 
-// mainMenu is everything the session can do, opened from the menu cell of the window row. The bar keeps its
-// clicks, so this menu is there when the program in a pane takes the pointer for itself. Each line is one thing
-// the lines under it act on.
-func (c *Client) mainMenu(where spot) {
+// mainMenu is everything the session can do, opened from the menu cell of the
+// window row.
+func (c *Client) mainMenu(p *tml.Program, where spot) {
+	open := func() { c.openMenu("gmux", where, c.mainItems()) }
+	open()
+	c.askRemote(p, open)
+}
+
+// mainItems are the lines of the main menu.
+func (c *Client) mainItems() []menuItem {
 	items := []menuItem{
 		submenu("Window", c.windowItems(c.activeWindow())),
 		submenu("Pane", c.paneItems()),
@@ -127,7 +133,7 @@ func (c *Client) mainMenu(where spot) {
 	if c.stopServer != nil {
 		items = append(items, submenu("Stop gmux", c.stopItems()))
 	}
-	c.openMenu("gmux", where, items)
+	return items
 }
 
 // windowMenu is the actions on one window, opened from its tab.
@@ -213,15 +219,18 @@ func (c *Client) paneItems() []menuItem {
 }
 
 // sessionMenu lists the sessions to switch to, and what can be done to this.
-func (c *Client) sessionMenu(where spot) {
-	c.openMenu("sessions", where, c.sessionItems())
+func (c *Client) sessionMenu(p *tml.Program, where spot) {
+	open := func() { c.openMenu("sessions", where, c.sessionItems()) }
+	open()
+	c.askRemote(p, open)
 }
 
-// sessionItems are every session, and the actions on the session on screen.
+// sessionItems are every session, the sessions of the hosts that are up, and the actions on the session on screen.
 func (c *Client) sessionItems() []menuItem {
 	var items []menuItem
 	for _, info := range c.mux.List() {
-		label := info.Name + "  " + strconv.Itoa(len(info.Windows)) + " win"
+		label, _ := sessionLabel(info)
+		label += "  " + strconv.Itoa(len(info.Windows)) + " win"
 		if info.ID == c.session.ID {
 			label = "● " + label
 		} else {
@@ -229,6 +238,7 @@ func (c *Client) sessionItems() []menuItem {
 		}
 		items = append(items, item(label, "switch-session:"+strconv.Itoa(info.ID)))
 	}
+	items = append(items, c.remoteItems()...)
 	items = append(items, item("New session", "new-session"))
 	items = append(items, c.onHost("new-session")...)
 	return append(items,
