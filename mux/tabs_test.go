@@ -217,3 +217,71 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	assert.Equal(t, "", view.Panes[0].Tabs[2].Pane.Info().Host)
 	assert.Len(t, view.Panes[1].Tabs, 1)
 }
+
+// tabbedSide is the authority of a mirror of a gmux host, which has tabs.
+type tabbedSide struct{ tmuxSide }
+
+func (a *tabbedSide) NewTab(p string) { a.say("new-tab %s", p) }
+func (a *tabbedSide) MoveTab(p, target string, place Place, index int) {
+	a.say("move-tab %s %s %d %d", p, target, place, index)
+}
+
+func TestAMirrorOfAGmuxHostShowsAndMovesItsTabs(t *testing.T) {
+	auth := &tabbedSide{}
+	m := New(Config{Shell: "/bin/sh"})
+	t.Cleanup(m.Close)
+	s, err := m.NewMirror(Mirror{
+		Name: "work", Host: "web", Target: "work", Authority: auth, Tabs: auth,
+		NewPane: func(n int, _ Sink) (Backend, error) {
+			return &tmuxPane{keyed: keyed{host: "web", done: make(chan struct{})}, number: n}, nil
+		},
+		Waiting: func(Sink) Backend { return &keyed{host: "web", done: make(chan struct{})} },
+	})
+	require.NoError(t, err)
+	assert.False(t, m.Tabbed(s), "a mirror has no tabs until its host says it has")
+
+	window := twoPanes("@0", 101, 30)
+	window.Stacks = []SavedStack{{Shown: 7, Tabs: []layout.ID{8, 7, 9}}}
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{window}, TabRows: 1}))
+	assert.True(t, m.Tabbed(s))
+	view := m.View(s)
+	require.Len(t, view.Panes, 2)
+	assert.Equal(t, 1, view.TabRows)
+	assert.Len(t, view.Panes[0].Tabs, 1)
+	require.Len(t, view.Panes[1].Tabs, 3)
+	assert.True(t, view.Panes[1].Tabs[1].Shown)
+	assert.Same(t, view.Panes[1].Pane, view.Panes[1].Tabs[1].Pane)
+	assert.Equal(t, 29, view.Panes[1].Pane.Info().Rows, "the terminal is under the row of tabs, as on the host")
+	assert.Equal(t, 29, view.Panes[1].Tabs[0].Pane.Info().Rows, "a pane behind a tab has the size of its place")
+	info, _ := m.Info(s)
+	assert.Equal(t, 4, info.Windows[0].Panes)
+
+	// What the user does with a tab goes to the host, which reports the result.
+	behind := view.Panes[1].Tabs[0].Pane
+	m.SelectTab(s, behind)
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	require.NoError(t, m.MoveTab(s, behind, view.Panes[0].Pane, PlaceLeft, 0))
+	assert.Equal(t, []string{"select-pane %8", "new-tab %7", "move-tab %8 %4 1 0"}, auth.heard())
+	assert.Len(t, m.View(s).Panes, 2, "the mirror changes nothing by itself")
+
+	// The host reports the pane in a place of its own, and the tabs follow.
+	moved := MirrorWindow{
+		Key: "@0", Name: "sh", Active: 8, Stacks: []SavedStack{{Shown: 7, Tabs: []layout.ID{7, 9}}},
+		Layout: layout.Cell{W: 101, H: 30, Dir: layout.Columns, Kids: []layout.Cell{
+			{W: 24, H: 30, ID: 8}, {X: 25, W: 25, H: 30, ID: 4}, {X: 51, W: 50, H: 30, ID: 7},
+		}},
+	}
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{moved}, TabRows: 1}))
+	view = m.View(s)
+	require.Len(t, view.Panes, 3)
+	assert.Same(t, behind, view.Panes[0].Pane, "the pane kept its screen through the move")
+	assert.Len(t, view.Panes[2].Tabs, 2)
+
+	// A mirror of tmux has no tabs: a new tab is a new window there, and no tab moves.
+	plain, ps, tmux, _ := newMirror(t)
+	require.NoError(t, plain.SetStructure(ps, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30)}}))
+	require.NoError(t, plain.NewTab(ps, nil, Spawn{}))
+	assert.Contains(t, tmux.heard(), "new-window")
+	panes := plain.View(ps).Panes
+	require.ErrorContains(t, plain.MoveTab(ps, panes[0].Pane, panes[1].Pane, PlaceTab, -1), "tmux has no tabs")
+}
