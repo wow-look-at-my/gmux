@@ -12,7 +12,12 @@ import (
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
-type size struct{ cols, rows int }
+// size is the window area of one client.
+type size struct {
+	cols, rows int
+	input      time.Time
+	ignored    bool
+}
 
 // Session is a set of windows a client attaches to.
 type Session struct {

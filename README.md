@@ -46,6 +46,7 @@ The window row is at the top of the screen. It holds the menu, the session, a ta
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
 - `×` on a tab closes that tab's window. `+` adds a window.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
+- A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
 - Rest the pointer on any cell of a bar for a second, and the cell says what it does.
 - Click a tab to show its window. Turn the wheel over the tabs to go through the windows.
