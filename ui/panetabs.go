@@ -317,6 +317,10 @@ func (c *Client) actTab(p *tml.Program, name, arg string, where spot) bool {
 	s := c.session
 	switch name {
 	case "new-tab":
+		if !c.mux.Tabbed(s) {
+			c.report(p, c.mux.NewWindow(s, mux.Spawn{}))
+			break
+		}
 		var at *mux.Pane
 		if arg != "" {
 			at = c.mux.PaneByID(s, number(arg))

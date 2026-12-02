@@ -126,6 +126,58 @@ func TestAControlMirrorReportsAndMovesFloatingPanes(t *testing.T) {
 	assert.True(t, r[0].Err, "a place with no cells is refused")
 }
 
+func TestAControlMirrorReportsAndMovesTabs(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 90, Rows: 30, Command: []string{"cat"}})
+	require.NoError(t, err)
+	s, err := srv.Mux().Find("shared")
+	require.NoError(t, err)
+	c, _ := controlClientOf(t, path, "shared")
+	ask(t, c, tmuxctl.Cmd{"refresh-client", "-C", "90x30"})
+	tabs := func() []tmuxctl.Tabs {
+		t.Helper()
+		r := ask(t, c, tmuxctl.Cmd{"list-windows", "-F", "#{" + tmuxctl.TabsVar + "}\t#{" + tmuxctl.TabRowsVar + "}"})
+		require.Len(t, r[0].Lines, 1)
+		text, rows, _ := strings.Cut(r[0].Lines[0], "\t")
+		assert.Equal(t, "1", rows, "the far side learns the rows the tabs take")
+		places, err := tmuxctl.ParseTabs(text)
+		require.NoError(t, err)
+		return places
+	}
+	assert.Empty(t, tabs(), "a pane alone in its place is no place of tabs")
+	first := srv.Mux().ActivePane(s).ID
+	pane := "%" + strconv.Itoa(first)
+
+	r := ask(t, c, tmuxctl.NewTab(pane))
+	require.False(t, r[0].Err, r[0].Error())
+	got := tabs()
+	require.Len(t, got, 1)
+	require.Len(t, got[0].Panes, 2)
+	assert.Equal(t, first, got[0].Panes[0])
+	second := got[0].Panes[1]
+	assert.Equal(t, second, got[0].Shown, "the new tab shows")
+	r = ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}"})
+	assert.ElementsMatch(t, []string{pane, "%" + strconv.Itoa(second)}, r[0].Lines, "the far side reads a pane behind a tab like any other")
+
+	// select-pane brings a pane behind a tab to the front.
+	r = ask(t, c, tmuxctl.Cmd{"select-pane", "-t", pane})
+	require.False(t, r[0].Err, r[0].Error())
+	assert.Equal(t, first, tabs()[0].Shown)
+
+	// A tab moves to a side of its place, and back among the tabs.
+	r = ask(t, c, tmuxctl.MoveTab(pane, pane, "right", 0))
+	require.False(t, r[0].Err, r[0].Error())
+	assert.Empty(t, tabs())
+	assert.Len(t, srv.Mux().View(s).Panes, 2)
+	r = ask(t, c, tmuxctl.MoveTab(pane, "%"+strconv.Itoa(second), "tab", 0))
+	require.False(t, r[0].Err, r[0].Error())
+	got = tabs()
+	require.Len(t, got, 1)
+	assert.Equal(t, []int{first, second}, got[0].Panes)
+	r = ask(t, c, tmuxctl.MoveTab(pane, pane, "sideways", 0))
+	assert.True(t, r[0].Err, "a place with no name is refused")
+}
+
 func TestAMirrorOfASessionThatIsNotThereFails(t *testing.T) {
 	_, path := startServer(t)
 	conn, err := Dial(path)

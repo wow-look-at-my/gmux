@@ -82,35 +82,40 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term := ttytest.Open(t, 100, 24)
 	done := attach(socket, server.Request{Create: true, Name: "e2e", Env: env()}, term)
 	term.Shows(" e2e ")
-	term.Shows("1:sh")
-	term.Shows("99×22")
+	term.Shows("sh ×")
+	term.Shows("99×21")
 
 	term.Send("echo attached-$((2+3))\r")
 	term.Shows("attached-5")
 
-	// The pointer works on the bar: the button that adds a window, then the first tab.
+	// The pointer works on the pane's row of tabs: the cell that adds a tab, then the first tab.
 	x, y := term.Find(" + ")
+	one := x
 	term.Click(x+1, y)
+	term.Gone("attached-5")
+	require.Eventually(t, func() bool { x, _ := term.Find(" + "); return x > one }, ttytest.Wait, 10*time.Millisecond,
+		"the row of tabs never showed a second tab")
+	x, y = term.Find("sh ×")
+	term.Click(x, y)
+	term.Shows("attached-5")
+
+	// The close cell of a tab closes that tab. It is cells before the cell that adds a tab.
+	x, y = term.Find(" + ")
+	term.Click(x-2, y)
+	require.Eventually(t, func() bool { x, _ := term.Find(" + "); return x == one }, ttytest.Wait, 10*time.Millisecond,
+		"the second tab never closed")
+	term.Shows("attached-5")
+
+	// A second window puts the windows on the row over the window, and a click on a tab there shows its window.
+	term.Send("\x02C")
 	term.Shows("2:sh")
 	term.Gone("attached-5")
 	x, y = term.Find("1:sh")
 	term.Click(x, y)
 	term.Shows("attached-5")
 
-	// The close cell of a tab closes that tab's window. The tab on screen is the first again.
-	x, y = term.Find(" + ")
-	term.Click(x+1, y)
-	term.Shows("3:sh")
-	x, y = term.Find("3:sh ×")
-	term.Click(x+len("3:sh "), y)
-	term.Gone("3:sh")
-	term.Shows("2:sh")
-	x, y = term.Find("1:sh")
-	term.Click(x, y)
-	term.Shows("attached-5")
-
 	term.Resize(70, 20)
-	term.Shows("69×18")
+	term.Shows("69×17")
 
 	term.Send("\x02d")
 	r := await(t, done)
@@ -146,7 +151,7 @@ func TestAPictureInAPaneReachesTheTerminal(t *testing.T) {
 	_, socket := serve(t)
 	term := ttytest.Open(t, 100, 24)
 	attach(socket, server.Request{Create: true, Name: "pictures", Env: append(env(), mux.PicturesEnv+"=1")}, term)
-	term.Shows("1:sh")
+	term.Shows("sh ×")
 	assert.Empty(t, term.Pictures())
 
 	head := []byte("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR")
@@ -170,7 +175,7 @@ func TestAProgramInAPaneReadsTheTerminalsClipboard(t *testing.T) {
 	_, socket := serve(t)
 	term := ttytest.Open(t, 100, 24)
 	attach(socket, server.Request{Create: true, Name: "clip", Env: env()}, term)
-	term.Shows("1:sh")
+	term.Shows("sh ×")
 
 	// What a program puts in the clipboard reaches the terminal.
 	term.Send(`printf '\033]52;c;` + base64.StdEncoding.EncodeToString([]byte("from the pane")) + `\007'` + "\r")
@@ -222,14 +227,14 @@ func TestATerminalThatGoesAwayStopsCountingForTheSize(t *testing.T) {
 	_, socket := serve(t)
 	small := ttytest.Open(t, 80, 24)
 	attach(socket, server.Request{Create: true, Name: "shared", Env: env()}, small)
-	small.Shows("79×22")
+	small.Shows("79×21")
 
 	big := ttytest.Open(t, 120, 40)
 	attach(socket, server.Request{Target: "shared"}, big)
-	big.Shows("79×22")
+	big.Shows("79×21")
 
 	small.Hangup()
-	big.Shows("119×38")
+	big.Shows("119×37")
 }
 
 func TestTheMarkOfAMenuFollowsThePointerAtOnce(t *testing.T) {
@@ -266,7 +271,7 @@ func TestAttachEndsWhenTheServerCloses(t *testing.T) {
 	srv, socket := serve(t)
 	term := ttytest.Open(t, 80, 20)
 	done := attach(socket, server.Request{Create: true, Env: env()}, term)
-	term.Shows("1:sh")
+	term.Shows("sh ×")
 	srv.Close()
 	r := await(t, done)
 	require.NoError(t, r.err)

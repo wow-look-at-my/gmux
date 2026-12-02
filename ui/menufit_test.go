@@ -35,9 +35,9 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	r.client.clip = "copied"
 
 	r.clickOn(idMainMenu)
-	assert.Equal(t, []string{"Window", "Pane", "Session", "Hosts", "Keyboard shortcuts", "Stop gmux"}, r.menuLabels())
+	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Hosts", "Keyboard shortcuts", "Stop gmux"}, r.menuLabels())
 	r.whole("main menu")
-	for _, line := range []string{"Window", "Session", "Hosts", "Stop gmux"} {
+	for _, line := range []string{"Window", "Tab", "Session", "Hosts", "Stop gmux"} {
 		r.pick(line)
 		r.whole("submenu of " + line)
 	}
