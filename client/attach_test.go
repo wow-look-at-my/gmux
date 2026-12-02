@@ -90,16 +90,15 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 
 	// The pointer works on the pane's row of tabs: the cell that adds a tab, then the first tab.
 	term.Shows("sh ×  +")
+	// The row starts at one cell for as long as the pane is there, so the test reads that cell one time.
 	x, y := term.Find("sh ×  +")
 	term.Click(x+len([]rune("sh ×  +"))-1, y)
 	term.Shows("sh ×  sh ×  +")
 	term.Gone("attached-5")
-	x, y = term.Find("sh ×")
 	term.Click(x, y)
 	term.Shows("attached-5")
 
 	// The close cell at the end of a tab closes that tab.
-	x, y = term.Find("sh ×  sh ×  +")
 	term.Click(x+len([]rune("sh ×  sh ×"))-1, y)
 	term.Gone("sh ×  sh ×")
 	term.Shows("attached-5")
