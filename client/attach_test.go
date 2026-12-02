@@ -89,17 +89,17 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Shows("attached-5")
 
 	// The pointer works on the pane's row of tabs: the cell that adds a tab, then the first tab.
-	term.Shows("sh ×  + ")
-	x, y := term.Find("sh ×  + ")
+	term.Shows("sh ×  +")
+	x, y := term.Find("sh ×  +")
 	term.Click(x+len([]rune("sh ×  +"))-1, y)
-	term.Shows("sh ×  sh ×  + ")
+	term.Shows("sh ×  sh ×  +")
 	term.Gone("attached-5")
 	x, y = term.Find("sh ×")
 	term.Click(x, y)
 	term.Shows("attached-5")
 
 	// The close cell at the end of a tab closes that tab.
-	x, y = term.Find("sh ×  sh ×  + ")
+	x, y = term.Find("sh ×  sh ×  +")
 	term.Click(x+len([]rune("sh ×  sh ×"))-1, y)
 	term.Gone("sh ×  sh ×")
 	term.Shows("attached-5")
