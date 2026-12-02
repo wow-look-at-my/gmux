@@ -93,6 +93,14 @@ type mirror struct {
 // paneKey is how tmux names a pane by its number.
 func paneKey(number int) string { return fmt.Sprintf("%%%d", number) }
 
+// mirrorOf is the host a session mirrors and the session's name there. Both are empty for a session of this machine.
+func (s *Session) mirrorOf() (host, target string) {
+	if s.mirror == nil {
+		return "", ""
+	}
+	return s.mirror.Host, s.mirror.Target
+}
+
 // number is the pane's number in the tmux session the pane's session mirrors, or negative.
 func (s *Session) number(p *Pane) int {
 	if s.mirror == nil || p == nil {

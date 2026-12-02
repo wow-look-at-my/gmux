@@ -104,6 +104,11 @@ type Client struct {
 	anchored         bool
 	// menu is the open menu and the submenus open from it, or nil.
 	menu *tml.Cascade
+	// remote is the sessions of each host that is up, as the host last listed them.
+	remote map[string][]string
+	// remoteMenu is the open menu that lists the sessions of other hosts, and reopen opens it again with fresh lines.
+	remoteMenu *tml.Cascade
+	reopen     func()
 	// cancelRest drops the wait that restMenu started, or is nil.
 	cancelRest func()
 	ask        *prompt

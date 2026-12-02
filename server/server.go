@@ -322,14 +322,7 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 		return Response{Session: session.Name}, nil
 	case OpList:
-		var resp Response
-		for _, info := range s.mux.List() {
-			resp.Sessions = append(resp.Sessions, SessionLine{
-				Name: info.Name, Windows: len(info.Windows), Attached: info.Attached,
-				Created: info.Created.Unix(), Cols: info.Cols, Rows: info.Rows,
-			})
-		}
-		return resp, nil
+		return s.list(req.All), nil
 	case OpKillServer:
 		s.wind(req.Keep)
 		return Response{}, nil

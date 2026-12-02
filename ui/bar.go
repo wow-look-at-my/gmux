@@ -243,24 +243,34 @@ func shortDir(dir string) string {
 	return dir
 }
 
+// sessionLabel is what the session cell says, and its tooltip. A mirror names its host.
+func sessionLabel(info mux.SessionInfo) (label, tip string) {
+	if info.Host == "" {
+		return info.Name, "This session. Click for the list of sessions"
+	}
+	return info.Name + " @" + info.Host, "This session runs on " + info.Host + ". Click for the list of sessions"
+}
+
 // Props is what the view draws from.
 func (c *Client) Props() tml.Props {
 	info, _ := c.mux.Info(c.session)
 	actions := c.buttons(info)
 	plus := newWindow
 	plus.look = c.look(plus.id, "chip")
+	session, sessionTip := sessionLabel(info)
 	// The row also holds the menu cell, the session and the cell that adds a window.
-	taken := menuWidth + cell.Width(info.Name) + 2 + plus.width()
+	taken := menuWidth + cell.Width(session) + 2 + plus.width()
 	for _, b := range actions {
 		taken += b.width()
 	}
 	props := tml.Props{
-		"session":  sema.StringValue(info.Name),
-		"menuLook": sema.StringValue(c.look(idMainMenu, "chip")),
-		"tabs":     records(append(c.tabs(info, c.width-taken), plus)),
-		"actions":  records(actions),
-		"mode":     sema.StringValue(c.mode()),
-		"clock":    sema.StringValue(c.clock()),
+		"session":    sema.StringValue(session),
+		"sessionTip": sema.StringValue(sessionTip),
+		"menuLook":   sema.StringValue(c.look(idMainMenu, "chip")),
+		"tabs":       records(append(c.tabs(info, c.width-taken), plus)),
+		"actions":    records(actions),
+		"mode":       sema.StringValue(c.mode()),
+		"clock":      sema.StringValue(c.clock()),
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil {
 		p := pane.Info()

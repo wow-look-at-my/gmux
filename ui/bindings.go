@@ -236,9 +236,9 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.say(p, "copied "+shortDir(dir))
 		}
 	case "main-menu":
-		c.mainMenu(where)
+		c.mainMenu(p, where)
 	case "sessions":
-		c.sessionMenu(where)
+		c.sessionMenu(p, where)
 	case "switch-session":
 		if next := c.sessionByID(number(arg)); next != nil && next != c.session {
 			c.show(next)
