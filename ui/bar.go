@@ -181,49 +181,12 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 			},
 		})
 	}
-	total := 0
-	for _, tab := range all {
-		total += tab.width()
-	}
-	if total <= room || len(all) == 0 {
-		return all
-	}
-	// Grow outward from the active tab while there is room for the tab and for the cell that names the rest.
-	first, last := active, active
-	more := func(hidden int) chip {
+	return fitChips(all, active, room, func(hidden int) chip {
 		return chip{
 			id: idMore, action: "windows", label: "+" + strconv.Itoa(hidden) + " …", look: c.look(idMore, "tab"),
 			tip: "The windows with no room on the row. Click for the list",
 		}
-	}
-	used := all[active].width()
-	for {
-		grew := false
-		for _, next := range []int{last + 1, first - 1} {
-			if next < 0 || next >= len(all) || next < first-1 || next > last+1 {
-				continue
-			}
-			hidden := len(all) - (last - first + 2)
-			reserve := 0
-			if hidden > 0 {
-				reserve = more(hidden).width()
-			}
-			if used+all[next].width()+reserve > room {
-				continue
-			}
-			used += all[next].width()
-			first, last = min(first, next), max(last, next)
-			grew = true
-		}
-		if !grew {
-			break
-		}
-	}
-	shown := append([]chip(nil), all[first:last+1]...)
-	if hidden := len(all) - len(shown); hidden > 0 {
-		shown = append(shown, more(hidden))
-	}
-	return shown
+	})
 }
 
 // menuWidth is the cells the menu cell takes at the left end of the window row.
@@ -263,11 +226,18 @@ func (c *Client) Props() tml.Props {
 	for _, b := range actions {
 		taken += b.width()
 	}
+	view := c.mux.View(c.session)
+	windows := append(c.tabs(info, c.width-taken), plus)
+	if len(info.Windows) < 2 && view.TabRows > 0 {
+		// The window's panes carry their own tabs, and the row has no tab to show.
+		windows = nil
+	}
 	props := tml.Props{
 		"session":    sema.StringValue(session),
 		"sessionTip": sema.StringValue(sessionTip),
 		"menuLook":   sema.StringValue(c.look(idMainMenu, "chip")),
-		"tabs":       records(append(c.tabs(info, c.width-taken), plus)),
+		"tabs":       records(windows),
+		"paneBars":   c.paneBars(view),
 		"actions":    records(actions),
 		"mode":       sema.StringValue(c.mode()),
 		"clock":      sema.StringValue(c.clock()),
@@ -313,7 +283,7 @@ func (c *Client) mode() string {
 	switch {
 	case c.prefix:
 		return "PREFIX"
-	case c.drag.kind == dragTab && c.drag.moved:
+	case (c.drag.kind == dragTab || c.drag.kind == dragPaneTab) && c.drag.moved:
 		return "MOVE"
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil && pane.Info().Offset > 0 {

@@ -90,6 +90,7 @@ func New(opts Options) *Server {
 	}
 	opts.Mux.Socket = opts.Socket
 	opts.Mux.Gutter = ui.Gutter
+	opts.Mux.TabRows = ui.TabRows
 	file := opts.HostsFile
 	s := &Server{
 		opts: opts, attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),

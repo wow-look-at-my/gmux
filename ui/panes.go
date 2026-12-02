@@ -83,11 +83,14 @@ func (w *panes) Draw(c cell.Canvas) {
 	c.Erase(0, 0, min(width, view.Area.W), min(height, view.Area.H))
 	w.dividers(c, view)
 	for _, pane := range view.Panes {
-		w.pane(c.Sub(pane.Rect.X, pane.Rect.Y, pane.Rect.W, pane.Rect.H), pane, view.Gutter)
+		// The row of tabs is an element over the pane's first row. The terminal is under it.
+		r := body(pane.Rect, view.TabRows)
+		w.pane(c.Sub(r.X, r.Y, r.W, r.H), pane, view.Gutter)
 	}
 	for _, pane := range view.Floats {
 		w.float(c, pane, view.Gutter)
 	}
+	w.markDrop(c)
 }
 
 // floatEdge is the frame of a floating pane. Its round corners tell it from the lines between tiled panes.

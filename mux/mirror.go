@@ -55,6 +55,8 @@ type Mirror struct {
 	Waiting func(sink Sink) Backend
 	// Floats floats panes on a host that has floating panes. It is nil for tmux.
 	Floats FloatAuthority
+	// Tabs moves the tabs of a host that has them. It is nil for tmux.
+	Tabs TabAuthority
 }
 
 // Structure is what tmux reports of a session: its windows in order, and the one on screen.
@@ -63,10 +65,14 @@ type Structure struct {
 	Active  int
 	// Gutter is the columns at the right edge of each pane that its terminal there does not use. tmux has none.
 	Gutter int
+	// TabRows is the rows at the top of each tiled pane that hold its tabs there. tmux has none.
+	TabRows int
 }
 
 // MirrorWindow is one window tmux reports. The ids of Layout's panes are their numbers in tmux.
 type MirrorWindow struct {
+	// Stacks are the places that hold several panes, by the panes' numbers. Only a gmux host has them.
+	Stacks []SavedStack
 	Key    string
 	Name   string
 	Layout layout.Cell
@@ -160,7 +166,7 @@ func (m *Mux) SetStructure(s *Session, st Structure) error {
 	for _, w := range s.windows {
 		old[w.key] = w
 	}
-	s.gutter = max(0, st.Gutter)
+	s.gutter, s.tabRows = max(0, st.Gutter), max(0, st.TabRows)
 	used := map[int][]*Window{}
 	var windows []*Window
 	for _, mw := range st.Windows {
@@ -233,7 +239,31 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 		}
 		floats = append(floats, floating{id: layout.ID(p.ID), rect: f.Rect})
 	}
+	// A pane behind another tab is in no cell of the layout. It takes the size of the pane in front.
+	behind := map[layout.ID]layout.ID{}
+	for _, st := range mw.Stacks {
+		for _, n := range st.Tabs {
+			if n == st.Shown {
+				continue
+			}
+			p, err := m.mirrorLeaf(s, w, int(n), s.cols, s.rows, panes, used)
+			if err != nil {
+				return nil, err
+			}
+			behind[n] = layout.ID(p.ID)
+		}
+	}
 	w.tree, w.panes, w.floats = tree, panes, floats
+	w.setStacks(mw.Stacks, func(n layout.ID) (layout.ID, bool) {
+		if id, ok := behind[n]; ok {
+			return id, true
+		}
+		p := s.mirror.panes[int(n)]
+		if p == nil {
+			return 0, false
+		}
+		return layout.ID(p.ID), true
+	})
 	for _, p := range panes {
 		p.visible.Store(false)
 	}
@@ -254,7 +284,8 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 // panes that are new. The caller holds the lock.
 func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int][]*Window) (layout.Cell, error) {
 	if len(c.Kids) == 0 {
-		p, err := m.mirrorLeaf(s, w, int(c.ID), c.W-s.gutter, c.H, panes, used)
+		cols, rows := s.inside(c.Rect())
+		p, err := m.mirrorLeaf(s, w, int(c.ID), cols, rows, panes, used)
 		if err != nil {
 			return c, err
 		}

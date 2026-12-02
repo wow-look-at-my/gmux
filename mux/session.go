@@ -35,6 +35,8 @@ type Session struct {
 	used         time.Time
 	// gutter is the columns each pane keeps free at its right edge.
 	gutter int
+	// tabRows is the rows at the top of each tiled pane that hold the tabs of its place.
+	tabRows int
 	// mirror is set while tmux on a host owns the session's structure.
 	mirror *mirror
 	// kept is set on a session a gmux on another host keeps a program in.
@@ -61,6 +63,8 @@ type Window struct {
 	size layout.Rect
 	// floats are the panes over the tiled ones, the front one last.
 	floats []floating
+	// stacks names the place of each tiled pane that shares its place with others. See tabs.go.
+	stacks map[layout.ID]*stack
 
 	// activity is set by output in a window nobody looks at.
 	activity atomic.Bool
@@ -416,15 +420,15 @@ func (m *Mux) removeWindow(w *Window) (ended bool) {
 
 // setVisible tells the window's panes whether a client can see them.
 func (w *Window) setVisible(visible bool) {
-	for _, p := range w.panes {
-		p.visible.Store(visible || p.seen())
+	for id, p := range w.panes {
+		p.visible.Store((visible && !w.hidden(id)) || p.seen())
 	}
 }
 
 // seen reports whether a window that shows the pane is the one its session shows. The caller holds the lock.
 func (p *Pane) seen() bool {
 	for _, w := range p.shownIn() {
-		if w.session.window() == w {
+		if w.session.window() == w && !w.hidden(layout.ID(p.ID)) {
 			return true
 		}
 	}
@@ -446,10 +450,22 @@ func (w *Window) arrange() {
 	}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			w.fit(p, max(1, placed.Rect.W-w.session.gutter), placed.Rect.H)
+			cols, rows := w.session.inside(placed.Rect)
+			w.fit(p, cols, rows)
 		}
 	}
 	w.arrangeFloats(area)
+	w.syncTabs()
+}
+
+// inside is the size of the terminal of a tiled pane that takes some cells:
+// the cells less the gutter and the row of tabs.
+func (s *Session) inside(r layout.Rect) (cols, rows int) {
+	rows = r.H
+	if rows > s.tabRows {
+		rows -= s.tabRows
+	}
+	return max(1, r.W-s.gutter), max(1, rows)
 }
 
 // fit sizes a pane's terminal to its place in this window.
@@ -487,9 +503,11 @@ func (p *Pane) refit() {
 // cells is the size of a pane's terminal at its place in the window, from the last layout. The caller holds the
 // lock.
 func (w *Window) cells(p *Pane) (cols, rows int, ok bool) {
+	// A pane behind another tab has the place of the pane in front.
 	id := layout.ID(p.ID)
-	if r, placed := w.frame.Pane(id); placed && !r.Empty() {
-		return max(1, r.W-w.session.gutter), r.H, true
+	if r, placed := w.frame.Pane(w.shownOf(id)); placed && !r.Empty() {
+		cols, rows := w.session.inside(r)
+		return cols, rows, true
 	}
 	if i := w.floatAt(id); i >= 0 && !w.zoomed {
 		r := w.floats[i].rect

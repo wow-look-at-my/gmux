@@ -31,6 +31,8 @@ const (
 	dragFloat
 	// dragFloatSize sizes a floating pane by its right or bottom edge.
 	dragFloatSize
+	// dragPaneTab moves a pane's tab to another place.
+	dragPaneTab
 )
 
 // drag is what the held button is doing. It owns the pointer until the button comes up.
@@ -41,6 +43,8 @@ type drag struct {
 	rect layout.Rect
 	// index is the window whose tab is held. startX and startY are where the pointer took the tab or the frame.
 	index, startX, startY int
+	// x and y are where the pointer holds a pane's tab now, in the window area.
+	x, y int
 	// grab is the row of a scrollbar's thumb that the pointer holds.
 	grab int
 	// wide is set when the drag sizes a floating pane's width, and tall when it sizes its height.
@@ -97,6 +101,9 @@ func (c *Client) mouse(p *tml.Program, event tml.Mouse) bool {
 	}
 	if event.Y < topRows || event.Y >= c.height-bottomRows {
 		return c.barMouse(p, event)
+	}
+	if over := c.hit(event.X, event.Y); onPaneBar(over) {
+		return c.paneBarMouse(p, event, over)
 	}
 	if c.hover == "" && event.Action == input.Motion && event.Button == input.ButtonNone {
 		// The pointer moving over the window changes nothing the client draws.
@@ -192,6 +199,8 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 		}
 	case dragTab:
 		return c.movingTab(event)
+	case dragPaneTab:
+		return c.movingPaneTab(p, event)
 	case dragFloat:
 		// A floating pane let go on the tab of another window moves to that window.
 		if release && event.Y < 0 {
@@ -318,6 +327,11 @@ func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 		}
 	}
 	if under == nil {
+		return
+	}
+	// The terminal is under the pane's row of tabs.
+	under.Rect = body(under.Rect, view.TabRows)
+	if event.Y < under.Rect.Y {
 		return
 	}
 	c.paneMouse(p, *under, view.Gutter, event)

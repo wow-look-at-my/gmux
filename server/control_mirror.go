@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -99,6 +100,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 				"window_id": w.Key, "window_active": flag(i == st.Active), "window_zoomed_flag": flag(w.Zoomed),
 				"window_layout": tmuxctl.FormatLayout(w.Layout), "window_name": w.Name,
 				tmuxctl.FloatsVar: tmuxctl.FormatFloats(floats), tmuxctl.GutterVar: strconv.Itoa(st.Gutter),
+				tmuxctl.TabsVar: tmuxctl.FormatTabs(tabsOf(w)), tmuxctl.TabRowsVar: strconv.Itoa(st.TabRows),
 			}))
 		}
 		return lines, nil
@@ -110,6 +112,13 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 			for _, f := range w.Floats {
 				ids = append(ids, f.Pane)
 			}
+			for _, place := range tabsOf(w) {
+				for _, n := range place.Panes {
+					if n != place.Shown {
+						ids = append(ids, n)
+					}
+				}
+			}
 			for _, id := range ids {
 				lines = append(lines, expand(flags["F"], map[string]string{
 					"pane_id": "%" + strconv.Itoa(id), "pane_active": flag(id == w.Active), "window_id": w.Key,
@@ -118,6 +127,33 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		}
 		c.tapMirror()
 		return lines, nil
+	case "new-tab":
+		p, err := c.mirrorPane(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		c.s.mux.FocusPane(s, p)
+		return nil, c.s.mux.NewTab(s, p, mux.Spawn{})
+	case "move-tab":
+		target, err := c.mirrorPane(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		if len(args) != 3 {
+			return nil, errors.New("move-tab needs a pane, a place and an index")
+		}
+		p, err := c.mirrorPane(args[0])
+		if err != nil {
+			return nil, err
+		}
+		place := slices.Index(tmuxctl.TabPlaces, args[1])
+		index, err := strconv.Atoi(args[2])
+		if place < 0 || err != nil {
+			return nil, fmt.Errorf("move-tab: no such place: %s %s", args[1], args[2])
+		}
+		// A tab moves in the window on screen, so its window comes on screen.
+		c.s.mux.FocusPane(s, target)
+		return nil, c.s.mux.MoveTab(s, p, target, mux.Place(place), index)
 	case "new-float":
 		index, err := c.mirrorWindow(flags["t"])
 		if err != nil {
@@ -265,6 +301,19 @@ func (c *control) mirrorWindow(target string) (int, error) {
 		return index, nil
 	}
 	return -1, fmt.Errorf("can't find window: %s", target)
+}
+
+// tabsOf is the places of a window that hold several panes, as control mode writes them.
+func tabsOf(w mux.MirrorWindow) []tmuxctl.Tabs {
+	places := make([]tmuxctl.Tabs, 0, len(w.Stacks))
+	for _, st := range w.Stacks {
+		place := tmuxctl.Tabs{Shown: int(st.Shown)}
+		for _, id := range st.Tabs {
+			place.Panes = append(place.Panes, int(id))
+		}
+		places = append(places, place)
+	}
+	return places
 }
 
 func flag(on bool) string {

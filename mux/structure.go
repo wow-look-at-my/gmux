@@ -20,7 +20,7 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 	if !m.alive(s) {
 		return Structure{}, false
 	}
-	st.Active, st.Gutter = s.active, s.gutter
+	st.Active, st.Gutter, st.TabRows = s.active, s.gutter, s.tabRows
 	for _, w := range s.windows {
 		area := w.frame.Area
 		if area.Empty() {
@@ -28,7 +28,7 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 		}
 		mw := MirrorWindow{
 			Key: "@" + strconv.Itoa(w.ID), Name: w.Name, Layout: w.tree.Cells(area), Zoomed: w.zoomed,
-			Active: int(w.active),
+			Active: int(w.active), Stacks: w.savedStacks(),
 		}
 		for _, f := range w.floats {
 			mw.Floats = append(mw.Floats, MirrorFloat{Pane: int(f.id), Rect: f.rect})
@@ -92,8 +92,10 @@ func (m *Mux) FocusPane(s *Session, p *Pane) {
 			m.show(s, i)
 			m.shown(s)
 		}
+		behind := w.hidden(layout.ID(p.ID))
+		w.showTab(layout.ID(p.ID))
 		w.focus(layout.ID(p.ID))
-		if w.zoomed {
+		if w.zoomed || behind {
 			w.arrange()
 		}
 		m.tell(s, w, focusChanged)
@@ -136,11 +138,12 @@ func (m *Mux) SetLayout(s *Session, index int, cells layout.Cell) error {
 	if err != nil {
 		return err
 	}
-	if tree.Len() != len(w.panes) {
+	// The layout holds the pane each place shows. A floating pane and a pane behind a tab are in none.
+	if tree.Len() != w.tree.Len() {
 		return errors.New("the layout does not hold the window's panes")
 	}
 	for _, id := range tree.Panes() {
-		if w.panes[id] == nil {
+		if !w.tree.Has(id) {
 			return errors.New("the layout names a pane the window does not have")
 		}
 	}

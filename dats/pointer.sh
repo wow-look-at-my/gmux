@@ -6,7 +6,7 @@
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer " demo  1:sh " >/dev/null
+	shows outer "≡  demo " >/dev/null && shows outer "^ sh ×  +" >/dev/null
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -32,9 +32,11 @@ scene() {
 	return "$status"
 }
 
-# The window row is the first row of the screen, and the information row the last.
+# The window row is the first row of the screen, and the information row the
+# last.
 windows_row=1
-info_row=24
+tabs_row=2
+info_row=23
 
 # row prints one row of what the inner gmux drew.
 row() { gmux pane capture -t outer | sed -n "${1}p"; }
@@ -85,7 +87,8 @@ size() { row "$info_row" | grep -o '[0-9]*×[0-9]*'; }
 # marked types a command that prints a mark, and waits for the mark.
 marked() { gmux pane send -t outer "echo $1" Enter && shows outer "^$1" >/dev/null; }
 
-add_window() { click 0 "$windows_row" "+" && shows outer " $1:sh " >/dev/null; }
+# add_window makes a window with the key.
+add_window() { gmux pane send -t outer C-b C && shows outer " $1:sh " >/dev/null; }
 
 # item clicks an item of the open menu by its text.
 item() {
@@ -114,12 +117,31 @@ close_tab() {
 }
 
 click_adds_window() {
-	add_window 2 && row "$windows_row" && row "$info_row"
+	add_window 2 && click 0 "$windows_row" "+" && shows outer " 3:sh " >/dev/null && row "$windows_row" && row "$info_row"
+}
+
+# The cell after a pane's tabs adds a tab. A click on a tab shows its pane, and its close cell closes it.
+pane_tabs() {
+	marked first-tab && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
+		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" &&
+		click 0 "$tabs_row" "sh" && shows outer "^first-tab" | grep -c "^first-tab" | sed 's/^/the first tab shows: /' || return 1
+	x=$(column "$tabs_row" "+") || return 1
+	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×" &&
+		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)"
+}
+
+# A tab let go on the right of its pane takes the right half of it.
+tab_drags_to_a_side() {
+	whole=$(size) && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null || return 1
+	from=$(column "$tabs_row" "sh") || return 1
+	report 0 "$from" "$tabs_row" M && report 32 40 8 M && report 32 75 12 M && report 0 75 12 m &&
+		gone outer " $whole " && echo "panes side by side: $(size)" &&
+		row "$tabs_row" | grep -c " sh ×  + .* sh ×  +" | sed 's/^/each has its tabs: /'
 }
 
 # The window row is the first row of what gmux draws, and the information row is the last.
 bars_at_both_ends() {
-	gmux pane capture -t outer | sed -n '1p' | grep -c "≡  demo  1:sh ×  +" | sed 's/^/top: /'
+	gmux pane capture -t outer | sed -n '1p' | grep -c "≡  demo " | sed 's/^/top: /'
 	row "$info_row" | grep -c "MEM " | sed 's/^/bottom: /'
 }
 
@@ -147,7 +169,7 @@ menu_splits_under_a_program_with_the_pointer() {
 	whole=$(size)
 	gmux pane send -t outer "printf '\\033[?1000h\\033[?1006h'; echo has-the-pointer; cat -v" Enter || return 1
 	shows outer "^has-the-pointer" >/dev/null || return 1
-	report 2 30 6 M && report 2 30 6 m && shows outer "\\^\\[\\[<2;30;5M" >/dev/null || return 1
+	report 2 30 6 M && report 2 30 6 m && shows outer "\\^\\[\\[<2;30;4M" >/dev/null || return 1
 	echo "pane menu: $(gmux pane capture -t outer | grep -c "Even out panes")"
 	menu "Pane" "Split right" && gone outer " $whole " && echo "split: $(size)"
 }
@@ -155,6 +177,7 @@ menu_splits_under_a_program_with_the_pointer() {
 # The pointer rests on a cell of the window row, and the cell says what it does after about a second. A move takes
 # the text away.
 tooltip_after_a_rest() {
+	add_window 2 || return 1
 	x=$(column "$windows_row" "+") || return 1
 	report 35 "$x" "$windows_row" M || return 1
 	echo "at once: $(gmux pane capture -t outer | grep -c " New window")"

@@ -19,9 +19,11 @@ const (
 	// mirrorWindowFormat and mirrorPaneFormat describe a mirrored session's structure, one line for each window or pane.
 	mirrorWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{window_name}"
 	mirrorPaneFormat   = "#{pane_id}\t#{pane_active}\t#{window_id}"
-	// gmuxWindowFormat adds what only a gmux host has, before the name: the floating panes and the gutter.
+	// gmuxWindowFormat adds what only a gmux host has, before the name: the floating panes, the gutter, the tabs of
+	// each place. The rows the tabs take.
 	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
-		tmuxctl.FloatsVar + "}\t#{" + tmuxctl.GutterVar + "}\t#{window_name}"
+		tmuxctl.FloatsVar + "}\t#{" + tmuxctl.GutterVar + "}\t#{" + tmuxctl.TabsVar + "}\t#{" + tmuxctl.TabRowsVar +
+		"}\t#{window_name}"
 	// sessionsWait bounds how long a listing of a host's sessions waits for the host.
 	sessionsWait = 10 * time.Second
 )
@@ -69,6 +71,7 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	}
 	if cfg.Gmux {
 		opts.Floats = a
+		opts.Tabs = a
 	}
 	s, err := mx.NewMirror(opts)
 	if err != nil {
@@ -231,7 +234,7 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 	}
 	n := 5
 	if gmux {
-		n = 7
+		n = 9
 	}
 	var st mux.Structure
 	for _, line := range r[0].Lines {
@@ -261,6 +264,23 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 			if fields[5] != "" {
 				if st.Gutter, err = strconv.Atoi(fields[5]); err != nil {
 					return mux.Structure{}, nil, fmt.Errorf("window %s: the gutter is not a number: %q", fields[0], fields[5])
+				}
+			}
+			// An older gmux has no tabs, and says nothing in these fields.
+			places, err := tmuxctl.ParseTabs(fields[6])
+			if err != nil {
+				return mux.Structure{}, nil, fmt.Errorf("window %s: %w", fields[0], err)
+			}
+			for _, place := range places {
+				stack := mux.SavedStack{Shown: layout.ID(place.Shown)}
+				for _, pane := range place.Panes {
+					stack.Tabs = append(stack.Tabs, layout.ID(pane))
+				}
+				w.Stacks = append(w.Stacks, stack)
+			}
+			if fields[7] != "" {
+				if st.TabRows, err = strconv.Atoi(fields[7]); err != nil {
+					return mux.Structure{}, nil, fmt.Errorf("window %s: the rows of the tabs are not a number: %q", fields[0], fields[7])
 				}
 			}
 		}
@@ -356,6 +376,14 @@ func (a authority) Float(window string) { a.send(tmuxctl.NewFloat(window)) }
 func (a authority) ToggleFloat(pane string) { a.send(tmuxctl.ToggleFloat(pane)) }
 
 func (a authority) MoveFloat(pane string, rect layout.Rect) { a.send(tmuxctl.MoveFloat(pane, rect)) }
+
+func (a authority) NewTab(pane string) { a.send(tmuxctl.NewTab(pane)) }
+
+func (a authority) MoveTab(pane, target string, place mux.Place, index int) {
+	if int(place) < len(tmuxctl.TabPlaces) {
+		a.send(tmuxctl.MoveTab(pane, target, tmuxctl.TabPlaces[place], index))
+	}
+}
 
 // Detach closes the mirror's link: its tmux client leaves, and the session keeps running.
 func (a authority) Detach() {
