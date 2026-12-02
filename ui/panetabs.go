@@ -131,8 +131,8 @@ func (c *Client) paneBars(view mux.WindowView) sema.Value {
 			width := min(pane.Rect.W, c.width-pane.Rect.X)
 			bars = append(bars, map[string]sema.Value{
 				"id":      sema.StringValue(paneBarPrefix + strconv.Itoa(pane.Pane.ID)),
-				"x":       sema.IntValue(pane.Rect.X),
-				"y":       sema.IntValue(pane.Rect.Y + topRows),
+				"x":       sema.StringValue(strconv.Itoa(pane.Rect.X)),
+				"y":       sema.StringValue(strconv.Itoa(pane.Rect.Y + topRows)),
 				"columns": sema.StringValue(strconv.Itoa(width)),
 				"tabs":    records(c.paneTabs(pane, width)),
 			})
