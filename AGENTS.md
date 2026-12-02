@@ -60,6 +60,10 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.
 - A pane's terminal is narrower than the pane by `ui.Gutter`, the column of its scrollbar. The server sets `mux.Config.Gutter`.
 - A pane can show in several windows (`mux/share.go`). `Pane.windows` lists them, its own first, and is replaced under `Mux.mu`, not changed in place: the pane's goroutines read it with no lock. Code that reads `Pane.window` holds `Mux.mu`.
+- A place of the tree holds one pane or several (`mux/tabs.go`). The tree names the pane the place shows. The others are says so. Code that walks the tree sees one pane for each place.
+- A tiled pane keeps `mux.Config.TabRows` rows over its terminal for the tabs of its place. The server sets it from `ui.TabRows`. A mirror takes the rows its host reports, and a mirror of tmux has none. `Session.inside` is the one place that turns the cells of a place into the size of a terminal.
+- A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row shows window tabs only while the session has several windows or no pane tabs.
+- A tab moves with `Mux.MoveTab`: among the tabs of a place, or to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
