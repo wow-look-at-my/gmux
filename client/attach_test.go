@@ -89,21 +89,19 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Shows("attached-5")
 
 	// The pointer works on the pane's row of tabs: the cell that adds a tab, then the first tab.
-	x, y := term.Find(" + ")
-	one := x
-	term.Click(x+1, y)
+	term.Shows("sh ×  + ")
+	x, y := term.Find("sh ×  + ")
+	term.Click(x+len([]rune("sh ×  +"))-1, y)
+	term.Shows("sh ×  sh ×  + ")
 	term.Gone("attached-5")
-	require.Eventually(t, func() bool { x, _ := term.Find(" + "); return x > one }, ttytest.Wait, 10*time.Millisecond,
-		"the row of tabs never showed a second tab")
 	x, y = term.Find("sh ×")
 	term.Click(x, y)
 	term.Shows("attached-5")
 
-	// The close cell of a tab closes that tab. It is cells before the cell that adds a tab.
-	x, y = term.Find(" + ")
-	term.Click(x-2, y)
-	require.Eventually(t, func() bool { x, _ := term.Find(" + "); return x == one }, ttytest.Wait, 10*time.Millisecond,
-		"the second tab never closed")
+	// The close cell at the end of a tab closes that tab.
+	x, y = term.Find("sh ×  sh ×  + ")
+	term.Click(x+len([]rune("sh ×  sh ×"))-1, y)
+	term.Gone("sh ×  sh ×")
 	term.Shows("attached-5")
 
 	// A second window puts the windows on the row over the window, and a click on a tab there shows its window.

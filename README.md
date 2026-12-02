@@ -23,7 +23,8 @@ The commands are in groups. A group with no command after it lists its commands.
 
 | Key | Does |
 | --- | --- |
-| `c` `n` `p` `1`-`9` | new window, next, previous, by number |
+| `c` `n` `p` `1`-`9` | new tab in the pane, next tab, previous, by number |
+| `C` `N` `P` | new window, next, previous |
 | `%` `"` | split right, split down |
 | arrows | focus the pane on that side |
 | `z` `x` | zoom the pane, close the pane |
