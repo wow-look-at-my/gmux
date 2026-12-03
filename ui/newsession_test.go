@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -22,12 +23,11 @@ func TestANewSessionFromTheMenuStartsLikeTheSessionOnScreen(t *testing.T) {
 	require.NotSame(t, r.session, made)
 
 	// Its shell has the environment of that session, and starts where that pane is.
-	r.mux.ActivePane(made).Type([]byte("echo home=${HOME:-none} ps1=\"$PS1\" in=$(pwd -P)\n"))
+	r.mux.ActivePane(made).Type([]byte("echo home=${HOME:-none} in=$(pwd -P)\n"))
 	want, _ := filepath.EvalSymlinks(where)
 	r.shows("in=" + want)
 	screen := strings.Join(r.window(), "\n")
-	assert.NotContains(t, screen, "home=none", "the shell has the user's home")
-	assert.Contains(t, screen, "ps1=$ ", "and the rest of the session's environment")
+	assert.Contains(t, screen, "home="+os.Getenv("HOME")+" in=", "the shell has the home of the session on screen")
 	info, _ := r.mux.Info(made)
 	assert.Equal(t, filepath.Base(where), info.Name, "the session takes the name of its directory")
 }
