@@ -2,6 +2,7 @@ package mux
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,7 +17,7 @@ func TestAWindowNestsAsATabOfAPane(t *testing.T) {
 	moved := m.ActivePane(s)
 	m.SelectWindow(s, 0)
 
-	require.NoError(t, m.NestWindow(s, 1, target, PlaceTab, -1))
+	require.NoError(t, m.NestWindow(s, 1, layout.ID(target.ID), PlaceTab, -1))
 	assert.Equal(t, []int{2}, windowPanes(m, s), "the window of the moved pane ended")
 	places, _ := tabsOf(m, s)
 	require.Len(t, places, 1, "a tab adds no place")
@@ -33,7 +34,7 @@ func TestAWindowNestsBesideAPane(t *testing.T) {
 	moved := m.ActivePane(s)
 	m.SelectWindow(s, 0)
 
-	require.NoError(t, m.NestWindow(s, 1, target, PlaceRight, 0))
+	require.NoError(t, m.NestWindow(s, 1, layout.ID(target.ID), PlaceRight, 0))
 	assert.Equal(t, []int{2}, windowPanes(m, s))
 	places, _ := tabsOf(m, s)
 	require.Len(t, places, 2, "a split adds a place")
@@ -44,18 +45,124 @@ func TestAWindowNestsBesideAPane(t *testing.T) {
 	assert.Equal(t, 24, moved.Info().Rows)
 }
 
-func TestNestWindowRefusesTheWindowOnScreenAndAWindowOfSeveralPanes(t *testing.T) {
+func TestNestWindowRefusesTheWindowOnScreenAndAWindowThatIsNotThere(t *testing.T) {
 	m := newTabbedMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
 	target := m.ActivePane(s)
-	require.ErrorContains(t, m.NestWindow(s, 0, target, PlaceTab, -1), "on screen")
-
+	require.ErrorContains(t, m.NestWindow(s, 0, layout.ID(target.ID), PlaceTab, -1), "on screen")
 	require.NoError(t, m.NewWindow(s, Spawn{}))
-	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
 	m.SelectWindow(s, 0)
-	require.ErrorContains(t, m.NestWindow(s, 1, target, PlaceTab, -1), "several panes")
-	require.ErrorContains(t, m.NestWindow(s, 5, target, PlaceTab, -1), "no such window")
-	assert.Equal(t, []int{1, 2}, windowPanes(m, s), "a refused move changes nothing")
+	require.ErrorContains(t, m.NestWindow(s, 5, layout.ID(target.ID), PlaceTab, -1), "no such window")
+	require.ErrorContains(t, m.NestWindow(s, 1, layout.ID(99), PlaceTab, -1), "not in the window")
+	assert.Equal(t, []int{1, 1}, windowPanes(m, s), "a refused move changes nothing")
+}
+
+// bars is the tabs of each row of tabs on screen, a pane. This holds by its id and a group by the count of its
+// panes below zero.
+func bars(m *Mux, s *Session) [][]int {
+	var out [][]int
+	for _, bar := range m.View(s).Bars {
+		var row []int
+		for _, tab := range bar.Tabs {
+			if tab.Group() {
+				row = append(row, -tab.Panes)
+				continue
+			}
+			row = append(row, tab.Pane.ID)
+		}
+		out = append(out, row)
+	}
+	return out
+}
+
+func TestAWindowOfSeveralPanesNestsWholeAndTabsNestInTabs(t *testing.T) {
+	m := newTabbedMux(t)
+	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
+	first := m.ActivePane(s)
+
+	// A second window gets a split and a tab of its own, then nests in the first as one tab.
+	require.NoError(t, m.NewWindow(s, Spawn{}))
+	left := m.ActivePane(s)
+	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
+	right := m.ActivePane(s)
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	inner := m.ActivePane(s)
+	m.SelectWindow(s, 0)
+	require.NoError(t, m.NestWindow(s, 1, layout.ID(first.ID), PlaceTab, -1))
+
+	assert.Equal(t, []int{4}, windowPanes(m, s), "the window is one tab of the first, with every pane it had")
+	assert.Equal(t, [][]int{{first.ID, -3}, {right.ID, inner.ID}}, bars(m, s),
+		"the outer row has the pane and the window that came, and the row of the window's own tabs is inside it")
+	view := m.View(s)
+	require.Len(t, view.Bars, 2)
+	assert.Equal(t, layout.Rect{X: 0, Y: 0, W: 80, H: 1}, view.Bars[0].Rect)
+	assert.Equal(t, 1, view.Bars[1].Rect.Y, "the inner row is under the outer one")
+	assert.Greater(t, view.Bars[1].Rect.X, 0, "and over the right half only")
+	assert.Same(t, inner, m.ActivePane(s))
+	assert.Equal(t, 23, left.Info().Rows, "a pane under one row of tabs")
+	assert.Equal(t, 22, inner.Info().Rows, "a pane under a row of tabs inside a row of tabs")
+	assert.Equal(t, 22, right.Info().Rows, "the pane behind the inner tab has its size")
+	assert.Equal(t, 23, first.Info().Rows, "the pane behind the outer tab has its size")
+
+	// A third level: a tab beside the inner pane's own, by a second nesting.
+	require.NoError(t, m.NewWindow(s, Spawn{}))
+	deep := m.ActivePane(s)
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	deeper := m.ActivePane(s)
+	m.SelectWindow(s, 0)
+	require.NoError(t, m.NestWindow(s, 1, layout.ID(inner.ID), PlaceTab, -1))
+	assert.Equal(t, [][]int{{first.ID, -5}, {right.ID, inner.ID, -2}, {deep.ID, deeper.ID}}, bars(m, s))
+	assert.Equal(t, 21, deeper.Info().Rows, "a pane under three rows of tabs")
+
+	// The outer tab shows the first pane again, and nothing of the nested window is on screen.
+	m.SelectTab(s, first)
+	assert.Equal(t, [][]int{{first.ID, -5}}, bars(m, s))
+	require.Len(t, m.View(s).Panes, 1)
+
+	// The saved session comes back with every level.
+	state := m.save(true)
+	back := newTabbedMux(t)
+	_, err := back.Restore(state, nil)
+	require.NoError(t, err)
+	restored := back.sessions[0]
+	assert.Equal(t, [][]int{{1, -5}}, bars(back, restored))
+	back.StepTab(restored, 1)
+	require.Len(t, bars(back, restored), 3, "the tabs inside the tab came back")
+
+	// The nested window leaves as a tab does, and is a window again with its splits and tabs.
+	group := m.View(s).Bars[0].Tabs[1]
+	require.True(t, group.Group())
+	require.NoError(t, m.Unnest(s, group.ID, s))
+	assert.Equal(t, []int{1, 5}, windowPanes(m, s))
+	assert.Equal(t, [][]int{{right.ID, inner.ID, -2}, {deep.ID, deeper.ID}}, bars(m, s))
+}
+
+func TestAGroupMovesAsOneTab(t *testing.T) {
+	m := newTabbedMux(t)
+	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
+	first := m.ActivePane(s)
+	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
+	other := m.ActivePane(s)
+	require.NoError(t, m.NewWindow(s, Spawn{}))
+	require.NoError(t, m.Split(s, layout.Rows, Spawn{}))
+	m.SelectWindow(s, 0)
+	require.NoError(t, m.NestWindow(s, 1, layout.ID(first.ID), PlaceTab, -1))
+	require.Equal(t, [][]int{{first.ID, -2}}, bars(m, s))
+	group := m.View(s).Bars[0].Tabs[1].ID
+
+	// The group goes to the tabs of the other pane, whole.
+	require.NoError(t, m.MoveGroup(s, group, layout.ID(other.ID), PlaceTab, 0))
+	assert.Equal(t, [][]int{{-2, other.ID}}, bars(m, s))
+	require.Len(t, m.View(s).Panes, 3, "the first pane, and the pair of the group")
+
+	// It does not move into itself.
+	inside := m.ActivePane(s)
+	require.Error(t, m.MoveGroup(s, m.View(s).Bars[0].Tabs[0].ID, layout.ID(inside.ID), PlaceTab, -1))
+
+	// A pane of the group closes, and the tab that is left is a pane.
+	m.ClosePane(inside)
+	require.Eventually(t, func() bool { return len(bars(m, s)) == 1 && bars(m, s)[0][0] > 0 }, wait, 5*time.Millisecond,
+		"the group of one pane left never became a pane")
 }
 
 func TestAWindowOfOnePaneMovesToAnotherSession(t *testing.T) {
@@ -74,6 +181,6 @@ func TestAWindowOfOnePaneMovesToAnotherSession(t *testing.T) {
 	assert.Equal(t, []int{1, 1}, windowPanes(m, b))
 
 	require.NoError(t, m.Split(b, layout.Columns, Spawn{}))
-	require.ErrorContains(t, m.SendWindow(b, 1, a), "several panes")
-	assert.Equal(t, []int{1}, windowPanes(m, a))
+	require.NoError(t, m.SendWindow(b, 1, a), "a window of several panes moves whole")
+	assert.Equal(t, []int{1, 2}, windowPanes(m, a))
 }

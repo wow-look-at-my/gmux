@@ -285,7 +285,7 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int][]*Window) (layout.Cell, error) {
 	if len(c.Kids) == 0 {
 		// The tabs of the place are set after the cells, and the layout that follows sizes the pane for them.
-		cols, rows := s.inside(c.Rect(), false)
+		cols, rows := s.inside(c.Rect())
 		p, err := m.mirrorLeaf(s, w, int(c.ID), cols, rows, panes, used)
 		if err != nil {
 			return c, err

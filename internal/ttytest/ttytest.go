@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/pty"
@@ -150,8 +151,9 @@ func (s *Screen) CursorVisible() bool {
 // Shows waits until the screen holds text.
 func (s *Screen) Shows(text string) {
 	s.t.Helper()
-	require.Eventually(s.t, func() bool { return strings.Contains(s.Text(), text) }, Wait, 10*time.Millisecond,
-		"the terminal never showed %q", text)
+	if !assert.Eventually(s.t, func() bool { return strings.Contains(s.Text(), text) }, Wait, 10*time.Millisecond) {
+		s.t.Fatalf("the terminal never showed %q. It shows:\n%s", text, s.Text())
+	}
 }
 
 // Gone waits until the screen no longer holds text.

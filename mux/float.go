@@ -90,7 +90,7 @@ func (m *Mux) ToggleFloat(s *Session) error {
 	}
 	id := w.active
 	i := w.floatAt(id)
-	if i < 0 && w.tree.Len() < 2 && w.stacks[id] == nil {
+	if i < 0 && len(w.tree.All()) < 2 {
 		return errors.New("a window keeps one tiled pane")
 	}
 	if s.mirror != nil {
@@ -144,8 +144,8 @@ func (m *Mux) MoveFloat(s *Session, p *Pane, rect layout.Rect) {
 // floating ones by id.
 func (w *Window) order() []layout.ID {
 	var ids []layout.ID
-	for _, id := range w.tree.Panes() {
-		ids = append(ids, w.stackOf(id)...)
+	for _, id := range w.tree.All() {
+		ids = append(ids, id)
 	}
 	tiled := len(ids)
 	for _, f := range w.floats {
@@ -158,10 +158,10 @@ func (w *Window) order() []layout.ID {
 // tiled is the pane a change to the tiled layout acts on: the active pane,
 // else the tiled pane. That pane had the focus before a floating one took it.
 func (w *Window) tiled() layout.ID {
-	if w.tree.Has(w.active) {
+	if w.tree.Has(w.active) && !w.tree.Hidden(w.active) {
 		return w.active
 	}
-	if w.tree.Has(w.previous) {
+	if w.tree.Has(w.previous) && !w.tree.Hidden(w.previous) {
 		return w.previous
 	}
 	return w.tree.Panes()[0]

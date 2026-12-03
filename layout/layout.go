@@ -60,19 +60,47 @@ type Ref struct {
 
 // Frame is one layout of a tree in an area.
 type Frame struct {
-	Area     Rect
+	Area Rect
+	// Panes are the panes on screen. A pane's rect has no row of tabs in it.
 	Panes    []Placed
 	Dividers []Divider
+	// Bars are the rows of tabs on screen, an outer one before the ones inside it.
+	Bars []Bar
+	// Behind are the panes behind a tab, with the cells they get when their tab shows.
+	Behind []Placed
 }
 
-// Pane returns the rect of the pane id.
+// Bar is the row of tabs of one set of tabs.
+type Bar struct {
+	Rect Rect
+	// Tabs are the tabs in order. An id below zero is a group: a tab that holds more than a pane.
+	Tabs  []ID
+	Shown ID
+}
+
+// Pane returns the rect of the pane id, on screen or behind a tab.
 func (f Frame) Pane(id ID) (Rect, bool) {
 	for _, p := range f.Panes {
 		if p.ID == id {
 			return p.Rect, true
 		}
 	}
+	for _, p := range f.Behind {
+		if p.ID == id {
+			return p.Rect, true
+		}
+	}
 	return Rect{}, false
+}
+
+// BarAt returns the row of tabs that holds the cell.
+func (f Frame) BarAt(x, y int) (Bar, bool) {
+	for _, b := range f.Bars {
+		if b.Rect.Contains(x, y) {
+			return b, true
+		}
+	}
+	return Bar{}, false
 }
 
 // PaneAt returns the pane whose rect holds the cell.

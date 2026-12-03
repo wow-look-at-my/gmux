@@ -138,16 +138,22 @@ func (m *Mux) SetLayout(s *Session, index int, cells layout.Cell) error {
 	if err != nil {
 		return err
 	}
+	if w.tree.Nested() {
+		return errors.New("the window has tabs that hold more than a pane, and a layout in cells holds no such tab")
+	}
 	// The layout holds the pane each place shows. A floating pane and a pane behind a tab are in none.
 	if tree.Len() != w.tree.Len() {
 		return errors.New("the layout does not hold the window's panes")
 	}
 	for _, id := range tree.Panes() {
-		if !w.tree.Has(id) {
+		if !w.tree.Has(id) || w.tree.Hidden(id) {
 			return errors.New("the layout names a pane the window does not have")
 		}
 	}
+	// The panes behind the tabs keep their places.
+	stacks := w.savedStacks()
 	w.tree = tree
+	w.setStacks(stacks, func(id layout.ID) (layout.ID, bool) { return id, true })
 	w.arrange()
 	m.emit(Event{Kind: Changed, Session: s})
 	return nil
