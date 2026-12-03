@@ -70,6 +70,12 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 	defer stop()
 
 	s.mu.Lock()
+	if s.restarting {
+		// An upgrade began while this attach got ready. The session crosses, and the client attaches to it there.
+		s.mu.Unlock()
+		_ = WriteMessage(conn, Response{Session: session.Name, Exit: ExitRestart})
+		return
+	}
 	s.attached[id] = &attachment{program: program, client: client}
 	s.mu.Unlock()
 	defer func() {

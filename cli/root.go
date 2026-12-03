@@ -104,9 +104,12 @@ func attach(cmd *cobra.Command, req server.Request) error {
 	resp, err := client.Attach(socket(), req, terminal())
 	for err == nil && resp.Exit == server.ExitRestart {
 		// The server replaced itself with another gmux. Its socket stayed open, and the session is still there.
-		resp, err = client.Attach(socket(), server.Request{
-			Target: resp.Session, Light: req.Light, FixedTheme: req.FixedTheme, Env: req.Env,
-		}, terminal())
+		again := req
+		if resp.Session != "" {
+			// The attach reached a session. An attach that came as the server changed is sent again as it was.
+			again = server.Request{Target: resp.Session, Light: req.Light, FixedTheme: req.FixedTheme, Env: req.Env}
+		}
+		resp, err = client.Attach(socket(), again, terminal())
 	}
 	if err != nil {
 		return err

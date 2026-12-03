@@ -317,6 +317,11 @@ func (s *Server) handle(conn *net.UnixConn) {
 		}
 	}()
 	if req.Op == OpAttach {
+		if s.paused() {
+			// The request was accepted as an upgrade began. The client sends it again, to the next server.
+			_ = WriteMessage(conn, Response{Exit: ExitRestart})
+			return
+		}
 		s.attach(conn, reader, req, files)
 		return
 	}
@@ -327,6 +332,9 @@ func (s *Server) handle(conn *net.UnixConn) {
 	resp, err := s.answer(req)
 	if err != nil {
 		resp.Error = err.Error()
+	}
+	if req.Op == OpUpgrade && err == nil {
+		s.pause()
 	}
 	_ = WriteMessage(conn, resp)
 	if req.Op == OpKillServer && err == nil {

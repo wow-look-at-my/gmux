@@ -63,11 +63,6 @@ func checkUpgrade(exe string) error {
 
 // upgrade hands every session to exe and replaces this server with it. It returns only when that failed.
 func (s *Server) upgrade(exe string) error {
-	// Nobody is accepted from here on: a client that connects waits on the socket for the next server.
-	s.mu.Lock()
-	s.restarting = true
-	s.mu.Unlock()
-	_ = s.ln.SetDeadline(time.Now())
 	h := s.mux.Handoff()
 	// The clients give their terminals back first. Each attaches again once the next server answers.
 	s.mu.Lock()
@@ -139,6 +134,15 @@ func (s *Server) upgrade(exe string) error {
 	err = s.replace(viaShell(exe, os.Args[1:]...), append(os.Environ(), HandoffEnv+"="+path))
 	os.Remove(path)
 	return fail(fmt.Errorf("cannot run %s: %w", exe, err))
+}
+
+// pause stops the server from accepting: who connects from here on waits on
+// the socket for the next server.
+func (s *Server) pause() {
+	s.mu.Lock()
+	s.restarting = true
+	s.mu.Unlock()
+	_ = s.ln.SetDeadline(time.Now())
 }
 
 // paused reports whether an upgrade holds the socket.
