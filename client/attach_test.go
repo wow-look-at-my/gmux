@@ -88,6 +88,9 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Send("echo attached-$((2+3))\r")
 	term.Shows("attached-5")
 
+	// A shell behind a tab draws its prompt again when its size changes, and that marks its tab.
+	term.Alike("#×", " ×")
+
 	// A second tab in the pane gives the pane a row of tabs.
 	term.Send("\x02C")
 	term.Shows(" sh ×  sh ×  +")
