@@ -62,7 +62,7 @@ func TestTheMainMenuListsEveryHostAndWhatItCanDo(t *testing.T) {
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	r.clickOn(idMainMenu)
 	r.pick("Hosts")
-	assert.Equal(t, []string{"web · ssh web · tmux 3.2a", "db · ssh db · tmux 3.2a", "Add a host…"}, r.menuLabels())
+	assert.Equal(t, []string{"web · ssh web · tmux 3.2a", "db · ssh db · tmux 3.2a", "Connect to a host…", "Add a host…"}, r.menuLabels())
 
 	// A host the user named can be forgotten, and one from the ssh config cannot.
 	r.pick("db · ssh db · tmux 3.2a")

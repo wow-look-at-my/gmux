@@ -241,6 +241,9 @@ func (c *Client) sessionItems() []menuItem {
 	items = append(items, c.remoteItems()...)
 	items = append(items, item("New session", "new-session"))
 	items = append(items, c.onHost("new-session")...)
+	if c.hosts != nil {
+		items = append(items, item("Connect to a host…", "host-open"))
+	}
 	return append(items,
 		item("Rename this session…", "rename-session"),
 		item("Size to this terminal", "fit-session"),

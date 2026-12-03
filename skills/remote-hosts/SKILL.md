@@ -57,6 +57,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 `session attach --host H -t S` shows the tmux session `S` with tmux's own structure, over a control client of its own (`attach-session -t =S`).
 
+- `Manager.MirrorAll` reaches a host and mirrors each tmux session no mirror shows yet. `gmux host mirror H` and "Connect to a host…" in the menus call it. A tmux session made on the host later shows after the next call.
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.

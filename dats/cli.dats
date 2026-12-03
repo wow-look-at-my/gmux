@@ -412,6 +412,13 @@ tests:
 		"!stdout":
 			- "gmux @t"
 
+	- desc: host mirror reaches a host and shows every tmux session it has, each one time
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "logs\nproj\nagain\nshown 2\n"
+
 	- desc: a mirror of a gmux session wraps a long line where that session does
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'
 	  exit: 0
