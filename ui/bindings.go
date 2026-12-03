@@ -255,7 +255,7 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.show(next)
 		}
 	case "new-session":
-		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-barRows)})
+		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-barRows), Like: c.session})
 		if c.report(p, err) {
 			c.show(next)
 		}
