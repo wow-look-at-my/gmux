@@ -23,9 +23,9 @@ const Wait = 15 * time.Second
 
 // Screen is a terminal as a test sees it: the far end of the terminal a client hands over, drawn by the emulator.
 type Screen struct {
-	t      testing.TB
+	t testing.TB
 	// alike is pairs of texts that Shows, Gone and Find read as one: the first of a pair reads as the second.
-	alike *strings.Replacer
+	alike  *strings.Replacer
 	master *os.File
 	// TTY is the end a client uses as its terminal.
 	TTY *os.File
@@ -150,8 +150,7 @@ func (s *Screen) CursorVisible() bool {
 	return s.vt.Cursor().Visible
 }
 
-// Alike makes Shows, Gone and Find read each first text of some pairs as the second. A test uses it for a mark
-// that comes and goes by the timing of a program, and that the test is not about.
+// Alike makes Shows, Gone and Find read each first text of some pairs as the second.
 func (s *Screen) Alike(pairs ...string) { s.alike = strings.NewReplacer(pairs...) }
 
 // read is the text of the screen as Shows, Gone and Find match it.
