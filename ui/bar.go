@@ -231,11 +231,11 @@ func (c *Client) Props() tml.Props {
 	props := tml.Props{
 		"groups":   records(c.groups(c.width - taken)),
 		"menuLook": sema.StringValue(c.look(idMainMenu, "chip")),
-		"tabs":       records(windows),
-		"paneBars":   c.paneBars(view),
-		"actions":    records(actions),
-		"mode":       sema.StringValue(c.mode()),
-		"clock":      sema.StringValue(c.clock()),
+		"tabs":     records(windows),
+		"paneBars": c.paneBars(view),
+		"actions":  records(actions),
+		"mode":     sema.StringValue(c.mode()),
+		"clock":    sema.StringValue(c.clock()),
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil {
 		p := pane.Info()

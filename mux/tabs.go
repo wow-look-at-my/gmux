@@ -56,8 +56,7 @@ func (w *Window) shownOf(id layout.ID) layout.ID {
 	return id
 }
 
-// tabbed reports whether the place of a tiled pane holds several panes, and so keeps a row for their tabs. The
-// caller holds the lock.
+// tabbed reports whether the place of a tiled pane holds several panes, and so keeps a row for their tabs.
 func (w *Window) tabbed(id layout.ID) bool { return w.stacks[id] != nil }
 
 // hidden reports whether a pane is behind another tab of its place. The caller holds the lock.
