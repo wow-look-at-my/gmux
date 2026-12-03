@@ -121,6 +121,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 						ids = append(ids, n)
 					}
 				}
+			}
 			// The whole layout names the panes behind a tab that holds several, which no place of tabs lists.
 			listed := set.New[int]()
 			for _, n := range ids {
@@ -132,7 +133,6 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 				}
 				listed.Add(n)
 				ids = append(ids, n)
-			}
 			}
 			for _, id := range ids {
 				lines = append(lines, expand(flags["F"], map[string]string{

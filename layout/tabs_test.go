@@ -50,7 +50,7 @@ func TestASplitOfATabStaysInsideTheTab(t *testing.T) {
 	assert.Equal(t, []ID{2}, tr.Panes(), "the other tab hides both halves")
 
 	// A tab dragged to a side of another tab of its row leaves the row, and goes beside all of it.
-	require.True(t, tr.MoveSplit(2, 1, Rows, false))
+	require.True(t, tr.MoveSplit(2, f.Bars[0].Tabs[0], Rows, false))
 	f = tr.Layout(Rect{0, 0, 81, 25})
 	assert.Empty(t, f.Bars, "one tab was left, so there is no row")
 	assert.Equal(t, []ID{1, 3, 2}, tr.Panes())
