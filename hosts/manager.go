@@ -281,6 +281,9 @@ func (m *Manager) Describe(name string) string {
 	if h.version != "" && !h.gmux {
 		parts = append(parts, "tmux "+h.version)
 	}
+	if h.packed {
+		parts = append(parts, "zstd")
+	}
 	message := h.state.Message
 	if h.state.Phase == link.Up && !h.ready {
 		// A link that is up still finds its programs again before they take keys.

@@ -60,6 +60,8 @@ type host struct {
 	mirror *mirrorTarget
 	// gmux is set while the connection there is now is to a gmux rather than to tmux.
 	gmux bool
+	// packed is set while the gmux there compresses what it sends.
+	packed bool
 	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
 	clipboard bool
 
@@ -125,7 +127,7 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		cancel()
 	}
 	h.mu.Lock()
-	h.client, h.ready, h.end, h.session = c, false, end, ""
+	h.client, h.ready, h.end, h.session, h.packed = c, false, end, "", false
 	h.mu.Unlock()
 	err := c.Run(ctx, in, out, func() {
 		up()
@@ -192,7 +194,13 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			_ = c.Pack(func(ok bool) {
 				if !ok {
 					h.logf("%s: the gmux there is older and does not compress what it sends", h.cfg.Name)
+					return
 				}
+				h.mu.Lock()
+				if h.client == c {
+					h.packed = true
+				}
+				h.mu.Unlock()
 			})
 		}
 		if h.mirror != nil {
