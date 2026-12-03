@@ -13,13 +13,31 @@ import (
 // Adopt takes back a program an earlier server started on a host. It binds at the next connection that finds its
 // window, and ends if that connection finds none.
 func (m *Manager) Adopt(name, key string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
-	h, err := m.host(name)
+	var (
+		r     *remote
+		f     found
+		c     *tmuxctl.Client
+		bind  bool
+	)
+	h, err := m.keep(name, func(h *host) {
+		r = newRemote(h, key, spawn, sink)
+		r.started = true
+		h.remotes = append(h.remotes, r)
+		// A window the connection there is now already found for the program binds at once.
+		var orphan bool
+		f, orphan = h.orphans[key]
+		if bind = orphan && h.ready; bind {
+			c = h.client
+			delete(h.orphans, key)
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	r := newRemote(h, key, spawn, sink)
-	r.started = true
-	h.adopt(r)
+	h.poke()
+	if bind {
+		r.rebind(c, f.window, f.pane, f.cols, f.rows)
+	}
 	return r, nil
 }
 
@@ -62,29 +80,8 @@ func (m *Manager) PendingKills() map[string][]string {
 
 // KillLater ends a program of an earlier server at the next connect to its host.
 func (m *Manager) KillLater(name, key string) error {
-	h, err := m.host(name)
-	if err != nil {
-		return err
-	}
-	h.killLater(key)
-	return nil
-}
-
-// adopt keeps a program taken back. A window the connection there is now already found for it binds at once.
-func (h *host) adopt(r *remote) {
-	h.mu.Lock()
-	h.remotes = append(h.remotes, r)
-	f, orphan := h.orphans[r.key]
-	c := h.client
-	bind := orphan && h.ready
-	if bind {
-		delete(h.orphans, r.key)
-	}
-	h.mu.Unlock()
-	h.poke()
-	if bind {
-		r.rebind(c, f.window, f.pane, f.cols, f.rows)
-	}
+	_, err := m.keep(name, func(h *host) { h.kills = append(h.kills, key) })
+	return err
 }
 
 // settle ends a claim. A program taken back while the claim ran finds its window here. The windows nobody holds are

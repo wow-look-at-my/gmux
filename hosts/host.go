@@ -64,6 +64,12 @@ type host struct {
 	packed bool
 	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
 	clipboard bool
+	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
+	anchor string
+	// retired is set once the manager let go of a keeper that keeps nothing.
+	retired bool
+	// released is set once this server let a program go and left it running on the host.
+	released bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -87,7 +93,8 @@ func (h *host) logf(format string, args ...any) { h.m.o.Logf(format, args...) }
 func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 
 // Command runs tmux on the host in control mode, in gmux's session. A session that does not exist yet starts with
-// an anchor window: a tmux client that only waits, so the session outlives its last program.
+// an anchor window: a tmux client that only waits. The session outlives a program that ends while another starts.
+// A keeper runs only while this server keeps a program on the host, and its end takes the session away.
 func (h *host) Command() []string {
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -188,6 +195,9 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		}
 		h.mu.Lock()
 		h.version, h.session, h.gmux, h.clipboard = version, session, gmux, clipboard
+		if h.mirror == nil {
+			h.anchor = session
+		}
 		h.mu.Unlock()
 		if gmux {
 			// The answer is where the stream changes, so the command goes before all the others.
@@ -304,6 +314,8 @@ func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
 		r.start(c, session)
 	}
 	go h.beat(c, session)
+	// A connection that only had ends of programs to deliver leaves nothing to keep.
+	h.retireIfIdle()
 }
 
 // beat reads the host's panes every second: what each program runs and where, and which have died. A connection
@@ -436,8 +448,9 @@ func (h *host) bind(r *remote, window, pane string, bound func()) {
 	}
 }
 
-// forget lets go of a program that ended.
+// forget lets go of a program that ended. A keeper with nothing left to keep goes.
 func (h *host) forget(r *remote) {
+	defer h.retireIfIdle()
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	for i, kept := range h.remotes {

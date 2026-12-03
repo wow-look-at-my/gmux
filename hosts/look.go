@@ -1,0 +1,151 @@
+// look.go holds what gmux asks a host without a keeper: one command through the host's transport, which starts
+// nothing there and leaves nothing behind.
+
+package hosts
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strings"
+	"time"
+
+	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/tmuxctl"
+)
+
+// lookHost is the host of a name, ready for a one-shot command.
+func (m *Manager) lookHost(name string) (Host, error) {
+	reg, err := m.o.Registry()
+	if err != nil {
+		return Host{}, err
+	}
+	cfg := reg.Find(name)
+	if err := cfg.Check(); err != nil {
+		return Host{}, err
+	}
+	cfg.controlDir = m.o.ControlDir
+	if cfg.OwnMaster {
+		if err := checkMasterSocket(m.o.ControlDir, cfg.Name); err != nil {
+			return Host{}, err
+		}
+		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
+			return Host{}, err
+		}
+	}
+	return cfg, nil
+}
+
+// look runs one command on a host, and waits at most wait for it.
+func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceError) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+	argv := append(append([]string(nil), cfg.tmux()...), remote...)
+	out, err := cfg.Transport().Once(ctx, argv, "")
+	if err == nil {
+		return out, nil
+	}
+	var failed *link.OnceError
+	if !errors.As(err, &failed) {
+		failed = &link.OnceError{Failure: link.Unknown, Status: -1, Message: err.Error()}
+	}
+	return out, failed
+}
+
+// lookError says why a host did not answer a one-shot command.
+func lookError(name string, err *link.OnceError) error {
+	if err.Failure == link.Auth {
+		return fmt.Errorf("%s did not answer: %s. ssh has no terminal here to ask for a password or a host key: open a pane on %s to answer it",
+			name, err.Message, name)
+	}
+	return fmt.Errorf("%s did not answer: %s", name, err.Message)
+}
+
+// noServer reports a tmux that found no server: a host with no sessions.
+func noServer(stderr string) bool {
+	return strings.Contains(stderr, "no server running") ||
+		strings.Contains(stderr, "error connecting to") && strings.Contains(stderr, "No such file or directory")
+}
+
+// Sessions lists the tmux sessions on a host, but for the gmux keeps its own
+// programs in. It asks once through the host's transport, starts no keeper
+// and makes no session there. A host whose tmux runs no server has none.
+func (m *Manager) Sessions(name string) ([]string, error) {
+	cfg, err := m.lookHost(name)
+	if err != nil {
+		return nil, err
+	}
+	var out string
+	var failed *link.OnceError
+	if cfg.Gmux {
+		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
+		out, failed = look(cfg, sessionsWait, "session", "list", "--names")
+	} else {
+		out, failed = look(cfg, sessionsWait, "list-sessions", "-F", "#{session_name}")
+		if failed != nil && noServer(failed.Stderr) {
+			return nil, nil
+		}
+	}
+	if failed != nil {
+		return nil, lookError(name, failed)
+	}
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		if line != "" && (cfg.Gmux || line != cfg.session()) {
+			names = append(names, line)
+		}
+	}
+	return names, nil
+}
+
+// probe checks that a host answers, and that its tmux is one gmux speaks to. It makes nothing there.
+func (m *Manager) probe(name string) error {
+	cfg, err := m.lookHost(name)
+	if err != nil {
+		return err
+	}
+	if cfg.Gmux {
+		if _, failed := look(cfg, sessionsWait, "session", "list", "--names"); failed != nil {
+			return lookError(name, failed)
+		}
+		return nil
+	}
+	out, failed := look(cfg, sessionsWait, "-V")
+	if failed != nil {
+		return lookError(name, failed)
+	}
+	version, ok := strings.CutPrefix(strings.TrimSpace(out), "tmux ")
+	if !ok {
+		return fmt.Errorf("%s did not say a tmux version: %q", name, strings.TrimSpace(out))
+	}
+	if !supported(version) {
+		return fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", name, version, minimumTmux)
+	}
+	return nil
+}
+
+// anchorGuard is true in a session that is gmux's keeper session and holds nothing but its anchor window: one
+// window, which no server tagged.
+func anchorGuard(session string) string {
+	return "#{?@" + tagOption[1:] + ",0,#{?#{==:#{session_windows},1},#{==:#{session_name}," + session + "},0}}"
+}
+
+// unanchor takes gmux's session away from a tmux host when it holds nothing but its anchor window. One tmux
+// command checks and kills, so a window another client makes meanwhile keeps the session. id is the session's id
+// when a connection learned it. Empty names the session by its name.
+func unanchor(cfg Host, id string, wait time.Duration) error {
+	target := "=" + cfg.session()
+	if id != "" {
+		target = id
+	}
+	quoted, err := tmuxctl.Quote(target)
+	if err != nil {
+		return err
+	}
+	_, failed := look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	if failed != nil && !noServer(failed.Stderr) {
+		return lookError(cfg.Name, failed)
+	}
+	return nil
+}

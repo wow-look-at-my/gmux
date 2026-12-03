@@ -3,6 +3,7 @@
 package cli
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -29,6 +30,9 @@ var listCmd = &cobra.Command{
 				fmt.Fprintln(cmd.OutOrStdout(), resp.Output)
 			}
 			return nil
+		}
+		if listNames {
+			return printNames(cmd)
 		}
 		resp, err := server.Ask(socket(), server.Request{Op: server.OpList, All: listAll})
 		if err != nil {
@@ -57,13 +61,32 @@ var listCmd = &cobra.Command{
 	},
 }
 
+// printNames prints the name of each session a user made here, a line each. A gmux on another host lists this
+// host's sessions with it. With no server it prints nothing, and starts none.
+func printNames(cmd *cobra.Command) error {
+	resp, err := server.Ask(socket(), server.Request{Op: server.OpList})
+	if errors.Is(err, server.ErrNoServer) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	for _, s := range resp.Sessions {
+		if !s.Kept {
+			fmt.Fprintln(cmd.OutOrStdout(), s.Name)
+		}
+	}
+	return nil
+}
+
 var (
-	listHost string
-	listAll  bool
+	listHost  string
+	listAll   bool
+	listNames bool
 )
 
 func init() {
 	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the tmux sessions of this host instead")
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "add the sessions of every host that is up")
-	sessionCmd.AddCommand(listCmd)
+	listCmd.Flags().BoolVar(&listNames, "names", false, "print only the names of the sessions a user made here, and nothing when no server runs")	sessionCmd.AddCommand(listCmd)
 }

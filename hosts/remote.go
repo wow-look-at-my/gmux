@@ -146,7 +146,12 @@ func (r *remote) Close() {
 }
 
 // Release lets go of the program and leaves it running on the host.
-func (r *remote) Release() { r.finish(0, "released") }
+func (r *remote) Release() {
+	r.h.mu.Lock()
+	r.h.released = true
+	r.h.mu.Unlock()
+	r.finish(0, "released")
+}
 
 func (r *remote) Done() <-chan struct{} { return r.done }
 

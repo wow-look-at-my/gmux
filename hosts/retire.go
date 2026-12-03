@@ -1,0 +1,70 @@
+// retire.go holds the end of a keeper. A host that keeps no program of this server loses its link, and tmux there
+// loses gmux's session.
+
+package hosts
+
+import (
+	"time"
+
+	"github.com/wow-look-at-my/go-tmux/link"
+)
+
+// idle reports whether a keeper keeps nothing for this server: no program.
+func (h *host) idle() bool {
+	return h.mirror == nil && len(h.remotes) == 0 && len(h.kills) == 0 && len(h.orphans) == 0
+}
+
+// retireIfIdle takes the keeper of a host away once it keeps nothing.
+func (h *host) retireIfIdle() {
+	h.mu.Lock()
+	idle := h.idle() && !h.retired
+	h.mu.Unlock()
+	if idle {
+		go h.m.retire(h)
+	}
+}
+
+// retire takes a keeper that still keeps nothing away from the manager, then ends it. A program that comes later
+// starts a keeper of its own.
+func (m *Manager) retire(h *host) {
+	m.mu.Lock()
+	h.mu.Lock()
+	ok := !m.closed && !h.retired && h.idle()
+	if ok {
+		h.retired = true
+		if m.hosts[h.cfg.Name] == h {
+			delete(m.hosts, h.cfg.Name)
+		}
+		for i, held := range m.held {
+			if held == h {
+				m.held = append(m.held[:i], m.held[i+1:]...)
+				break
+			}
+		}
+		m.retiring.Add(1)
+	}
+	h.mu.Unlock()
+	m.mu.Unlock()
+	if !ok {
+		return
+	}
+	defer m.retiring.Done()
+	h.logf("%s: no program of this server is left there: closing its link", h.cfg.Name)
+	h.end(sessionsWait)
+}
+
+// end drops a keeper's link. Then, on a tmux host the link reached, it takes gmux's session away when that holds
+// nothing but its anchor window. A host where this server let programs go keeps the session that holds them.
+func (h *host) end(wait time.Duration) {
+	h.mu.Lock()
+	reached := h.state.EverUp || h.state.Phase == link.Connecting || h.state.Phase == link.Up
+	id, released := h.anchor, h.released
+	h.mu.Unlock()
+	h.close()
+	if h.cfg.Gmux || !reached || released {
+		return
+	}
+	if err := unanchor(h.cfg, id, wait); err != nil {
+		h.logf("%s: cannot take gmux's session away: %v", h.cfg.Name, err)
+	}
+}
