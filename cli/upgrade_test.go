@@ -75,10 +75,13 @@ func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	assert.Equal(t, "54", resp.Output)
 
 	// The same shell answers, on the server that took over.
-	require.Eventually(t, func() bool {
+	if !assert.Eventually(t, func() bool {
 		h.term.Send("echo after-$kept\r")
 		return strings.Contains(h.term.Text(), "after-across")
-	}, ttytest.Wait, 20*time.Millisecond, "the shell did not come across")
+	}, ttytest.Wait, 20*time.Millisecond, "the shell did not come across") {
+		pane, err := server.Ask(h.socket, server.Request{Op: server.OpCapture, Target: "live"})
+		t.Fatalf("the terminal shows:\n%s\nthe pane holds (%v):\n%s", h.term.Text(), err, pane.Output)
+	}
 	require.NotSame(t, old, second)
 
 	// An upgrade under an attached terminal: the terminal shows its session again by itself.
