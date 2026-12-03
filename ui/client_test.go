@@ -19,12 +19,15 @@ func TestTheScreenIsTheWindowAndTwoBars(t *testing.T) {
 	r.typeLine("echo hello-$((40+2))")
 	r.shows("hello-42")
 
+	groups := r.groupRow()
+	assert.True(t, strings.HasPrefix(groups, " ≡  main  + "), groups)
+	assert.True(t, strings.HasSuffix(strings.TrimRight(groups, " "), "  ─"), groups)
+	assert.Equal(t, groups, r.lines()[0], "the group row is the first row of the screen")
 	windows, info := r.bars()
-	assert.True(t, strings.HasPrefix(windows, " ≡  main  1:sh ×  + "), windows)
-	assert.True(t, strings.HasSuffix(strings.TrimRight(windows, " "), "  ─"), windows)
-	assert.Equal(t, windows, r.lines()[0], "the window row is the first row of the screen")
+	assert.Equal(t, " 1:sh ×  +", strings.TrimRight(windows, " "), "the window row has the tabs of the windows and nothing else")
+	assert.Equal(t, windows, r.lines()[1], "the window row is under the group row")
 	assert.Equal(t, info, r.lines()[19], "the information row is the last")
-	assert.Contains(t, info, "100×18")
+	assert.Contains(t, info, "100×17")
 	assert.Contains(t, info, "CPU")
 	assert.Contains(t, info, "12%")
 	assert.Contains(t, info, "MEM 3.2G/16G")
@@ -35,7 +38,7 @@ func TestTheScreenIsTheWindowAndTwoBars(t *testing.T) {
 
 	pane := r.mux.ActivePane(r.session).Info()
 	assert.Equal(t, 100, pane.Cols)
-	assert.Equal(t, 18, pane.Rows, "the bars take their rows from the window")
+	assert.Equal(t, 17, pane.Rows, "the bars take their rows from the window")
 }
 
 func TestTypingGoesToThePane(t *testing.T) {

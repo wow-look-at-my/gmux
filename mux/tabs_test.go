@@ -32,17 +32,33 @@ func tabsOf(m *Mux, s *Session) (places [][]*Pane, shown []*Pane) {
 	return places, shown
 }
 
-func TestAPaneKeepsARowForItsTabs(t *testing.T) {
+func TestAPaneKeepsARowForItsTabsOnlyWhileItHasSeveral(t *testing.T) {
 	m := newTabbedMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
 	first := m.ActivePane(s)
 	view := m.View(s)
-	assert.Equal(t, 1, view.TabRows)
+	assert.Equal(t, 1, view.TabRows, "the window still says how many rows a row of tabs takes")
 	assert.Equal(t, 24, view.Panes[0].Rect.H, "the place takes the whole window")
-	assert.Equal(t, 23, first.Info().Rows, "and the terminal is a row shorter")
-	require.Len(t, view.Panes[0].Tabs, 1, "a pane alone in its place has one tab")
+	assert.Equal(t, 0, view.Panes[0].TabRows, "a pane alone in its place has no row of tabs")
+	assert.Equal(t, 24, first.Info().Rows, "and its terminal has every row of the place")
+	require.Len(t, view.Panes[0].Tabs, 1)
 	assert.Same(t, first, view.Panes[0].Tabs[0].Pane)
 	assert.True(t, view.Panes[0].Tabs[0].Shown)
+
+	// A second tab takes a row from both panes of the place.
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	second := m.ActivePane(s)
+	view = m.View(s)
+	assert.Equal(t, 1, view.Panes[0].TabRows)
+	assert.Equal(t, 23, second.Info().Rows)
+	assert.Equal(t, 23, first.Info().Rows)
+
+	// The pane alone again gets the row back.
+	m.ClosePane(second)
+	require.Eventually(t, func() bool { return len(m.View(s).Panes[0].Tabs) == 1 }, wait, 5*time.Millisecond)
+	assert.Equal(t, 0, m.View(s).Panes[0].TabRows)
+	require.Eventually(t, func() bool { return first.Info().Rows == 24 }, wait, 5*time.Millisecond,
+		"the last pane of the place has %d rows, want 24", first.Info().Rows)
 }
 
 func TestANewTabSharesThePlaceOfItsPane(t *testing.T) {
