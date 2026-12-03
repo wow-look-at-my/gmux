@@ -1,14 +1,15 @@
 // Scratch measurement, not for commit.
-package main
+package zbench
 
 import (
 	"bytes"
 	"compress/zlib"
 	"encoding/base64"
-	"fmt"
 	"io"
 	"os"
 	"path/filepath"
+	"strings"
+	"testing"
 	"time"
 
 	"github.com/klauspost/compress/zstd"
@@ -42,14 +43,14 @@ func zl(w io.Writer) flusher {
 	return e
 }
 
-func main() {
+func TestMeasure(t *testing.T) {
 	codecs := []codec{
 		{"zlib6 (ssh -C)", false, zl},
 		{"zstd text", false, zs(zstd.SpeedDefault)},
 		{"zstd fastest text", false, zs(zstd.SpeedFastest)},
 		{"zstd binary", true, zs(zstd.SpeedDefault)},
 	}
-	for _, path := range os.Args[1:] {
+	for _, path := range strings.Fields(os.Getenv("ZBENCH_FILES")) {
 		raw, err := os.ReadFile(path)
 		if err != nil {
 			panic(err)
@@ -67,7 +68,7 @@ func main() {
 				plain += len("%output %1 \n") + len(tmuxctl.Escape(m))
 			}
 			replayText := "%begin 1 1 1\n160 50\n" + base64.StdEncoding.EncodeToString(replay) + "\n%end 1 1 1\n"
-			fmt.Printf("\n%s chunk=%d: raw=%d plain-protocol=%d msgs=%d replay raw=%d text=%d\n",
+			t.Logf("\n%s chunk=%d: raw=%d plain-protocol=%d msgs=%d replay raw=%d text=%d\n",
 				filepath.Base(path), chunk, len(raw), plain, len(msgs), len(replay), len(replayText))
 			for _, c := range codecs {
 				var out bytes.Buffer
@@ -91,7 +92,7 @@ func main() {
 					_, _ = io.WriteString(w, replayText)
 				}
 				_ = w.Flush()
-				fmt.Printf("  %-18s stream=%8d (%5.1f%% of plain, %5.1f B/msg) %6.0f MB/s  replay=+%d\n",
+				t.Logf("  %-18s stream=%8d (%5.1f%% of plain, %5.1f B/msg) %6.0f MB/s  replay=+%d\n",
 					c.name, stream, 100*float64(stream)/float64(plain), float64(stream)/float64(len(msgs)),
 					float64(plain)/1e6/took.Seconds(), out.Len()-stream)
 			}
