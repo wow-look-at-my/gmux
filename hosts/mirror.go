@@ -422,8 +422,8 @@ func (a authority) Detach() {
 	go a.h.close()
 }
 
-// MirrorAll shows each tmux session of a host that no session of the multiplexer shows yet. It reaches the host
-// first, and waits for its list.
+// MirrorAll shows each tmux session of a host that no session of the multiplexer shows yet. It asks the host for
+// its list first, and waits for it.
 func (m *Manager) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	names, err := m.Sessions(name)
 	if err != nil {
@@ -447,46 +447,4 @@ func (m *Manager) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
 		made = append(made, s)
 	}
 	return made, nil
-}
-
-// Sessions lists the tmux sessions on a host, but for the gmux keeps its own
-// programs in.
-func (m *Manager) Sessions(name string) ([]string, error) {
-	h, err := m.host(name)
-	if err != nil {
-		return nil, err
-	}
-	deadline := time.Now().Add(sessionsWait)
-	c, _ := h.readyConnection()
-	for c == nil {
-		if time.Now().After(deadline) {
-			h.mu.Lock()
-			message := h.state.Message
-			h.mu.Unlock()
-			return nil, fmt.Errorf("%s did not answer: %s", name, message)
-		}
-		time.Sleep(20 * time.Millisecond)
-		c, _ = h.readyConnection()
-	}
-	done := make(chan tmuxctl.Result, 1)
-	if err := c.Send(func(r []tmuxctl.Result) { done <- r[0] },
-		tmuxctl.Cmd{"list-sessions", "-F", "#{session_name}"}); err != nil {
-		return nil, err
-	}
-	var r tmuxctl.Result
-	select {
-	case r = <-done:
-	case <-time.After(sessionsWait):
-		return nil, fmt.Errorf("%s did not list its sessions", name)
-	}
-	if r.Err {
-		return nil, fmt.Errorf("%s: %s", name, r.Error())
-	}
-	var names []string
-	for _, line := range r.Lines {
-		if line != "" && line != h.cfg.session() {
-			names = append(names, line)
-		}
-	}
-	return names, nil
 }
