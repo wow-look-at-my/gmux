@@ -88,7 +88,7 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 - tmux 3.0a keeps a control client whose session ended, and says only `%sessions-changed`. A mirror then asks `has-session`, and ends when the session is gone.
 - One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
 - A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
-- tmux 3.4 gives a word back with a backslash before each dollar sign that a letter, `_` or `{` follows, in an option and in a message, from any client. `$HOME` reads back as `\$HOME`. tmux 3.2a and 3.8 store the word as it is. gmux stores no such word.
+- tmux 3.4 gives a word back with a backslash before each dollar sign that a letter, `_` or `{` follows. That word is in an option and in a message, from any client. `$HOME` reads back as `\$HOME`. tmux 3.2a and 3.8 store the word as it is. gmux stores no such word.
 - `refresh-client -A '%P:off'` crashes the tmux server. Use `pause` and `continue`.
 - `-t =name` fails for `set-option`: use the session id `$N`.
 - `capture-pane -a` returns the saved primary screen while the alternate screen is on.
