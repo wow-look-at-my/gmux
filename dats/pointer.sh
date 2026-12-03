@@ -6,7 +6,7 @@
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer "≡  demo " >/dev/null && shows outer "^ sh ×  +" >/dev/null
+	shows outer "≡  demo " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -32,11 +32,12 @@ scene() {
 	return "$status"
 }
 
-# The window row is the first row of the screen, and the information row the
-# last.
-windows_row=1
-tabs_row=2
-info_row=23
+# The group row is the first row of the screen, the window row the second, and
+# the information row the last.
+groups_row=1
+windows_row=2
+tabs_row=3
+info_row=24
 
 # row prints one row of what the inner gmux drew.
 row() { gmux pane capture -t outer | sed -n "${1}p"; }
@@ -88,7 +89,7 @@ size() { row "$info_row" | grep -o '[0-9]*×[0-9]*'; }
 marked() { gmux pane send -t outer "echo $1" Enter && shows outer "^$1" >/dev/null; }
 
 # add_window makes a window with the key.
-add_window() { gmux pane send -t outer C-b C && shows outer " $1:sh " >/dev/null; }
+add_window() { gmux pane send -t outer C-b c && shows outer " $1:sh " >/dev/null; }
 
 # item clicks an item of the open menu by its text.
 item() {
@@ -100,10 +101,10 @@ item() {
 	click 0 "$line" "$1"
 }
 
-# menu opens the menu at the left end of the window row, and clicks the lines
+# menu opens the menu at the left end of the group row, and clicks the lines
 # it is given in turn.
 menu() {
-	click 0 "$windows_row" "≡" || return 1
+	click 0 "$groups_row" "≡" || return 1
 	for line in "$@"; do
 		shows outer "$line" >/dev/null && item "$line" || return 1
 	done
@@ -120,28 +121,36 @@ click_adds_window() {
 	add_window 2 && click 0 "$windows_row" "+" && shows outer " 3:sh " >/dev/null && row "$windows_row" && row "$info_row"
 }
 
-# The cell after a pane's tabs adds a tab. A click on a tab shows its pane, and its close cell closes it.
+# A pane alone in its place has no row of tabs. The key adds a tab, and the place then has a row. The cell after
+# the tabs adds a tab. A click on a tab shows its pane, and its close cell closes it.
 pane_tabs() {
-	marked first-tab && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
+	echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
+	marked first-tab && gmux pane send -t outer C-b C && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
+		click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  sh ×  +" >/dev/null &&
 		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" &&
 		click 0 "$tabs_row" "sh" && shows outer "^first-tab" | grep -c "^first-tab" | sed 's/^/the first tab shows: /' || return 1
 	x=$(column "$tabs_row" "+") || return 1
+	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×  sh ×" &&
+		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" || return 1
+	x=$(column "$tabs_row" "+") || return 1
 	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×" &&
-		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)"
+		echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
 }
 
-# A tab let go on the right of its pane takes the right half of it.
+# A tab let go on the right of its pane takes the right half of it. Each pane is then alone in its place, with
+# no row of tabs.
 tab_drags_to_a_side() {
-	whole=$(size) && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  +" >/dev/null || return 1
+	gmux pane send -t outer C-b C && shows outer " sh ×  sh ×  +" >/dev/null && whole=$(size) || return 1
 	from=$(column "$tabs_row" "sh") || return 1
 	report 0 "$from" "$tabs_row" M && report 32 40 8 M && report 32 75 12 M && report 0 75 12 m &&
 		gone outer " $whole " && echo "panes side by side: $(size)" &&
-		row "$tabs_row" | grep -c " sh ×  + .* sh ×  +" | sed 's/^/each has its tabs: /'
+		row "$tabs_row" | grep -c "sh ×" | sed 's/^/rows of tabs: /'
 }
 
-# The window row is the first row of what gmux draws, and the information row is the last.
+# The group row is the first row of what gmux draws, the window row the second, and the information row the last.
 bars_at_both_ends() {
-	gmux pane capture -t outer | sed -n '1p' | grep -c "≡  demo " | sed 's/^/top: /'
+	row "$groups_row" | grep -c "≡  demo " | sed 's/^/top: /'
+	row "$windows_row" | grep -c "^ 1:sh ×  +" | sed 's/^/windows: /'
 	row "$info_row" | grep -c "MEM " | sed 's/^/bottom: /'
 }
 
@@ -157,14 +166,14 @@ tab_closes_its_window() {
 		row "$windows_row" | grep -c "2:sh" | sed 's/^/the tab beside it stays: /'
 }
 
-# The cell at the right end of the window row leaves gmux, and the session keeps running.
+# The cell at the right end of the group row leaves gmux, and the session keeps running.
 detach_cell_leaves_the_session() {
-	click 0 "$windows_row" "─" && shows outer "detached (from session demo)" | grep -c "detached (from session demo)" &&
+	click 0 "$groups_row" "─" && shows outer "detached (from session demo)" | grep -c "detached (from session demo)" &&
 		"$work/gmux" -S "$work/inner.sock" session list
 }
 
 # A program that takes the pointer gets the clicks in its pane, so no pane menu opens there. The menu of the
-# window row still splits the window.
+# group row still splits the window.
 menu_splits_under_a_program_with_the_pointer() {
 	whole=$(size)
 	gmux pane send -t outer "printf '\\033[?1000h\\033[?1006h'; echo has-the-pointer; cat -v" Enter || return 1
@@ -192,15 +201,15 @@ tab_menu_and_switch() {
 		click 0 "$windows_row" "1:sh" && shows outer "^first-window" | grep -c "^first-window"
 }
 
-# The menu of the window row splits and closes panes and opens the help. The zoom cell at the right end shows once
+# The menu of the group row splits and closes panes and opens the help. The zoom cell at the right end shows once
 # the window has panes to zoom, and turns into the cell that brings them back.
 window_buttons() {
 	whole=$(size) &&
-		echo "zoom cell with one pane: $(row "$windows_row" | grep -c "□")" &&
+		echo "zoom cell with one pane: $(row "$groups_row" | grep -c "□")" &&
 		menu "Pane" "Split right" && gone outer " $whole " && right=$(size) && echo "right $right" &&
 		menu "Pane" "Split down" && gone outer " $right " && below=$(size) && echo "below $below" &&
-		click 0 "$windows_row" "□" && shows outer " $whole " >/dev/null && echo "zoomed $(size)" &&
-		click 0 "$windows_row" "❐" && shows outer " $below " >/dev/null &&
+		click 0 "$groups_row" "□" && shows outer " $whole " >/dev/null && echo "zoomed $(size)" &&
+		click 0 "$groups_row" "❐" && shows outer " $below " >/dev/null &&
 		menu "Pane" "Close pane" && gone outer " $below " && echo "closed $(size)" &&
 		menu "Keyboard shortcuts" && shows outer "gmux keys" | grep -c "gmux keys"
 }
@@ -227,11 +236,11 @@ pane_menu_fits() {
 		grep -e "╭ pane " -e "Even out panes" | sed 's/^ *//; s/ *$//'
 }
 
-# The menu of the window row has one line for each thing it acts on. A line with a submenu shows a mark at its right
+# The menu of the group row has one line for each thing it acts on. A line with a submenu shows a mark at its right
 # end. The pointer on that line opens the submenu beside it. That pointer is with no click, and the first line of
 # the submenu is on the row of the line that opened it.
 menu_opens_a_submenu_under_the_pointer() {
-	click 0 "$windows_row" "≡" && shows outer "Keyboard shortcuts" |
+	click 0 "$groups_row" "≡" && shows outer "Keyboard shortcuts" |
 		grep -e "│ Window " -e "│ Pane " -e "│ Keyboard " | sed 's/^ *//; s/ *$//' || return 1
 	echo "open before the pointer: $(gmux pane capture -t outer | grep -c "Close pane")"
 	line=$(gmux pane capture -t outer | grep -n -- "│ Pane " | head -n 1 | cut -d: -f1)
@@ -247,7 +256,7 @@ key_menu_opens_in_the_middle() {
 	bottom=$(gmux pane capture -t outer | grep -n -- "╰─" | head -n 1 | cut -d: -f1)
 	left=$(column "$top" "╭ sessions") || return 1
 	right=$(column "$top" "╮") || return 1
-	width=$(($(row "$windows_row" | LC_ALL=C.UTF-8 wc -m) - 1))
+	width=$(($(row "$groups_row" | LC_ALL=C.UTF-8 wc -m) - 1))
 	echo "free cells: $((left - 1)) left, $((width - right)) right"
 	echo "free rows: $((top - 1)) over, $((info_row - bottom)) under"
 }
