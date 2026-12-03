@@ -125,7 +125,7 @@ func (c *Client) paneBars(view mux.WindowView) sema.Value {
 	var bars []map[string]sema.Value
 	if view.TabRows > 0 {
 		for _, pane := range view.Panes {
-			if pane.Rect.H <= view.TabRows || pane.Rect.X >= c.width || pane.Rect.Y+topRows >= c.height-bottomRows {
+			if pane.TabRows == 0 || pane.Rect.X >= c.width || pane.Rect.Y+topRows >= c.height-bottomRows {
 				continue
 			}
 			width := min(pane.Rect.W, c.width-pane.Rect.X)
@@ -209,7 +209,7 @@ func (c *Client) dropAt(x, y int) (drop, bool) {
 			continue
 		}
 		d := drop{target: pane.Pane, place: mux.PlaceTab, index: -1, zone: r}
-		inner := body(r, view.TabRows)
+		inner := body(r, pane.TabRows)
 		if y < inner.Y {
 			d.zone = layout.Rect{X: r.X, Y: r.Y, W: r.W, H: inner.Y - r.Y}
 			for i, tab := range pane.Tabs {
@@ -258,6 +258,15 @@ func (c *Client) movingPaneTab(p *tml.Program, event tml.Mouse) bool {
 		// The press was a click, and the ring reports it.
 		return false
 	}
+	if event.Y < 0 {
+		// The tab left the window for the bars: it is a window of its own, here or in the session it was let go on.
+		to := c.session
+		if s := c.groupAt(event.X, event.Y+topRows); s != nil {
+			to = s
+		}
+		c.report(p, c.mux.MovePane(pane, to, -1))
+		return true
+	}
 	if to, ok := c.dropAt(event.X, event.Y); ok {
 		c.report(p, c.mux.MoveTab(c.session, pane, to.target, to.place, to.index))
 	}
@@ -266,7 +275,8 @@ func (c *Client) movingPaneTab(p *tml.Program, event tml.Mouse) bool {
 
 // dropMark is the cells a held tab would take, or an empty rect while no tab is held over a pane.
 func (c *Client) dropMark() layout.Rect {
-	if c.drag.kind != dragPaneTab || !c.drag.moved {
+	held := c.drag.kind == dragPaneTab || c.drag.kind == dragTab
+	if !held || !c.drag.moved || c.drag.y < 0 {
 		return layout.Rect{}
 	}
 	d, ok := c.dropAt(c.drag.x, c.drag.y)
@@ -338,11 +348,8 @@ func (c *Client) actTab(p *tml.Program, name, arg string, where spot) bool {
 			c.mux.StepWindow(s, number(arg))
 		}
 	case "tab-number":
-		if !c.mux.Tabbed(s) {
-			c.mux.SelectWindow(s, number(arg))
-		} else if pane := c.mux.Tab(s, number(arg)); pane != nil {
-			c.mux.SelectTab(s, pane)
-		}
+		// A number is a tab of the window row.
+		c.mux.SelectWindow(s, number(arg))
 	case "kill-tab":
 		if pane := c.mux.PaneByID(s, number(arg)); pane != nil {
 			c.mux.SelectTab(s, pane)

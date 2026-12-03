@@ -262,12 +262,12 @@ func (c *Client) stopItems() []menuItem {
 	return items
 }
 
-// windowList lists every window of the window row.
+// windowList lists every window of the session.
 func (c *Client) windowList(where spot) {
-	windows := c.rowWindows()
-	items := make([]menuItem, 0, len(windows))
-	for _, r := range windows {
-		items = append(items, item(r.label()+tabMark(r.window), r.selects()))
+	info, _ := c.mux.Info(c.session)
+	items := make([]menuItem, 0, len(info.Windows))
+	for _, w := range info.Windows {
+		items = append(items, item(tabLabel(w)+tabMark(w), actSelect+strconv.Itoa(w.Index)))
 	}
 	c.openMenu("windows", where, items)
 }

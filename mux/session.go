@@ -450,7 +450,7 @@ func (w *Window) arrange() {
 	}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			cols, rows := w.session.inside(placed.Rect)
+			cols, rows := w.session.inside(placed.Rect, w.tabbed(placed.ID))
 			w.fit(p, cols, rows)
 		}
 	}
@@ -460,9 +460,9 @@ func (w *Window) arrange() {
 
 // inside is the size of the terminal of a tiled pane that takes some cells:
 // the cells less the gutter and the row of tabs.
-func (s *Session) inside(r layout.Rect) (cols, rows int) {
+func (s *Session) inside(r layout.Rect, tabbed bool) (cols, rows int) {
 	rows = r.H
-	if rows > s.tabRows {
+	if tabbed && rows > s.tabRows {
 		rows -= s.tabRows
 	}
 	return max(1, r.W-s.gutter), max(1, rows)
@@ -506,7 +506,7 @@ func (w *Window) cells(p *Pane) (cols, rows int, ok bool) {
 	// A pane behind another tab has the place of the pane in front.
 	id := layout.ID(p.ID)
 	if r, placed := w.frame.Pane(w.shownOf(id)); placed && !r.Empty() {
-		cols, rows := w.session.inside(r)
+		cols, rows := w.session.inside(r, w.tabbed(id))
 		return cols, rows, true
 	}
 	if i := w.floatAt(id); i >= 0 && !w.zoomed {

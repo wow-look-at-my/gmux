@@ -19,6 +19,8 @@ type PaneView struct {
 	Typing bool
 	// Shared is set while other windows show the pane too.
 	Shared bool
+	// TabRows is the rows at the top of the pane that hold the tabs of its place: none for a pane alone in its place.
+	TabRows int
 	// Tabs are the panes of the pane's place, in order. A floating pane has none.
 	Tabs []TabView
 }
@@ -51,12 +53,16 @@ func (m *Mux) View(s *Session) WindowView {
 	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
+			rows := 0
 			if placed.Rect.H > s.tabRows {
 				view.TabRows = s.tabRows
+				if w.tabbed(placed.ID) {
+					rows = s.tabRows
+				}
 			}
 			view.Panes = append(view.Panes, PaneView{
 				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
-				Tabs: w.tabs(placed.ID),
+				Tabs: w.tabs(placed.ID), TabRows: rows,
 			})
 		}
 	}

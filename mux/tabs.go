@@ -56,6 +56,10 @@ func (w *Window) shownOf(id layout.ID) layout.ID {
 	return id
 }
 
+// tabbed reports whether the place of a tiled pane holds several panes, and so keeps a row for their tabs. The
+// caller holds the lock.
+func (w *Window) tabbed(id layout.ID) bool { return w.stacks[id] != nil }
+
 // hidden reports whether a pane is behind another tab of its place. The caller holds the lock.
 func (w *Window) hidden(id layout.ID) bool {
 	st := w.stacks[id]
@@ -211,7 +215,7 @@ func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	}
 	cols, rows, ok := w.cells(w.panes[target])
 	if !ok {
-		cols, rows = s.inside(s.area())
+		cols, rows = s.inside(s.area(), true)
 	}
 	spawn = m.place(s, spawn)
 	p, err := m.startPane(w, spawn, cols, rows)
