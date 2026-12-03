@@ -13,8 +13,9 @@ func TestANewSessionFromTheMenuStartsLikeTheSessionOnScreen(t *testing.T) {
 	r := newRig(t, 100, 24)
 	// The session on screen has a home, and its pane is in a directory of its own.
 	where := t.TempDir()
-	r.typeLine("cd " + where + " && echo moved")
-	r.shows("moved")
+	// The line the shell echoes must not hold the text the test waits for.
+	r.typeLine("cd " + where + " && echo moved-$((40+2))")
+	r.shows("moved-42")
 
 	r.keys(prefixKey, "s")
 	r.pick("New session")
