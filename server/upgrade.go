@@ -12,6 +12,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -117,7 +118,8 @@ func (s *Server) upgrade(exe string) error {
 
 	h.Freeze()
 	h.Late()
-	file, err := os.CreateTemp("", "gmux-handoff-*.json")
+	// The file holds the screens and the environment of the sessions.
+	file, err := os.CreateTemp(filepath.Dir(s.opts.Socket), "handoff-*.json")
 	if err != nil {
 		return fail(err)
 	}
@@ -155,6 +157,15 @@ func takeHandoff() (h handoff, ok bool, err error) {
 	}
 	// A program this server starts must not read the variable as its own.
 	os.Unsetenv(HandoffEnv)
+	// The file names descriptors and processes this server takes as its own, so it must be this user's alone.
+	info, err := os.Lstat(path)
+	if err != nil {
+		return handoff{}, false, err
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if !info.Mode().IsRegular() || info.Mode().Perm()&0o077 != 0 || !ok || int(owner.Uid) != os.Getuid() {
+		return handoff{}, false, fmt.Errorf("the handoff %s is not a file of this user alone, and is not read", path)
+	}
 	data, err := os.ReadFile(path)
 	if err != nil {
 		return handoff{}, false, err

@@ -53,9 +53,6 @@ func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	h.version = "52"
 	next := h.replacing("54")
 	// The harness's binary says it is release 53, so its attach follows a server of another release.
-	oldExecutable := executable
-	executable = func() (string, error) { return "/bin/true", nil }
-	t.Cleanup(func() { executable = oldExecutable })
 
 	h.ok("session", "new", "-d", "-s", "live")
 	h.ok("pane", "send", "-t", "live", "kept=across; echo before-$kept", "Enter")

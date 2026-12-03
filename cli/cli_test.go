@@ -50,6 +50,10 @@ func newHarness(t *testing.T) *harness {
 	installEntry = func() (string, error) { return "", errors.New("a test installs no entry") }
 	t.Cleanup(func() { installEntry = oldInstall })
 	oldStart, oldTerminal, oldNest, oldPS1 := start, terminal, os.Getenv(client.NestEnv), os.Getenv("PS1")
+	// An upgrade names this program, and the test binary is no gmux: a program that starts stands in for it.
+	oldExecutable := executable
+	executable = func() (string, error) { return "/bin/true", nil }
+	t.Cleanup(func() { executable = oldExecutable })
 	os.Unsetenv(client.NestEnv)
 	os.Setenv("PS1", "$ ")
 	start = func(socket string) error {

@@ -49,10 +49,12 @@ func TestAHandoffCarriesTheProgramsToTheNextMultiplexer(t *testing.T) {
 
 	// The screen is as it was, and the same shell answers.
 	assert.Contains(t, screenText(next, back), "second-tab")
-	typeLine(next, back, "echo still-$kept")
-	shows(t, next, back, "still-across")
+	typeLine(next, back, "echo still-$((40+2))")
+	shows(t, next, back, "still-42")
 	next.StepTab(back, 1)
 	assert.Contains(t, screenText(next, back), "before-across")
+	typeLine(next, back, "echo first-$kept")
+	shows(t, next, back, "first-across")
 	next.SelectWindow(back, 1)
 	assert.Contains(t, screenText(next, back), "second-window")
 
