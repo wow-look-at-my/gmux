@@ -265,8 +265,8 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	back, err := next.Find("work")
-	view := next.View(back)
 	require.NoError(t, err)
+	view := next.View(back)
 	require.Len(t, view.Bars, 1, "the row of tabs comes back as it was")
 	tabs := view.Bars[0].Tabs
 	require.Len(t, tabs, 3)
@@ -275,7 +275,6 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	assert.Equal(t, 2, tabs[2].Panes, "the tab that was split holds both of its panes")
 	assert.Equal(t, "", tabs[2].Pane.Info().Host)
 	require.Len(t, view.Panes, 1)
-	assert.Len(t, view.Panes[1].Tabs, 1)
 }
 
 // tabbedSide is the authority of a mirror of a gmux host, which has tabs.
