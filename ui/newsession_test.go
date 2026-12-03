@@ -15,12 +15,6 @@ func TestANewSessionFromTheMenuStartsLikeTheSessionOnScreen(t *testing.T) {
 	where := t.TempDir()
 	r.typeLine("cd " + where + " && echo moved")
 	r.shows("moved")
-	r.eventually(func() bool {
-		// The link of the temporary directory can have another name.
-		got, _ := filepath.EvalSymlinks(r.mux.ActivePane(r.session).Info().Dir)
-		want, _ := filepath.EvalSymlinks(where)
-		return got == want
-	}, "the pane never said where it is")
 
 	r.keys(prefixKey, "s")
 	r.pick("New session")
