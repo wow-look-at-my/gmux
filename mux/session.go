@@ -76,6 +76,8 @@ type WindowInfo struct {
 	ID       int
 	Index    int
 	Name     string
+	// Named is set once the user names the window. Until then the name follows the running program.
+	Named    bool
 	Active   bool
 	Activity bool
 	Bell     bool
@@ -108,7 +110,7 @@ func (s *Session) info() SessionInfo {
 	info.Host, info.Target = s.mirrorOf()
 	for i, w := range s.windows {
 		window := WindowInfo{
-			ID: w.ID, Index: i, Name: w.Name, Active: i == s.active,
+			ID: w.ID, Index: i, Name: w.Name, Named: w.named, Active: i == s.active,
 			Activity: w.activity.Load(), Bell: w.bell.Load(), Zoomed: w.zoomed, Panes: len(w.panes),
 		}
 		window.Hosts, window.Stale = w.hosts()

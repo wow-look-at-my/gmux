@@ -174,6 +174,44 @@ func TestATabMovesToAnotherPlaceOrToAPlaceOfItsOwn(t *testing.T) {
 	assert.Len(t, view.Panes[0].Tabs, 1)
 }
 
+// seenAll reports whether every pane a place shows tells its watchers of output.
+func seenAll(m *Mux, s *Session) bool {
+	for _, pane := range m.View(s).Panes {
+		if !pane.Pane.visible.Load() {
+			return false
+		}
+	}
+	return true
+}
+
+func TestAPaneThatLeavesItsTabsIsSeen(t *testing.T) {
+	m := newTabbedMux(t)
+	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
+	a := m.ActivePane(s)
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	b := m.ActivePane(s)
+	require.False(t, a.visible.Load(), "a pane behind a tab draws for nobody")
+
+	// The pane behind the tab takes a place of its own, and its place has no tabs left.
+	require.NoError(t, m.MoveTab(s, a, b, PlaceLeft, 0))
+	require.Len(t, m.View(s).Panes, 2)
+	assert.True(t, seenAll(m, s), "both panes are on screen")
+
+	// The shown pane of a place leaves it, and the pane that was behind it shows.
+	require.NoError(t, m.MoveTab(s, a, b, PlaceTab, -1))
+	require.False(t, b.visible.Load())
+	require.NoError(t, m.MoveTab(s, a, a, PlaceDown, 0))
+	require.Len(t, m.View(s).Panes, 2)
+	assert.True(t, seenAll(m, s), "the pane that came to the front is on screen")
+
+	// The shown pane floats, and leaves its place to the pane behind it.
+	require.NoError(t, m.MoveTab(s, a, b, PlaceTab, -1))
+	require.False(t, b.visible.Load())
+	require.NoError(t, m.ToggleFloat(s))
+	assert.True(t, a.visible.Load())
+	assert.True(t, b.visible.Load(), "the place is the other pane's alone")
+}
+
 func TestOutputBehindATabMarksTheTab(t *testing.T) {
 	m := newTabbedMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
