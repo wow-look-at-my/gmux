@@ -296,11 +296,15 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 	r := newRig(t, 140, 12)
 	r.withQuietWindows("logs")
 	require.NoError(t, r.mux.Split(r.session, layout.Columns, mux.Spawn{}))
+	other, err := r.mux.NewSession(mux.SessionOptions{Name: "other", Spawn: mux.Spawn{Command: []string{"sleep", "600"}}})
+	require.NoError(t, err)
 	r.frame()
 
 	want := map[string]string{
-		idMainMenu:        "Menu: split the window",
-		"session":         "Click for the list of sessions",
+		idMainMenu:                         "Menu: split the window",
+		"session":                          "Click for the list of sessions",
+		groupPrefix + strconv.Itoa(other.ID): "The session other. Click to show it",
+		idNewGroup:                         "New session",
 		tabPrefix + "0":   "Window 1. Click to show it",
 		closePrefix + "1": "Close window 2",
 		idNewWindow:       "New window",
@@ -317,11 +321,11 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 
 	// A tooltip of the window row shows under the row. It has no border and no title, so it is not a menu.
 	tip, lines := r.tooltip(idNewWindow)
-	assert.Contains(t, lines[1], " "+tip+" ")
+	assert.Contains(t, lines[topRows], " "+tip+" ")
 	assert.NotContains(t, strings.Join(lines, "\n"), "╭", "a tooltip has no box around it")
 	x, _ := r.at(idNewWindow)
 	theme := r.client.View().Theme()
-	drawn := r.frame().At(x+1, 1).Style
+	drawn := r.frame().At(x+1, topRows).Style
 	assert.Equal(t, theme["tooltip"], drawn.Bg)
 	assert.Equal(t, theme["tooltipText"], drawn.Fg)
 	assert.NotEqual(t, theme["menu"], theme["tooltip"], "a tooltip does not take the surface of a menu")
