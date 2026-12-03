@@ -35,6 +35,8 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
 
+design/top-bar/README.md — the design canvas for the window row: groups, windows and pane tabs. Not built yet.
+
 skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, resync, ssh masters, save and restore, mirrors, and the tmux facts the code relies on.
 
 ## Invariants
