@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -419,6 +420,33 @@ func (a authority) Detach() {
 	}
 	m.mu.Unlock()
 	go a.h.close()
+}
+
+// MirrorAll shows each tmux session of a host that no session of the multiplexer shows yet. It reaches the host
+// first, and waits for its list.
+func (m *Manager) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
+	names, err := m.Sessions(name)
+	if err != nil {
+		return nil, err
+	}
+	shown := set.New[string]()
+	for _, info := range mx.List() {
+		if info.Host == name {
+			shown.Add(info.Target)
+		}
+	}
+	var made []*mux.Session
+	for _, target := range names {
+		if shown.Contains(target) {
+			continue
+		}
+		s, err := m.Mirror(mx, name, target)
+		if err != nil {
+			return made, err
+		}
+		made = append(made, s)
+	}
+	return made, nil
 }
 
 // Sessions lists the tmux sessions on a host, but for the gmux keeps its own

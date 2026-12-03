@@ -164,7 +164,7 @@ func (c *Client) hostsItems() []menuItem {
 	for _, name := range c.hosts.Names() {
 		items = append(items, submenu(c.hosts.Describe(name), c.hostItems(name)))
 	}
-	return append(items, item("Add a host…", "host-form"))
+	return append(items, item("Connect to a host…", "host-open"), item("Add a host…", "host-form"))
 }
 
 // newSessionOn starts a session whose first program runs on a host, and shows it.

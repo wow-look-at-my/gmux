@@ -19,6 +19,7 @@ var menuFor = map[string]string{
 	"host connect":    "Hosts › a host › Connect again",
 	"host disconnect": "Hosts › a host › Disconnect",
 	"host list":       "Hosts",
+	"host mirror":     "Hosts › Connect to a host…, and Hosts › a host › Show everything on",
 	"host remove":     "Hosts › a host › Forget",
 	"pane float":      "Pane › Float a new pane",
 	"pane move":       "Pane › Move to",

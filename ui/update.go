@@ -63,6 +63,8 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		c.notified(p, msg)
 	case remoteSessionsMsg:
 		c.remoteSessions(p, msg)
+	case mirroredMsg:
+		c.mirrored(p, msg)
 	case remoteListMsg:
 		c.remoteListed(p, msg)
 	case closeMsg:
@@ -71,11 +73,27 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 	return false
 }
 
-// ended ends the client with its session. The other sessions stay, and the client does not move to one.
+// ended moves the client off a session that ended, to the session made before it, or else the one after. The
+// window row shows the windows of them all, so the last window of one session is a tab like any other. The
+// client ends with the last session.
 func (c *Client) ended(p *tml.Program, s *mux.Session) {
-	if s == c.session {
-		c.quit(p, SessionEnded)
+	if s != c.session {
+		return
 	}
+	var next *mux.Session
+	for _, info := range c.mux.List() {
+		if info.ID > s.ID && next != nil {
+			break
+		}
+		if found := c.sessionByID(info.ID); found != nil && found != s {
+			next = found
+		}
+	}
+	if next == nil {
+		c.quit(p, SessionEnded)
+		return
+	}
+	c.show(next)
 }
 
 // key routes one key press.
@@ -225,9 +243,8 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 			return
 		}
 		// The wheel over the window row turns through the windows.
-		if event.ID == "session" || event.ID == idMore || event.ID == "bar-windows" ||
-			strings.HasPrefix(event.ID, tabPrefix) || strings.HasPrefix(event.ID, closePrefix) {
-			c.mux.StepWindow(c.session, event.Delta)
+		if onWindowRow(event.ID) {
+			c.stepWindow(event.Delta)
 		}
 	case tml.Menu:
 		c.contextMenu(p, event)

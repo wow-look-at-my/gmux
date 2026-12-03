@@ -47,7 +47,7 @@ func TestEachPaneHasARowOfTabs(t *testing.T) {
 	r := newTabbedRig(t, 80, 24)
 	first := r.mux.ActivePane(r.session)
 	windows, _ := r.bars()
-	assert.NotContains(t, windows, "1:", "the row over the window names no window while the session has one")
+	assert.Regexp(t, `1:\S+ ×  \+`, windows, "the row over the window has the tab of the one window, and the cell that adds one")
 	assert.Contains(t, r.window()[0], "sh ×", "the pane's first row is its tabs")
 	assert.Contains(t, r.window()[0], "+")
 	assert.Equal(t, 21, first.Info().Rows, "the terminal is under the row of tabs")

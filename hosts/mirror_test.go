@@ -81,6 +81,37 @@ func TestAMirrorShowsATmuxSessionAsItIs(t *testing.T) {
 	})
 }
 
+func TestEverySessionOfAHostShowsAtOnce(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		manager := newManager(t, srv, "one", 0)
+		m := newMux(t, manager)
+
+		made, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, made, 2, "the session gmux keeps its own programs in is not shown")
+		var targets []string
+		for _, info := range m.List() {
+			assert.Equal(t, "t", info.Host)
+			targets = append(targets, info.Target)
+		}
+		assert.ElementsMatch(t, []string{"work", "logs"}, targets)
+
+		// A second ask shows only what came since.
+		again, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		assert.Empty(t, again)
+		srv.Must("new-session", "-d", "-s", "late", "cat")
+		again, err = manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, again, 1)
+		info, _ := m.Info(again[0])
+		assert.Equal(t, "late", info.Target)
+	})
+}
+
 func TestAMirrorEndsWithItsTmuxSession(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

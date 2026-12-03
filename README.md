@@ -48,7 +48,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 - `+` after a pane's tabs adds a tab there. `×` on a tab closes it. A tab of a program on another host names the host.
 - Drag a tab onto another pane's tabs to move it there. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
-- A session with more than one window shows a tab for each window on the window row, and a `+` that adds a window.
+- The window row shows a tab for each window of every session, and a `+` that adds a window. A session only groups its windows: a click on any tab shows that window, and next and previous go along the whole row.
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
@@ -136,6 +136,7 @@ gmux host list                            # how each host is reached, and its li
 gmux session list --host web              # the tmux sessions already on web
 gmux session list -a                      # every session here, then those of each host that is up
 gmux session attach --host web -t work    # show one with tmux's own windows and splits
+gmux host mirror web                      # show every tmux session web has, on the window row
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
@@ -143,6 +144,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
+- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every tmux session that host has. Their windows join the window row.
 - The sessions menu (`ctrl+b s`) lists the tmux sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
 
 ## Platforms

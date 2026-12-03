@@ -62,8 +62,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A pane can show in several windows (`mux/share.go`). `Pane.windows` lists them, its own first, and is replaced under `Mux.mu`, not changed in place: the pane's goroutines read it with no lock. Code that reads `Pane.window` holds `Mux.mu`.
 - A place of the tree holds one pane or several (`mux/tabs.go`). The tree names the pane the place shows. `Window.stacks` holds the others, and `Window.hidden` reports one. Code that walks the tree sees one pane for each place.
 - A tiled pane keeps `mux.Config.TabRows` rows over its terminal for the tabs of its place. The server sets it from `ui.TabRows`. A mirror takes the rows its host reports, and a mirror of tmux has none. `Session.inside` is the one place that turns the cells of a place into the size of a terminal.
-- A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row shows window tabs only while the session has several windows or no pane tabs.
-- A tab moves with `Mux.MoveTab`: among the tabs of a place, or to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
+- A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row always shows a tab for each window. The cell that adds one.- A tab moves with `Mux.MoveTab`: among the tabs of a place. Otherwise, the cell moves to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
@@ -83,6 +82,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A colour a program sets is its pane's (`vt/palette.go`). The pane's widget draws it as a true colour, and the palette of the terminal around gmux stays as it is.
 - Only a terminal says what the clipboard holds. A program's question waits in its pane (`mux/clipboard.go`). Every client asks its terminal (`ui/clipboard.go`). The first answer is the program's. gmux never answers from what it copied itself.
 - A session fits the smallest client that counts (`Mux.fit`). A client stops counting when it is `Config.Idle` behind the newest input of the session, or after a `Mux.Claim` by another client. A client reports input with `Mux.Input`. No timer runs: only input or an attach changes who counts.
+- The window row has the windows of every session (`ui/row.go`), numbered along the row. A tab of the session on screen is `tab-N`, and one of another session is `far-SESSION-N`. A client whose session ends moves to another, and ends with the last.
+- `Hosts.MirrorAll` shows each tmux session of a host that no session shows yet. "Connect to a host…" and `gmux host mirror` call it.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 

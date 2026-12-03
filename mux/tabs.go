@@ -140,8 +140,11 @@ func (w *Window) syncTabs() {
 					w.fit(p, cols, rows)
 				}
 			}
-			p.visible.Store(p.seen())
 		}
+	}
+	// Every pane, not only the panes of a stack: a pane that left a stack is in none.
+	for _, p := range w.panes {
+		p.visible.Store(p.seen())
 	}
 	if w.session.window() != w {
 		return

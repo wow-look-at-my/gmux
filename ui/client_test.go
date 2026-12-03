@@ -133,7 +133,7 @@ func TestDetachLeavesTheSessionRunning(t *testing.T) {
 	assert.Zero(t, info.Attached)
 }
 
-func TestTheClientLeavesWhenItsSessionEnds(t *testing.T) {
+func TestTheClientMovesOnWhenItsSessionEndsAndLeavesWithTheLast(t *testing.T) {
 	r := newRig(t, 80, 12)
 	other, err := r.mux.NewSession(mux.SessionOptions{Name: "other"})
 	require.NoError(t, err)
@@ -145,15 +145,18 @@ func TestTheClientLeavesWhenItsSessionEnds(t *testing.T) {
 	assert.Same(t, r.session, r.client.Session(), "another session ending changes nothing")
 	assert.False(t, r.client.quitting)
 
-	// Closing the last tab ends the session, and the client ends with it though another session runs.
+	// Closing the last window of a session ends it, and the client moves to the session that is left.
 	r.mux.KillWindow(r.session, 0)
 	r.eventually(func() bool { _, alive := r.mux.Info(r.session); return !alive }, "the session never ended")
 	r.send(endedMsg{session: r.session})
+	assert.False(t, r.client.quitting)
+	assert.Same(t, other, r.client.Session())
+
+	// The client ends with the last session.
+	r.mux.KillSession(other)
+	r.send(endedMsg{session: other})
 	assert.True(t, r.client.quitting)
 	assert.Equal(t, SessionEnded, r.client.Outcome())
-	assert.Same(t, r.session, r.client.Session(), "the client does not move to the session that is left")
-	_, alive := r.mux.Info(other)
-	assert.True(t, alive)
 }
 
 func TestTheServerClosingEndsTheClient(t *testing.T) {

@@ -241,6 +241,9 @@ func (c *Client) sessionItems() []menuItem {
 	items = append(items, c.remoteItems()...)
 	items = append(items, item("New session", "new-session"))
 	items = append(items, c.onHost("new-session")...)
+	if c.hosts != nil {
+		items = append(items, item("Connect to a host…", "host-open"))
+	}
 	return append(items,
 		item("Rename this session…", "rename-session"),
 		item("Size to this terminal", "fit-session"),
@@ -259,12 +262,12 @@ func (c *Client) stopItems() []menuItem {
 	return items
 }
 
-// windowList lists every window of the session.
+// windowList lists every window of the window row.
 func (c *Client) windowList(where spot) {
-	info, _ := c.mux.Info(c.session)
-	items := make([]menuItem, 0, len(info.Windows))
-	for _, w := range info.Windows {
-		items = append(items, item(tabLabel(w)+tabMark(w), actSelect+strconv.Itoa(w.Index)))
+	windows := c.rowWindows()
+	items := make([]menuItem, 0, len(windows))
+	for _, r := range windows {
+		items = append(items, item(r.label()+tabMark(r.window), r.selects()))
 	}
 	c.openMenu("windows", where, items)
 }

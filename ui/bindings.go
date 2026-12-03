@@ -128,13 +128,19 @@ func (c *Client) act(p *tml.Program, action string) {
 	if c.anchored {
 		where = under(c.anchorX, c.anchorY)
 	}
+	if then, ok := c.actRow(name, arg); ok {
+		if then != "" {
+			c.act(p, then)
+		}
+		return
+	}
 	switch name {
 	case "new-window":
 		c.report(p, c.mux.NewWindow(s, mux.Spawn{}))
 	case "select-window":
 		c.mux.SelectWindow(s, number(arg))
 	case "step-window":
-		c.mux.StepWindow(s, number(arg))
+		c.stepWindow(number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
 	case "kill-window", "really-kill-window":

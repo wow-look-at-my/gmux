@@ -38,6 +38,8 @@ const (
 	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
 	OpRemoteSessions = "remote-sessions"
 	OpMirror         = "mirror"
+	// OpMirrorAll shows every tmux session of Host that no session shows yet. Output names the new sessions.
+	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
 	OpControl = "control"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
