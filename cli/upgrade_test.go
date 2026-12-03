@@ -52,6 +52,9 @@ func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	h := newHarness(t)
 	h.version = "52"
 	next := h.replacing("54")
+	// A program that starts stands in for the next gmux: the test puts a server of its own in its place.
+	starts, err := executable()
+	require.NoError(t, err)
 	// The harness's binary says it is release 53, so its attach follows a server of another release.
 
 	h.ok("session", "new", "-d", "-s", "live")
@@ -85,7 +88,7 @@ func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	require.NotSame(t, old, second)
 
 	// An upgrade under an attached terminal: the terminal shows its session again by itself.
-	_, err = server.Ask(h.socket, server.Request{Op: server.OpUpgrade, Exe: "/bin/true"})
+	_, err = server.Ask(h.socket, server.Request{Op: server.OpUpgrade, Exe: starts})
 	require.NoError(t, err)
 	var third *server.Server
 	select {
