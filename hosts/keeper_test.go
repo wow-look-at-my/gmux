@@ -69,7 +69,9 @@ func TestLookingAtAHostMakesNothingThere(t *testing.T) {
 		require.Len(t, status, 1)
 		assert.Equal(t, 2, status[0].Mirrors)
 		assert.Zero(t, status[0].Programs)
-		assert.Contains(t, manager.Describe("t"), "· connected · 2 mirrors")
+		require.Eventually(t, func() bool { return strings.HasSuffix(manager.Describe("t"), "· connected · 2 mirrors") }, wait, tick,
+			"the host's line is %q", manager.Describe("t"))
+		assert.Contains(t, manager.Describe("t"), "· tmux ", "the line names the version of tmux there")
 		assert.NotContains(t, manager.Describe("t"), "program")
 
 		// The menus ask a host that is up for its sessions again, and that makes nothing either.

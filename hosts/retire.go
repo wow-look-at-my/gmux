@@ -10,7 +10,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
-// idle reports whether a keeper keeps nothing for this server: no program.
+// idle reports a keeper with no program, no end to deliver and no orphan. The caller holds the host's lock.
 func (h *host) idle() bool {
 	return h.mirror == nil && len(h.remotes) == 0 && len(h.kills) == 0 && len(h.orphans) == 0
 }

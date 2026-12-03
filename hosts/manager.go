@@ -322,7 +322,10 @@ func (m *Manager) Describe(name string) string {
 		// A host with mirrors only shows a mirror's link, one that is up when there is one.
 		h = l.mirrors[0]
 		for _, mirror := range l.mirrors {
-			if mirror.link.State().Phase == link.Up {
+			mirror.mu.Lock()
+			up := mirror.state.Phase == link.Up && mirror.ready
+			mirror.mu.Unlock()
+			if up {
 				h = mirror
 				break
 			}
@@ -338,7 +341,7 @@ func (m *Manager) Describe(name string) string {
 		parts = append(parts, "zstd")
 	}
 	message := h.state.Message
-	if h.state.Phase == link.Up && !h.ready {
+	if h.state.Phase == link.Up && !h.ready && h.mirror == nil {
 		// A link that is up still finds its programs again before they take keys.
 		message = "finding its programs"
 	}
