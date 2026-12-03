@@ -105,6 +105,10 @@ func (n *node) cells(r Rect) Cell {
 	if n.isLeaf() {
 		return Cell{X: r.X, Y: r.Y, W: r.W, H: r.H, ID: n.id}
 	}
+	if n.isTabs() {
+		// A layout in cells has no tabs: the tab that shows stands for the place, row of tabs and all.
+		return n.kids[n.shown].cells(r)
+	}
 	a, _, b, _, _ := n.parts(r)
 	c := Cell{X: r.X, Y: r.Y, W: r.W, H: r.H, Dir: n.dir}
 	for _, kid := range []Cell{n.a.cells(a), n.b.cells(b)} {

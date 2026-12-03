@@ -63,8 +63,6 @@ type Window struct {
 	size layout.Rect
 	// floats are the panes over the tiled ones, the front one last.
 	floats []floating
-	// stacks names the place of each tiled pane that shares its place with others. See tabs.go.
-	stacks map[layout.ID]*stack
 
 	// activity is set by output in a window nobody looks at.
 	activity atomic.Bool
@@ -446,11 +444,12 @@ func (w *Window) arrange() {
 	if w.zoomed {
 		w.frame = layout.Frame{Area: area, Panes: []layout.Placed{{ID: w.active, Rect: area}}}
 	} else {
+		w.tree.TabRows = w.session.tabRows
 		w.frame = w.tree.Layout(area)
 	}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			cols, rows := w.session.inside(placed.Rect, w.tabbed(placed.ID))
+			cols, rows := w.session.inside(placed.Rect)
 			w.fit(p, cols, rows)
 		}
 	}
@@ -458,14 +457,10 @@ func (w *Window) arrange() {
 	w.syncTabs()
 }
 
-// inside is the size of the terminal of a tiled pane that takes some cells:
-// the cells less the gutter and the row of tabs.
-func (s *Session) inside(r layout.Rect, tabbed bool) (cols, rows int) {
-	rows = r.H
-	if tabbed && rows > s.tabRows {
-		rows -= s.tabRows
-	}
-	return max(1, r.W-s.gutter), max(1, rows)
+// inside is the size of the terminal of a tiled pane that takes some cells: the cells less the gutter. The row of
+// tabs over a pane is no part of its cells.
+func (s *Session) inside(r layout.Rect) (cols, rows int) {
+	return max(1, r.W-s.gutter), max(1, r.H)
 }
 
 // fit sizes a pane's terminal to its place in this window.
@@ -503,10 +498,9 @@ func (p *Pane) refit() {
 // cells is the size of a pane's terminal at its place in the window, from the last layout. The caller holds the
 // lock.
 func (w *Window) cells(p *Pane) (cols, rows int, ok bool) {
-	// A pane behind another tab has the place of the pane in front.
 	id := layout.ID(p.ID)
-	if r, placed := w.frame.Pane(w.shownOf(id)); placed && !r.Empty() {
-		cols, rows := w.session.inside(r, w.tabbed(id))
+	if r, placed := w.frame.Pane(id); placed && !r.Empty() {
+		cols, rows := w.session.inside(r)
 		return cols, rows, true
 	}
 	if i := w.floatAt(id); i >= 0 && !w.zoomed {

@@ -13,6 +13,8 @@ type splitGeom struct {
 type pass struct {
 	f      Frame
 	splits map[*node]splitGeom
+	// outer is each pane on screen with the rows of tabs right over it, for the move of the focus.
+	outer map[ID]Rect
 }
 
 func span(r Rect, d Dir) int {
@@ -72,29 +74,58 @@ func (n *node) parts(r Rect) (a, div, b Rect, first int, room bool) {
 	return a, div, b, first, true
 }
 
-func (p *pass) lay(t *Tree, n *node, r Rect) {
-	if n.isLeaf() {
+// body is where a set of tabs puts the tab that shows, and the row of its tabs over it. A place too short for
+// both has no row of tabs.
+func (t *Tree) body(r Rect) (bar, body Rect) {
+	if t.TabRows <= 0 || r.H <= t.TabRows || r.W <= 0 {
+		return Rect{}, r
+	}
+	return Rect{r.X, r.Y, r.W, t.TabRows}, Rect{r.X, r.Y + t.TabRows, r.W, r.H - t.TabRows}
+}
+
+// lay places n in r. behind is set under a tab that does not show: its panes get their size and draw nothing.
+// over is the rows of tabs that lie right over r.
+func (p *pass) lay(t *Tree, n *node, r Rect, behind bool, over int) {
+	switch {
+	case n.isLeaf():
+		if behind {
+			p.f.Behind = append(p.f.Behind, Placed{ID: n.id, Rect: r})
+			return
+		}
 		p.f.Panes = append(p.f.Panes, Placed{ID: n.id, Rect: r})
-		return
+		p.outer[n.id] = Rect{r.X, r.Y - over, r.W, r.H + over}
+	case n.isTabs():
+		bar, body := t.body(r)
+		if !behind && !bar.Empty() {
+			b := Bar{Rect: bar, Shown: n.kids[n.shown].id}
+			for _, kid := range n.kids {
+				b.Tabs = append(b.Tabs, kid.id)
+			}
+			p.f.Bars = append(p.f.Bars, b)
+		}
+		for i, kid := range n.kids {
+			p.lay(t, kid, body, behind || i != n.shown, over+bar.H)
+		}
+	default:
+		a, div, b, first, room := n.parts(r)
+		p.splits[n] = splitGeom{rect: r, first: first, room: room}
+		if room && !behind {
+			p.f.Dividers = append(p.f.Dividers, Divider{Rect: div, Dir: n.dir, Ref: Ref{t: t, n: n, gen: t.gen}})
+		}
+		second := over
+		if n.dir == Rows {
+			second = 0
+		}
+		p.lay(t, n.a, a, behind, over)
+		p.lay(t, n.b, b, behind, second)
 	}
-	a, div, b, first, room := n.parts(r)
-	if !room {
-		p.splits[n] = splitGeom{rect: r, first: first}
-		p.lay(t, n.a, a)
-		p.lay(t, n.b, b)
-		return
-	}
-	p.splits[n] = splitGeom{rect: r, first: first, room: true}
-	p.f.Dividers = append(p.f.Dividers, Divider{Rect: div, Dir: n.dir, Ref: Ref{t: t, n: n, gen: t.gen}})
-	p.lay(t, n.a, a)
-	p.lay(t, n.b, b)
 }
 
 func (t *Tree) place(area Rect) pass {
 	area.W = max(area.W, 0)
 	area.H = max(area.H, 0)
-	p := pass{f: Frame{Area: area}, splits: map[*node]splitGeom{}}
-	p.lay(t, t.root, area)
+	p := pass{f: Frame{Area: area}, splits: map[*node]splitGeom{}, outer: map[ID]Rect{}}
+	p.lay(t, t.root, area, false, 0)
 	return p
 }
 
@@ -153,7 +184,7 @@ func (t *Tree) resizeTarget(id ID, side Side) *node {
 	var fallback *node
 	for c := n; c.parent != nil; c = c.parent {
 		p := c.parent
-		if p.dir != dir {
+		if p.isTabs() || p.dir != dir {
 			continue
 		}
 		if fallback == nil {
@@ -203,14 +234,15 @@ func overlap(r, q Rect, side Side) int {
 
 // Neighbor returns the pane that focus moves to from id toward side.
 func (t *Tree) Neighbor(id ID, side Side, area Rect) (ID, bool) {
-	f := t.Layout(area)
-	r, ok := f.Pane(id)
+	p := t.place(area)
+	r, ok := p.outer[id]
 	if !ok || r.Empty() {
 		return 0, false
 	}
 	var best Placed
 	bestOv := 0
-	for _, q := range f.Panes {
+	for _, placed := range p.f.Panes {
+		q := Placed{ID: placed.ID, Rect: p.outer[placed.ID]}
 		if q.ID == id || q.Rect.Empty() || !adjacent(r, q.Rect, side) {
 			continue
 		}

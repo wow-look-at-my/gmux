@@ -8,24 +8,30 @@ import (
 	"fmt"
 	"slices"
 
-	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
-// stack is the panes of one place, in the order of their tabs. A pane alone in its place has no stack.
-type stack struct {
-	ids []layout.ID
-	// shown is the pane of the stack that is in the split tree.
-	shown layout.ID
-}
-
-// TabView is one tab of a place on screen.
+// TabView is one tab of a row of tabs on screen.
 type TabView struct {
+	// ID names the tab: a pane's id, or the id of a group, which is below zero.
+	ID layout.ID
+	// Pane is the tab's pane. A group has the pane that stands for it.
 	Pane *Pane
-	// Shown is set on the tab whose pane the place shows.
+	// Panes is how many panes the tab holds.
+	Panes int
+	// Shown is set on the tab that its row shows.
 	Shown bool
 	// Activity and Bell are set by output and by a bell in a pane behind another tab.
 	Activity, Bell bool
+}
+
+// Group reports whether the tab holds more than a pane.
+func (t TabView) Group() bool { return layout.Group(t.ID) }
+
+// BarView is one row of tabs on screen. A row can lie inside a tab of another row.
+type BarView struct {
+	Rect layout.Rect
+	Tabs []TabView
 }
 
 // Place says where a moved tab goes, counted from the pane it is let go on.
@@ -40,86 +46,58 @@ const (
 	PlaceDown
 )
 
-// stackOf is the panes of the place that holds a tiled pane, in tab order. The caller holds the lock.
-func (w *Window) stackOf(id layout.ID) []layout.ID {
-	if st := w.stacks[id]; st != nil {
-		return st.ids
+// split is the direction and the side of a place that is no tab.
+func (p Place) split() (dir layout.Dir, before bool) {
+	dir, before = layout.Columns, p == PlaceLeft || p == PlaceUp
+	if p == PlaceUp || p == PlaceDown {
+		dir = layout.Rows
 	}
-	return []layout.ID{id}
+	return dir, before
 }
 
-// shownOf is the pane the place of a tiled pane shows. The caller holds the lock.
-func (w *Window) shownOf(id layout.ID) layout.ID {
-	if st := w.stacks[id]; st != nil {
-		return st.shown
-	}
-	return id
-}
+// tabbed reports whether a tiled pane is one tab of several. The caller holds the lock.
+func (w *Window) tabbed(id layout.ID) bool { return w.tree.Tabbed(id) }
 
-// tabbed reports whether the place of a tiled pane holds several panes, and so keeps a row for their tabs.
-func (w *Window) tabbed(id layout.ID) bool { return w.stacks[id] != nil }
+// hidden reports whether a pane is behind another tab, at any depth. The caller holds the lock.
+func (w *Window) hidden(id layout.ID) bool { return w.tree.Hidden(id) }
 
-// hidden reports whether a pane is behind another tab of its place. The caller holds the lock.
-func (w *Window) hidden(id layout.ID) bool {
-	st := w.stacks[id]
-	return st != nil && st.shown != id
-}
-
-// showTab brings a pane to the front of its place. The focus follows when the place had it. The caller holds the
-// lock.
+// showTab brings a pane or a group to the front of every row of tabs over it. The focus follows when it goes
+// behind a tab. The caller holds the lock.
 func (w *Window) showTab(id layout.ID) {
-	st := w.stacks[id]
-	if st == nil || st.shown == id {
+	if !w.tree.Hidden(id) {
 		return
 	}
-	old := st.shown
-	w.tree.Rename(old, id)
-	st.shown = id
-	if w.active == old {
-		w.active = id
+	w.tree.Show(id)
+	face := w.tree.Face(id)
+	if w.tree.Hidden(w.active) {
+		w.active = face
 	}
-	if w.previous == old {
-		w.previous = id
+	if w.tree.Hidden(w.previous) {
+		w.previous = face
 	}
 }
 
-// addTab puts a pane among the tabs of a tiled pane's place, at an index, or at the end for a negative one. The
-// caller holds the lock.
-func (w *Window) addTab(target, id layout.ID, index int) {
-	st := w.stacks[target]
-	if st == nil {
-		st = &stack{ids: []layout.ID{target}, shown: target}
-		if w.stacks == nil {
-			w.stacks = map[layout.ID]*stack{}
-		}
-		w.stacks[target] = st
-	}
-	if index < 0 || index > len(st.ids) {
-		index = len(st.ids)
-	}
-	st.ids = slices.Insert(st.ids, index, id)
-	w.stacks[id] = st
-}
-
-// dropTab takes a pane out of the tabs of its place. It reports false for a pane alone in its place, which the
-// split tree holds by itself. The place shows the tab beside a shown pane that leaves. The caller holds the lock.
+// dropTab takes a pane out of the tabs it is one of. It reports false for a pane that is no tab, which a split or
+// the window holds. The row shows the tab beside a shown pane that leaves. The caller holds the lock.
 func (w *Window) dropTab(id layout.ID) bool {
-	st := w.stacks[id]
-	if st == nil {
+	tabs, shown := w.tree.Tabs(id)
+	if len(tabs) < 2 {
 		return false
 	}
-	at := slices.Index(st.ids, id)
-	if st.shown == id {
-		next := st.ids[max(0, at-1)]
-		if at == 0 {
-			next = st.ids[1]
-		}
-		w.showTab(next)
+	at := slices.Index(tabs, id)
+	next := tabs[max(0, at-1)]
+	if at == 0 {
+		next = tabs[1]
 	}
-	st.ids = slices.Delete(st.ids, at, at+1)
-	delete(w.stacks, id)
-	if len(st.ids) == 1 {
-		delete(w.stacks, st.ids[0])
+	w.tree.Remove(id)
+	if shown == id {
+		face := w.tree.Face(next)
+		if w.active == id {
+			w.active = face
+		}
+		if w.previous == id {
+			w.previous = face
+		}
 	}
 	return true
 }
@@ -127,25 +105,13 @@ func (w *Window) dropTab(id layout.ID) bool {
 // syncTabs sizes the panes behind the tabs to their places, and says which panes show. A pane that comes to the
 // front loses its marks. The caller holds the lock.
 func (w *Window) syncTabs() {
-	done := set.New[*stack]()
-	for _, st := range w.stacks {
-		if done.Contains(st) {
-			continue
-		}
-		done.Add(st)
-		for _, id := range st.ids {
-			p := w.panes[id]
-			if p == nil {
-				continue
-			}
-			if id != st.shown {
-				if cols, rows, ok := w.cells(p); ok {
-					w.fit(p, cols, rows)
-				}
-			}
+	for _, placed := range w.frame.Behind {
+		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
+			cols, rows := w.session.inside(placed.Rect)
+			w.fit(p, cols, rows)
 		}
 	}
-	// Every pane, not only the panes of a stack: a pane that left a stack is in none.
+	// Every pane, not only the panes behind a tab: a pane that left its tabs is behind none.
 	for _, p := range w.panes {
 		p.visible.Store(p.seen())
 	}
@@ -162,16 +128,47 @@ func (w *Window) syncTabs() {
 	}
 }
 
-// tabs describes the tabs of a tiled pane's place. The caller holds the lock.
+// tabView describes one tab. The caller holds the lock.
+func (w *Window) tabView(id, shown layout.ID) (TabView, bool) {
+	p := w.panes[w.tree.Face(id)]
+	if p == nil {
+		return TabView{}, false
+	}
+	under := w.tree.Under(id)
+	tab := TabView{ID: id, Pane: p, Panes: len(under), Shown: id == shown}
+	for _, member := range under {
+		if q := w.panes[member]; q != nil {
+			tab.Activity = tab.Activity || q.activity.Load()
+			tab.Bell = tab.Bell || q.belled.Load()
+		}
+	}
+	return tab, true
+}
+
+// tabs describes the tabs that a tiled pane is one of. A pane that is no tab is alone in the list. The caller
+// holds the lock.
 func (w *Window) tabs(id layout.ID) []TabView {
-	ids := w.stackOf(id)
+	ids, shown := w.tree.Tabs(id)
 	out := make([]TabView, 0, len(ids))
 	for _, member := range ids {
-		if p := w.panes[member]; p != nil {
-			out = append(out, TabView{
-				Pane: p, Shown: member == w.shownOf(id), Activity: p.activity.Load(), Bell: p.belled.Load(),
-			})
+		if tab, ok := w.tabView(member, shown); ok {
+			out = append(out, tab)
 		}
+	}
+	return out
+}
+
+// bars describes the rows of tabs of the last layout. The caller holds the lock.
+func (w *Window) bars() []BarView {
+	out := make([]BarView, 0, len(w.frame.Bars))
+	for _, b := range w.frame.Bars {
+		bar := BarView{Rect: b.Rect}
+		for _, member := range b.Tabs {
+			if tab, ok := w.tabView(member, b.Shown); ok {
+				bar.Tabs = append(bar.Tabs, tab)
+			}
+		}
+		out = append(out, bar)
 	}
 	return out
 }
@@ -192,8 +189,9 @@ func (s *Session) tabOwner(p *Pane) (*Window, layout.ID, error) {
 	return w, id, nil
 }
 
-// NewTab starts a program behind a new tab of a pane's place, and shows it. A nil pane is the pane in focus. A
-// mirror of a tmux session gets a new window, the nearest thing tmux has.
+// NewTab starts a program behind a new tab beside a pane, and shows it. A nil pane is the pane in focus. A pane
+// that is no tab yet becomes the first of its own tabs, wherever it is. A mirror of a tmux session gets a new
+// window, the nearest thing tmux has.
 func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -214,7 +212,7 @@ func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	}
 	cols, rows, ok := w.cells(w.panes[target])
 	if !ok {
-		cols, rows = s.inside(s.area(), true)
+		cols, rows = s.inside(s.area())
 	}
 	spawn = m.place(s, spawn)
 	p, err := m.startPane(w, spawn, cols, rows)
@@ -223,8 +221,8 @@ func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	}
 	id := layout.ID(p.ID)
 	w.panes[id] = p
-	ids := w.stackOf(target)
-	w.addTab(target, id, slices.Index(ids, w.shownOf(target))+1)
+	ids, shown := w.tree.Tabs(target)
+	w.tree.AddTab(target, id, slices.Index(ids, shown)+1)
 	w.showTab(id)
 	w.focus(id)
 	w.arrange()
@@ -236,21 +234,42 @@ func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 func (m *Mux) SelectTab(s *Session, p *Pane) {
 	m.change(s, func(w *Window) bool {
 		id := layout.ID(p.ID)
-		if w.panes[id] != p || (id == w.active && !w.hidden(id)) {
+		if w.panes[id] != p {
 			return false
 		}
-		if s.mirror != nil {
-			// The host of a mirror shows the tab, and reports it.
-			if n := s.number(p); n >= 0 {
-				s.mirror.Authority.SelectPane(paneKey(n))
-			}
-			return false
-		}
-		w.showTab(id)
-		w.focus(id)
-		w.arrange()
-		return true
+		return m.front(s, w, id)
 	})
+}
+
+// ShowTab shows a tab of the window on screen by its id, a pane's or a group's, and gives it the focus.
+func (m *Mux) ShowTab(s *Session, id layout.ID) {
+	m.change(s, func(w *Window) bool {
+		return w.tree.Has(id) && m.front(s, w, id)
+	})
+}
+
+// front shows a pane or a group and gives it the focus. It reports whether anything changed. The caller holds the
+// lock.
+func (m *Mux) front(s *Session, w *Window, id layout.ID) bool {
+	behind := w.hidden(id)
+	face := w.tree.Face(id)
+	if w.floatAt(id) >= 0 {
+		face = id
+	}
+	if face == w.active && !behind {
+		return false
+	}
+	if s.mirror != nil {
+		// The host of a mirror shows the tab, and reports it.
+		if n := s.number(w.panes[face]); n >= 0 {
+			s.mirror.Authority.SelectPane(paneKey(n))
+		}
+		return false
+	}
+	w.showTab(id)
+	w.focus(face)
+	w.arrange()
+	return true
 }
 
 // Tabbed reports whether the session's tiled panes have tabs. A mirror of a tmux session has none.
@@ -260,7 +279,17 @@ func (m *Mux) Tabbed(s *Session) bool {
 	return s.tabRows > 0
 }
 
-// StepTab shows the tab step places after the shown one, in the place of the pane in focus. It wraps at both ends.
+// row is the tabs nearest over the pane in focus, and the one that shows. The caller holds the lock.
+func (w *Window) row() (ids []layout.ID, shown layout.ID) {
+	at := w.tiled()
+	if tab := w.tree.Tab(at); w.tree.Tabbed(tab) {
+		at = tab
+	}
+	return w.tree.Tabs(at)
+}
+
+// StepTab shows the tab step places after the shown one, in the tabs nearest over the pane in focus. It wraps at
+// both ends.
 func (m *Mux) StepTab(s *Session, step int) {
 	m.mu.Lock()
 	w := s.window()
@@ -268,21 +297,19 @@ func (m *Mux) StepTab(s *Session, step int) {
 		m.mu.Unlock()
 		return
 	}
-	ids := w.stackOf(w.tiled())
+	ids, shown := w.row()
 	n := len(ids)
 	if n < 2 {
 		m.mu.Unlock()
 		return
 	}
-	at := slices.Index(ids, w.shownOf(w.tiled()))
-	next := w.panes[ids[((at+step)%n+n)%n]]
+	next := ids[((slices.Index(ids, shown)+step)%n+n)%n]
 	m.mu.Unlock()
-	if next != nil {
-		m.SelectTab(s, next)
-	}
+	m.ShowTab(s, next)
 }
 
-// Tab is the pane behind the tab at an index of the place in focus, or nil.
+// Tab is the pane behind the tab at an index of the tabs nearest over the pane in focus, or nil. A group gives
+// the pane that stands for it.
 func (m *Mux) Tab(s *Session, index int) *Pane {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -290,24 +317,33 @@ func (m *Mux) Tab(s *Session, index int) *Pane {
 	if w == nil {
 		return nil
 	}
-	ids := w.stackOf(w.tiled())
+	ids, _ := w.row()
 	if index < 0 || index >= len(ids) {
 		return nil
 	}
-	return w.panes[ids[index]]
+	return w.panes[w.tree.Face(ids[index])]
 }
 
-// MoveTab moves a pane of the window on screen to the place of another pane of it, or to a new place beside that
-// pane. With PlaceTab the pane goes among the target's tabs at an index, or at the end for a negative one. The
-// pane keeps its program, and takes the focus.
+// MoveTab moves a pane of the window on screen to the tabs of another pane of
+// it, or to a new place beside that pane. With PlaceTab the pane goes among
+// the target's tabs at an index, or at the end for a negative one.
 func (m *Mux) MoveTab(s *Session, p, target *Pane, place Place, index int) error {
+	if p == nil {
+		return errors.New("the pane is not in the window on screen")
+	}
+	return m.MoveGroup(s, layout.ID(p.ID), target, place, index)
+}
+
+// MoveGroup moves a tab of the window on screen by its id, a pane's or a group's, as MoveTab moves a pane. A group
+// moves whole: its splits and its own tabs stay as they are.
+func (m *Mux) MoveGroup(s *Session, id layout.ID, target *Pane, place Place, index int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	w, id, err := s.tabOwner(p)
-	if err != nil {
-		return err
+	w := s.window()
+	if w == nil {
+		return errors.New("the session has ended")
 	}
-	if p == nil || target == nil || w.panes[layout.ID(target.ID)] != target {
+	if target == nil || w.panes[layout.ID(target.ID)] != target || (w.panes[id] == nil && !w.tree.Has(id)) {
 		return errors.New("the pane is not in the window on screen")
 	}
 	to := layout.ID(target.ID)
@@ -318,131 +354,90 @@ func (m *Mux) MoveTab(s *Session, p, target *Pane, place Place, index int) error
 		if s.mirror.Tabs == nil {
 			return errors.New("tmux owns the panes of a mirrored session, and tmux has no tabs")
 		}
-		a, b := s.number(p), s.number(target)
+		a, b := s.number(w.panes[id]), s.number(target)
 		if a >= 0 && b >= 0 {
 			s.mirror.Tabs.MoveTab(paneKey(a), paneKey(b), place, index)
 		}
 		return nil
 	}
-	same := slices.Contains(w.stackOf(to), id)
-	if place == PlaceTab {
-		if same {
-			// The tab moves along its own row.
-			st := w.stacks[id]
-			if st == nil {
-				return nil
-			}
-			from := slices.Index(st.ids, id)
-			if index < 0 || index >= len(st.ids) {
-				index = len(st.ids) - 1
-			}
-			st.ids = slices.Insert(slices.Delete(st.ids, from, from+1), index, id)
-			w.showTab(id)
-			w.focus(id)
-			w.arrange()
-			m.emit(Event{Kind: Changed, Session: s})
+	dir, before := place.split()
+	moved := false
+	switch {
+	case w.floatAt(id) >= 0:
+		// A floating pane takes a place among the tiled ones.
+		if place == PlaceTab {
+			moved = w.tree.AddTab(to, id, index)
+		} else {
+			moved = w.tree.Split(to, dir, id, before)
+		}
+		if moved {
+			w.dropFloat(id)
+		}
+	case place == PlaceTab:
+		if moved = w.tree.MoveTab(id, to, index); !moved && id == to {
 			return nil
 		}
-	} else if same && len(w.stackOf(to)) == 1 {
-		return errors.New("the pane is alone in its place")
-	}
-	// The target is the pane its place shows once the moved pane has left.
-	if same && w.shownOf(to) == id || to == id {
-		for _, other := range w.stackOf(id) {
-			if other != id {
-				to = other
-				break
-			}
-		}
-	}
-	if err := w.lift(id); err != nil {
-		return err
-	}
-	to = w.shownOf(to)
-	switch place {
-	case PlaceTab:
-		w.addTab(to, id, index)
-		w.showTab(id)
 	default:
-		dir, before := layout.Columns, place == PlaceLeft || place == PlaceUp
-		if place == PlaceUp || place == PlaceDown {
-			dir = layout.Rows
+		if moved = w.tree.MoveSplit(id, to, dir, before); !moved && id == to {
+			return errors.New("the pane is alone in its place")
 		}
-		if !w.tree.Split(to, dir, id, before) {
-			return fmt.Errorf("the pane %d has no place to split", to)
-		}
+	}
+	if !moved {
+		return fmt.Errorf("the pane %d has no place to take the tab", to)
 	}
 	w.zoomed = false
-	w.focus(id)
+	w.tree.Show(id)
+	w.focus(w.tree.Face(id))
+	if w.tree.Hidden(w.previous) {
+		w.previous = w.active
+	}
 	w.arrange()
 	m.emit(Event{Kind: Changed, Session: s})
 	return nil
 }
 
-// lift takes a pane out of its place and keeps it in the window, for a move. The caller holds the lock.
-func (w *Window) lift(id layout.ID) error {
-	switch {
-	case w.dropFloat(id):
-	case w.dropTab(id):
-	case w.tree.Len() < 2:
-		return errors.New("a window keeps one tiled pane")
-	default:
-		if w.active == id {
-			w.active = w.tree.Next(id, 1)
-		}
-		w.tree.Remove(id)
-	}
-	if w.previous == id {
-		w.previous = w.active
-	}
-	return nil
-}
-
-// SavedStack is the panes of one place written out, in tab order. The first is the one the place shows.
+// SavedStack is the tabs of one place written out, in tab order.
 type SavedStack struct {
 	Shown layout.ID   `json:"shown"`
 	Tabs  []layout.ID `json:"tabs"`
 }
 
-// savedStacks writes out the places of a window that hold several panes. The caller holds the lock.
+// savedStacks writes out the rows of tabs on screen whose tabs are all panes. The caller holds the lock.
 func (w *Window) savedStacks() []SavedStack {
 	var out []SavedStack
 	for _, id := range w.tree.Panes() {
-		if st := w.stacks[id]; st != nil {
-			out = append(out, SavedStack{Shown: st.shown, Tabs: slices.Clone(st.ids)})
+		ids, shown := w.tree.Tabs(id)
+		if len(ids) < 2 || shown != id || slices.ContainsFunc(ids, layout.Group) {
+			continue
 		}
+		out = append(out, SavedStack{Shown: shown, Tabs: slices.Clone(ids)})
 	}
 	return out
 }
 
-// setStacks gives a window the places that hold several panes. A pane the window does not have, one the tree holds
-// by itself, and one a place already holds are left out. The caller holds the lock.
+// setStacks puts panes behind the tabs of panes the tree holds. A pane the window does not have, one the tree holds
+// already, and a floating one are left out. The caller holds the lock.
 func (w *Window) setStacks(saved []SavedStack, relabel func(layout.ID) (layout.ID, bool)) {
-	w.stacks = nil
 	for _, s := range saved {
 		shown, ok := relabel(s.Shown)
-		if !ok || !w.tree.Has(shown) || w.stacks[shown] != nil {
+		if !ok || !w.tree.Has(shown) || w.tree.Tabbed(shown) {
 			continue
 		}
-		st := &stack{shown: shown}
+		var order []layout.ID
 		for _, old := range s.Tabs {
 			id, ok := relabel(old)
-			behind := ok && w.panes[id] != nil && !w.tree.Has(id) && w.stacks[id] == nil && w.floatAt(id) < 0
-			if (id == shown || behind) && !slices.Contains(st.ids, id) {
-				st.ids = append(st.ids, id)
+			behind := ok && w.panes[id] != nil && !w.tree.Has(id) && w.floatAt(id) < 0
+			if (id == shown || behind) && !slices.Contains(order, id) {
+				order = append(order, id)
 			}
 		}
-		if !slices.Contains(st.ids, shown) {
-			st.ids = append([]layout.ID{shown}, st.ids...)
+		if !slices.Contains(order, shown) {
+			order = append([]layout.ID{shown}, order...)
 		}
-		if len(st.ids) < 2 {
-			continue
-		}
-		if w.stacks == nil {
-			w.stacks = map[layout.ID]*stack{}
-		}
-		for _, id := range st.ids {
-			w.stacks[id] = st
+		for at, id := range order {
+			if id != shown {
+				w.tree.AddTab(shown, id, at)
+			}
 		}
 	}
 }

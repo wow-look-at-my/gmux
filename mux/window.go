@@ -19,9 +19,7 @@ type PaneView struct {
 	Typing bool
 	// Shared is set while other windows show the pane too.
 	Shared bool
-	// TabRows is the rows at the top of the pane that hold the tabs of its place: none for a pane alone in its place.
-	TabRows int
-	// Tabs are the panes of the pane's place, in order. A floating pane has none.
+	// Tabs are the tabs the pane is one of, in order. A pane that is no tab is alone in it, and a floating pane has none.
 	Tabs []TabView
 }
 
@@ -33,8 +31,10 @@ type WindowView struct {
 	Zoomed   bool
 	// Gutter is the columns at the right edge of each pane that its terminal does not use.
 	Gutter int
-	// TabRows is the rows at the top of each tiled pane that hold its tabs.
+	// TabRows is the rows a row of tabs takes.
 	TabRows int
+	// Bars are the rows of tabs on screen, an outer one before the ones inside it. A pane's rect has none in it.
+	Bars []BarView
 	// Floats are the panes over the tiled ones, the front one last. Each rect takes in the pane's frame.
 	Floats []PaneView
 }
@@ -50,19 +50,15 @@ func (m *Mux) View(s *Session) WindowView {
 	if w == nil {
 		return WindowView{}
 	}
-	view := WindowView{Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter}
+	view := WindowView{
+		Area: w.frame.Area, Dividers: w.frame.Dividers, Zoomed: w.zoomed, Gutter: s.gutter, TabRows: s.tabRows,
+		Bars: w.bars(),
+	}
 	for _, placed := range w.frame.Panes {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
-			rows := 0
-			if placed.Rect.H > s.tabRows {
-				view.TabRows = s.tabRows
-				if w.tabbed(placed.ID) {
-					rows = s.tabRows
-				}
-			}
 			view.Panes = append(view.Panes, PaneView{
 				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
-				Tabs: w.tabs(placed.ID), TabRows: rows,
+				Tabs: w.tabs(placed.ID),
 			})
 		}
 	}
@@ -386,7 +382,7 @@ func (m *Mux) takeOut(w *Window, p *Pane) (ended bool) {
 			w.previous = w.active
 		}
 		w.arrange()
-	} else if w.tree.Len() == 1 {
+	} else if len(w.tree.All()) == 1 {
 		// The last tiled pane went, and floating ones are left: the front one takes the window.
 		front := w.floats[len(w.floats)-1].id
 		w.floats = w.floats[:len(w.floats)-1]

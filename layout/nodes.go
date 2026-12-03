@@ -4,6 +4,8 @@
 
 package layout
 
+import "slices"
+
 // node is a leaf when it has no children. A split has a and b. A set of tabs has kids.
 type node struct {
 	parent *node
@@ -56,7 +58,7 @@ func (n *node) visible(out []ID) []ID {
 
 // find is the node with an id: a pane's leaf, or a group.
 func (n *node) find(id ID) *node {
-	if n.id == id && id != 0 {
+	if n.id == id && (n.isLeaf() || id < 0) {
 		return n
 	}
 	for _, kid := range n.children() {
@@ -105,17 +107,29 @@ func New(first ID) *Tree {
 	return &Tree{root: &node{id: first}}
 }
 
-// Len returns the number of panes, those behind a tab too.
+// Len returns the number of panes on screen.
 func (t *Tree) Len() int { return len(t.Panes()) }
 
-// Panes returns the pane IDs in tree order: depth first, first child first. A pane behind a tab is one of them.
-func (t *Tree) Panes() []ID { return t.root.leaves(nil) }
+// Panes returns the panes on screen in tree order: depth first, first child first.
+func (t *Tree) Panes() []ID { return t.root.visible(nil) }
 
-// Visible returns the panes on screen, in tree order.
-func (t *Tree) Visible() []ID { return t.root.visible(nil) }
+// All returns every pane, those behind a tab too, in tree order.
+func (t *Tree) All() []ID { return t.root.leaves(nil) }
 
 // Has reports whether the pane or the group id is in the tree.
 func (t *Tree) Has(id ID) bool { return t.root.find(id) != nil }
+
+// Nested reports whether a tab of the tree holds more than a pane.
+func (t *Tree) Nested() bool {
+	var nested func(n *node) bool
+	nested = func(n *node) bool {
+		if n.id < 0 {
+			return true
+		}
+		return slices.ContainsFunc(n.children(), nested)
+	}
+	return nested(t.root)
+}
 
 // Group reports whether an id names a tab that holds more than a pane.
 func Group(id ID) bool { return id < 0 }
@@ -244,16 +258,6 @@ func (t *Tree) detach(n *node) bool {
 	return true
 }
 
-// Split puts a split where target is, which holds target and a new pane added. added comes second unless before is
-// true. target is a pane or a group, and a split of a tab stays inside that tab.
-func (t *Tree) Split(target ID, dir Dir, added ID, before bool) bool {
-	at := t.root.find(target)
-	if at == nil || t.Has(added) {
-		return false
-	}
-	t.splitAt(at, dir, &node{id: added}, before)
-	return true
-}
 
 // AddTab makes a new pane a tab beside target, at an index among the tabs, or
 // at the end for a negative one. A target that is no tab yet becomes the
@@ -309,15 +313,6 @@ func (t *Tree) MoveTab(id, target ID, index int) bool {
 	return true
 }
 
-// MoveSplit moves a pane or a group to a side of target, as half of a new split there.
-func (t *Tree) MoveSplit(id, target ID, dir Dir, before bool) bool {
-	n, at := t.root.find(id), t.root.find(target)
-	if n == nil || at == nil || n == at || n.holds(at) || !t.detach(n) {
-		return false
-	}
-	t.splitAt(at, dir, n, before)
-	return true
-}
 
 // take gives the whole of another tree to this as a node, and leaves the
 // other empty. A group of the other tree gets an id of this tree once it has
@@ -359,17 +354,6 @@ func (t *Tree) GraftTab(target ID, o *Tree, index int) (ID, bool) {
 	return n.id, true
 }
 
-// GraftSplit puts the whole of another tree on a side of target, as half of a new split there.
-func (t *Tree) GraftSplit(target ID, dir Dir, o *Tree, before bool) bool {
-	at := t.root.find(target)
-	if at == nil || o == nil || o.root == nil || o == t {
-		return false
-	}
-	n := t.take(o)
-	t.splitAt(at, dir, n, before)
-	t.rename(n)
-	return true
-}
 
 // Prune takes a pane or a group out of the tree and returns it as a tree of its own.
 func (t *Tree) Prune(id ID) (*Tree, bool) {
@@ -514,7 +498,7 @@ func (t *Tree) Equalize() { equalize(t.root) }
 // Next returns the pane step positions after id among the panes on screen, with wrap-around. An id that is not on
 // screen gives the first pane.
 func (t *Tree) Next(id ID, step int) ID {
-	ids := t.Visible()
+	ids := t.Panes()
 	n := len(ids)
 	for i, v := range ids {
 		if v == id {
