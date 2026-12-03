@@ -38,8 +38,7 @@ type Options struct {
 	HostsFile string
 	// SSHConfig is the ssh config file whose hosts a user can pick a new pane's host from. Empty reads none.
 	SSHConfig string
-	// Exec runs a program in place of this process, for an upgrade. It returns only when it failed. Nil is the
-	// exec of the host.
+	// Exec runs a program in place of this process, for an upgrade. It returns only when it failed.
 	Exec func(argv, env []string) error
 	// Version is the release this server was built as. Empty is a build that is no release.
 	Version string

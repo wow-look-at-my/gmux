@@ -52,7 +52,7 @@ var (
 	terminal = func() client.Terminal { return client.Terminal{In: os.Stdin, Out: os.Stdout} }
 	// executable is the path of this program, which an upgrade names.
 	executable = os.Executable
-	start    = func(socket string) error {
+	start      = func(socket string) error {
 		exe, err := os.Executable()
 		if err != nil {
 			return err

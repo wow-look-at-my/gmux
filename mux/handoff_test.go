@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 func TestAHandoffCarriesTheProgramsToTheNextMultiplexer(t *testing.T) {
@@ -57,10 +58,10 @@ func TestAHandoffCarriesTheProgramsToTheNextMultiplexer(t *testing.T) {
 
 	// A new pane gets an id no carried pane has.
 	require.NoError(t, next.Split(back, 0, Spawn{}))
-	ids := map[int]bool{}
+	ids := set.New[int]()
 	for _, p := range next.Panes(back) {
-		assert.False(t, ids[p.Info().ID], "two panes have the id %d", p.Info().ID)
-		ids[p.Info().ID] = true
+		assert.False(t, ids.Contains(p.Info().ID), "two panes have the id %d", p.Info().ID)
+		ids.Add(p.Info().ID)
 	}
 }
 
