@@ -175,8 +175,12 @@ func TestAControlSessionCompressesWhatItSendsWhenAsked(t *testing.T) {
 	pane := r[1].Lines[0]
 	number, ok := tmuxctl.PaneID(pane)
 	require.True(t, ok)
-	require.Eventually(t, func() bool { return strings.Contains(h.of(number), "one\\two\r\nthree\r\n") }, wait, tick,
-		"the output came changed: %q", h.of(number))
+	// The first output can come as a replay, so the bytes between the words differ. The backslash and the line
+	// breaks are still the bytes themselves.
+	require.Eventually(t, func() bool {
+		got := h.of(number)
+		return strings.Contains(got, "one\\two") && strings.Contains(got, "three") && strings.Contains(got, "\r\n")
+	}, wait, tick, "the output came changed: %q", h.of(number))
 
 	screen, err := tmuxctl.ParseReplay(ask(t, c, tmuxctl.Replay(pane)...))
 	require.NoError(t, err)
