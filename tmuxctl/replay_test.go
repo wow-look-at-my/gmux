@@ -40,7 +40,7 @@ func TestOutputEscapesAndReadsBack(t *testing.T) {
 }
 
 func TestAReplayReadsBack(t *testing.T) {
-	screen, err := ParseReplay([]Result{{Lines: ReplayLines(80, 24, []byte("\x1b[0mhello\r\n"))}})
+	screen, err := ParseReplay([]Result{{Lines: ReplayLines(80, 24, []byte("\x1b[0mhello\r\n"), false)}})
 	require.NoError(t, err)
 	assert.Equal(t, Screen{Cols: 80, Rows: 24, Bytes: []byte("\x1b[0mhello\r\n")}, screen)
 	_, err = ParseReplay([]Result{{Err: true, Lines: []string{"no such pane"}}})

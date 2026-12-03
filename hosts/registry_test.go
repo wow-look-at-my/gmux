@@ -54,6 +54,11 @@ func TestTransport(t *testing.T) {
 	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "db"}, Host{Name: "db"}.Transport())
 	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "me@db"}, Host{Name: "db", Dest: "me@db"}.Transport())
 	assert.Equal(t, link.Transport{Kind: "local"}, Host{Name: "t", Kind: "local"}.Transport())
+	// A gmux host compresses the stream itself, so ssh is told not to.
+	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "db", Options: []string{"-o", "Compression=no"}},
+		Host{Name: "db", Gmux: true}.Transport())
+	assert.Equal(t, []string{"-o", "Compression=no", "-o", "ControlMaster=auto"},
+		Host{Name: "db", Gmux: true, OwnMaster: true}.Transport().Options[:4])
 	assert.Equal(t, link.Transport{Kind: "command", Argv: []string{"docker", "exec", "-i", "box"}},
 		Host{Name: "box", Kind: "command", Via: []string{"docker", "exec", "-i", "box"}}.Transport())
 }

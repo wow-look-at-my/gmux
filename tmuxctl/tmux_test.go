@@ -47,11 +47,16 @@ type live struct {
 	rec     *recorder
 }
 
-// pauses reports whether the test's tmux pauses a pane and takes client flags.
-func (l *live) pauses() bool {
+// version is the version of the test's tmux.
+func (l *live) version() string {
 	out, err := exec.Command(l.bin, "-V").Output()
 	require.NoError(l.t, err, l.bin)
-	return Pauses(strings.TrimPrefix(strings.TrimSpace(string(out)), "tmux "))
+	return strings.TrimPrefix(strings.TrimSpace(string(out)), "tmux ")
+}
+
+// pauses reports whether the test's tmux pauses a pane and takes client flags.
+func (l *live) pauses() bool {
+	return Pauses(l.version())
 }
 
 // flags sets flags on the test's client, on a tmux that has them.
@@ -187,7 +192,11 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 				Cmd{"display-message", "-p", "#{@word}"},
 			)
 			require.False(t, got[0].Err, got[0].Error())
-			assert.Equal(t, []string{word}, got[1].Lines, word)
+			stored := word
+			if strings.HasPrefix(l.version(), "3.4") {
+				stored = strings.ReplaceAll(word, "$H", `\$H`)
+			}
+			assert.Equal(t, []string{stored}, got[1].Lines, word)
 		}
 		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
 		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")

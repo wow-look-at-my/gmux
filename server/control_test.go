@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -154,6 +155,75 @@ func TestAControlSessionKeepsProgramsTheWayTmuxDoes(t *testing.T) {
 	// The connection keeps the server: the next program starts on it.
 	r = ask(t, c, tmuxctl.Cmd{"display-message", "-p", "still here"})
 	assert.Equal(t, []string{"still here"}, r[0].Lines)
+}
+
+func TestAControlSessionCompressesWhatItSendsWhenAsked(t *testing.T) {
+	_, path := startServer(t)
+	c, h := controlClient(t, path)
+
+	packed := make(chan bool, 1)
+	require.NoError(t, c.Pack(func(ok bool) { packed <- ok }))
+	require.True(t, <-packed)
+	r := ask(t, c, tmuxctl.PackCmd())
+	assert.True(t, r[0].Err, "a stream is compressed one time")
+
+	r = ask(t, c,
+		tmuxctl.Cmd{"set-option", "-t", "$0", "default-size", "70x15"},
+		tmuxctl.Cmd{"new-window", "-d", "-t", "$0:", "-P", "-F", "#{pane_id}", "-c", tmuxctl.Literal(t.TempDir()),
+			"--", "sh", "-c", `printf 'one\\two\nthree\n'; exec cat`},
+	)
+	require.False(t, r[1].Err, r[1].Error())
+	pane := r[1].Lines[0]
+	number, ok := tmuxctl.PaneID(pane)
+	require.True(t, ok)
+	// The first output can come as a replay, so the bytes between the words differ. The backslash and the line
+	// breaks are still the bytes themselves.
+	require.Eventually(t, func() bool {
+		got := h.of(number)
+		return strings.Contains(got, "one\\two") && strings.Contains(got, "three") && strings.Contains(got, "\r\n")
+	}, wait, tick, "the output came changed: %q", h.of(number))
+
+	screen, err := tmuxctl.ParseReplay(ask(t, c, tmuxctl.Replay(pane)...))
+	require.NoError(t, err)
+	got := vt.New(screen.Cols, screen.Rows, vt.Options{})
+	_, err = got.Write(screen.Bytes)
+	require.NoError(t, err)
+	assert.Contains(t, got.String(), "one\\two")
+	assert.Contains(t, got.String(), "three")
+
+	r = ask(t, c, tmuxctl.Cmd{"display-message", "-p", "still here"})
+	assert.Equal(t, []string{"still here"}, r[0].Lines)
+}
+
+func TestANewProgramsOutputComesAfterTheAnswerThatNamesItsPane(t *testing.T) {
+	srv, path := startServer(t)
+	c, h := controlClient(t, path)
+	// The client learns a pane from the answer, and drops the output of a pane it does not know.
+	for range 20 {
+		type answer struct {
+			pane   int
+			before string
+		}
+		answered := make(chan answer, 1)
+		require.NoError(t, c.Send(func(r []tmuxctl.Result) {
+			number, _ := tmuxctl.PaneID(r[0].Lines[0])
+			answered <- answer{number, h.of(number)}
+		}, tmuxctl.Cmd{"new-window", "-d", "-t", "$0:", "-P", "-F", "#{pane_id}", "--", "sh", "-c", "echo early; read line"}))
+		var got answer
+		select {
+		case got = <-answered:
+		case <-time.After(wait):
+			t.Fatal("no answer to new-window")
+		}
+		assert.Empty(t, got.before, "output came before the answer")
+		require.Eventually(t, func() bool { return strings.Contains(h.of(got.pane), "early") }, wait, tick,
+			"the output from before the answer never came")
+		// The program ends, so the test holds one terminal at a time.
+		for _, cmd := range tmuxctl.Keys("%"+strconv.Itoa(got.pane), []byte("\r")) {
+			ask(t, c, cmd)
+		}
+		require.Eventually(t, srv.Mux().Empty, wait, tick)
+	}
 }
 
 func TestAControlSessionEndsWithTheServer(t *testing.T) {
