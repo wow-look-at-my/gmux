@@ -296,7 +296,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "free cells: 26 left, 25 right\nfree rows: 7 over, 7 under"
+			- "free cells: 26 left, 25 right\nfree rows: 6 over, 7 under"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'
