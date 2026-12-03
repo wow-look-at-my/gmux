@@ -35,6 +35,8 @@ type SavedSession struct {
 	Rows    int           `json:"rows"`
 	Active  int           `json:"active"`
 	Windows []SavedWindow `json:"windows"`
+	// Env is the environment new programs of the session start with. Only a handoff writes it.
+	Env []string `json:"env,omitempty"`
 }
 
 // SavedWindow is one window written out: its name, its split tree and its panes.
@@ -65,12 +67,27 @@ type SavedPane struct {
 	Dir  string    `json:"dir,omitempty"`
 	// Shared marks the pane written out with this id in an earlier window, which this window shows too.
 	Shared bool `json:"shared,omitempty"`
+	// The fields below are set only in a handoff, for a program of this machine that the next server takes over.
+	Fd     int    `json:"fd,omitempty"`
+	Pid    int    `json:"pid,omitempty"`
+	Cols   int    `json:"cols,omitempty"`
+	Rows   int    `json:"rows,omitempty"`
+	Screen []byte `json:"screen,omitempty"`
+	Late   []byte `json:"late,omitempty"`
+	// Gone marks a program that ended before the handoff. Its pane does not come back.
+	Gone bool `json:"gone,omitempty"`
 }
 
 // Save writes out every session that holds a program on another host.
 func (m *Mux) Save() State {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.save(false)
+}
+
+// save writes out the sessions: those that hold a program on another host, or all of them. The caller holds the
+// lock.
+func (m *Mux) save(all bool) State {
 	state := State{Sessions: []SavedSession{}}
 	written := map[*Pane]bool{}
 	for _, s := range m.sessions {
@@ -79,7 +96,7 @@ func (m *Mux) Save() State {
 			continue
 		}
 		saved, ok, panes := s.save(written)
-		if !ok {
+		if !ok && !all {
 			continue
 		}
 		state.Sessions = append(state.Sessions, saved)
@@ -172,6 +189,9 @@ func (m *Mux) restoreSession(saved SavedSession, env []string, panes map[layout.
 	cols, rows := saved.Cols, saved.Rows
 	if cols <= 0 || rows <= 0 {
 		cols, rows = DefaultCols, DefaultRows
+	}
+	if saved.Env != nil {
+		env = saved.Env
 	}
 	m.nextID.session++
 	s := &Session{
@@ -322,6 +342,12 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 
 // restorePane makes one saved pane. The caller holds the lock.
 func (m *Mux) restorePane(w *Window, saved SavedPane, cols, rows int) (*Pane, error) {
+	if saved.Gone {
+		return nil, fmt.Errorf("the program of pane %d ended before the handoff", saved.ID)
+	}
+	if saved.Pid != 0 {
+		return m.adoptPane(w, saved)
+	}
 	if saved.Host == "" {
 		return m.startPane(w, Spawn{Dir: saved.Dir}, cols, rows)
 	}

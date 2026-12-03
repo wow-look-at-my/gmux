@@ -14,10 +14,13 @@ gmux session list             # list the sessions
 gmux session rename -t work job
 gmux session kill -t job
 gmux server kill              # end the server and every session
+gmux server upgrade           # run the gmux you just installed, and keep every session
 gmux version
 ```
 
 The commands are in groups. A group with no command after it lists its commands.
+
+A new gmux takes over without ending anything. After `brew upgrade gmux`, run `gmux server upgrade`, or just attach: an attach from another release upgrades the server first. Programs, screens and history stay, and an attached terminal blinks and comes back. The server you upgrade from must already have this command.
 
 `ctrl+b` is the prefix, as in tmux. `ctrl+b ?` lists every key. The common ones:
 

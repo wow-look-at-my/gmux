@@ -38,6 +38,9 @@ const (
 	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
 	OpRemoteSessions = "remote-sessions"
 	OpMirror         = "mirror"
+	// OpVersion answers with the release the server was built as.
+	OpVersion = "version"
+	OpUpgrade = "upgrade"
 	// OpMirrorAll shows every tmux session of Host that no session shows yet. Output names the new sessions.
 	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
@@ -77,6 +80,8 @@ type Request struct {
 	Window int    `json:"window,omitempty"`
 	// All makes a listing add the sessions of every host that is up.
 	All bool `json:"all,omitempty"`
+	// Exe is the gmux an upgrade runs in place of the server.
+	Exe string `json:"exe,omitempty"`
 }
 
 // SessionLine is one session in a listing.
@@ -111,6 +116,8 @@ const (
 	ExitDetached = "detached"
 	ExitExited   = "exited"
 	ExitClosed   = "closed"
+	// ExitRestart is a server that replaces itself with another gmux. The client attaches to its session again.
+	ExitRestart = "restart"
 )
 
 // SocketEnv names the variable that overrides the socket path.

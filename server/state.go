@@ -41,22 +41,28 @@ func StatePath(socket string) string {
 // the log, so that the next save does not write over it.
 func (s *Server) restore() {
 	path := s.opts.StateFile
-	if path == "" {
-		return
-	}
-	data, err := os.ReadFile(path)
-	if errors.Is(err, os.ErrNotExist) {
-		return
-	}
 	var state savedState
-	if err == nil {
-		err = json.Unmarshal(data, &state)
-	}
-	if err != nil {
-		aside := path + ".unreadable"
-		_ = os.Rename(path, aside)
-		s.opts.Logf("error: cannot read the saved sessions, moved to %s: %v", aside, err)
-		return
+	if s.handed != nil {
+		// The server before this handed its sessions over whole, with the programs of this machine.
+		state, path = savedState{State: s.handed.State, Kills: s.handed.Kills}, "the server before this one"
+		s.handed = nil
+	} else {
+		if path == "" {
+			return
+		}
+		data, err := os.ReadFile(path)
+		if errors.Is(err, os.ErrNotExist) {
+			return
+		}
+		if err == nil {
+			err = json.Unmarshal(data, &state)
+		}
+		if err != nil {
+			aside := path + ".unreadable"
+			_ = os.Rename(path, aside)
+			s.opts.Logf("error: cannot read the saved sessions, moved to %s: %v", aside, err)
+			return
+		}
 	}
 	s.hosts.Hold()
 	defer s.hosts.Resume()

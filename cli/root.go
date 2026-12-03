@@ -50,7 +50,9 @@ func group(use, short string) *cobra.Command {
 // The seams a test replaces: where the terminal comes from, and how a server is started.
 var (
 	terminal = func() client.Terminal { return client.Terminal{In: os.Stdin, Out: os.Stdout} }
-	start    = func(socket string) error {
+	// executable is the path of this program, which an upgrade names.
+	executable = os.Executable
+	start      = func(socket string) error {
 		exe, err := os.Executable()
 		if err != nil {
 			return err
@@ -98,7 +100,17 @@ func attach(cmd *cobra.Command, req server.Request) error {
 	// GMUX_THEME fixes the bars to light or dark. Without it they follow the terminal.
 	theme := os.Getenv("GMUX_THEME")
 	req.Light, req.FixedTheme = theme == "light", theme == "light" || theme == "dark"
+	follow(cmd)
 	resp, err := client.Attach(socket(), req, terminal())
+	for err == nil && resp.Exit == server.ExitRestart {
+		// The server replaced itself with another gmux. Its socket stayed open, and the session is still there.
+		again := req
+		if resp.Session != "" {
+			// The attach reached a session. An attach that came as the server changed is sent again as it was.
+			again = server.Request{Target: resp.Session, Light: req.Light, FixedTheme: req.FixedTheme, Env: req.Env}
+		}
+		resp, err = client.Attach(socket(), again, terminal())
+	}
 	if err != nil {
 		return err
 	}
@@ -111,6 +123,38 @@ func attach(cmd *cobra.Command, req server.Request) error {
 		fmt.Fprintln(cmd.OutOrStdout(), "[exited]")
 	}
 	return nil
+}
+
+// follow makes a server of another release replace itself with this gmux before the attach. The sessions stay.
+// A build that is no release follows nothing, and neither does a server that does not say its release.
+func follow(cmd *cobra.Command) {
+	if cmd.Root().Version == "" {
+		return
+	}
+	resp, err := server.Ask(socket(), server.Request{Op: server.OpVersion})
+	if err != nil || resp.Output == "" || resp.Output == cmd.Root().Version {
+		return
+	}
+	if err := upgrade(""); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "gmux: the server stays on %s: %v\n", resp.Output, err)
+	}
+}
+
+// upgrade makes the server replace itself with this gmux, and waits until the next server answers.
+func upgrade(exe string) error {
+	if exe == "" {
+		self, err := executable()
+		if err != nil {
+			return err
+		}
+		exe = self
+	}
+	if _, err := server.Ask(socket(), server.Request{Op: server.OpUpgrade, Exe: exe}); err != nil {
+		return err
+	}
+	// The socket stays open through the change, so this waits for the next server, or for this after a failure.
+	_, err := server.Ask(socket(), server.Request{Op: server.OpVersion})
+	return err
 }
 
 // describe fills in what a new session takes from the place the command runs: the environment. The directory, and

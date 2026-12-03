@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -28,6 +29,9 @@ type harness struct {
 	socket string
 	srv    *server.Server
 	term   *ttytest.Screen
+	// exec stands in for the exec of an upgrade, and version is the release the server says it is.
+	exec    func(argv, env []string) error
+	version string
 	// startErr makes starting the server fail.
 	startErr error
 }
@@ -47,6 +51,10 @@ func newHarness(t *testing.T) *harness {
 	installEntry = func() (string, error) { return "", errors.New("a test installs no entry") }
 	t.Cleanup(func() { installEntry = oldInstall })
 	oldStart, oldTerminal, oldNest, oldPS1 := start, terminal, os.Getenv(client.NestEnv), os.Getenv("PS1")
+	// An upgrade names this program, and the test binary is no gmux: a program that starts stands in for it.
+	oldExecutable := executable
+	executable = func() (string, error) { return exec.LookPath("true") }
+	t.Cleanup(func() { executable = oldExecutable })
 	os.Unsetenv(client.NestEnv)
 	os.Setenv("PS1", "$ ")
 	start = func(socket string) error {
@@ -56,7 +64,9 @@ func newHarness(t *testing.T) *harness {
 		if h.srv != nil {
 			return nil
 		}
-		h.srv = server.New(server.Options{Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}})
+		h.srv = server.New(server.Options{
+			Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: h.version,
+		})
 		if err := h.srv.Listen(); err != nil {
 			return err
 		}
