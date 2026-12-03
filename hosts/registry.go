@@ -55,14 +55,17 @@ func (h Host) Transport() link.Transport {
 		dest = h.Name
 	}
 	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH}
+	if h.Gmux {
+		// The gmux there compresses the stream itself, so ssh must not compress it a second time.
+		t.Options = []string{"-o", "Compression=no"}
+	}
 	if h.OwnMaster {
 		dir := h.controlDir
 		if dir == "" {
 			dir = DefaultControlDir()
 		}
-		t.Options = []string{
-			"-o", "ControlMaster=auto", "-o", "ControlPath=" + masterSocket(dir, h.Name), "-o", "ControlPersist=60",
-		}
+		t.Options = append(t.Options,
+			"-o", "ControlMaster=auto", "-o", "ControlPath="+masterSocket(dir, h.Name), "-o", "ControlPersist=60")
 	}
 	return t
 }

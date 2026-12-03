@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/klauspost/compress/zstd"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
@@ -18,13 +19,13 @@ import (
 func (c *control) tapAll() {
 	for _, s := range c.kept() {
 		if p := c.s.mux.ActivePane(s); p != nil {
-			c.tap(p)
+			c.tap(p, false)
 		}
 	}
 }
 
 // tap sends a pane's output from now on, once.
-func (c *control) tap(p *mux.Pane) {
+func (c *control) tap(p *mux.Pane, fromStart bool) {
 	c.mu.Lock()
 	if _, ok := c.taps[p.ID]; ok || c.closed {
 		c.mu.Unlock()
@@ -33,7 +34,12 @@ func (c *control) tap(p *mux.Pane) {
 	c.taps[p.ID] = func() {}
 	c.mu.Unlock()
 	id := "%" + strconv.Itoa(p.ID)
-	stop := p.Tap(func(b []byte) {
+	start := p.Tap
+	if fromStart {
+		// A new program wrote before this call. The client has a new screen, so it takes a replay first.
+		start = p.TapFromStart
+	}
+	stop := start(func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.paused[p.ID] || c.closed {
@@ -42,6 +48,10 @@ func (c *control) tap(p *mux.Pane) {
 		if c.queued > controlQueue {
 			c.paused[p.ID] = true
 			c.push("%pause " + id + "\n")
+			return
+		}
+		if c.packed {
+			c.push(tmuxctl.PackOutput(id, b) + "\n")
 			return
 		}
 		c.push("%output " + id + " " + tmuxctl.Escape(b) + "\n")
@@ -55,11 +65,19 @@ func (c *control) tap(p *mux.Pane) {
 func (c *control) block(flag int, lines []string, failed bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.blockLocked(flag, lines, failed)
+}
+
+// blockLocked is block for a caller that holds the lock.
+func (c *control) blockLocked(flag int, lines []string, failed bool) {
 	guard := fmt.Sprintf("%d %d %d", time.Now().Unix(), c.number, flag)
 	c.number++
 	var b strings.Builder
 	b.WriteString("%begin " + guard + "\n")
 	for _, line := range lines {
+		if c.packed {
+			line = tmuxctl.Pack(line)
+		}
 		b.WriteString(line + "\n")
 	}
 	if failed {
@@ -90,8 +108,34 @@ func (c *control) push(text string) {
 	}
 }
 
+// packStart is the queue entry after which the writer compresses.
+var packStart = []byte{0}
+
+// pack answers the compress command. All the client is sent after the answer is one zstd stream.
+func (c *control) pack(cmd tmuxctl.Cmd) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(cmd) != 2 || cmd[1] != "zstd" || c.packed {
+		c.blockLocked(1, []string{"this host compresses one time, with zstd"}, true)
+		return false
+	}
+	c.blockLocked(1, nil, false)
+	c.queue = append(c.queue, packStart)
+	c.packed = true
+	return true
+}
+
 // write sends the queue to the client until the client closes.
 func (c *control) write() {
+	var (
+		out    io.Writer = c.conn
+		packer *zstd.Encoder
+	)
+	defer func() {
+		if packer != nil {
+			_ = packer.Close()
+		}
+	}()
 	for range c.signal {
 		c.mu.Lock()
 		queue := c.queue
@@ -99,10 +143,22 @@ func (c *control) write() {
 		closed := c.closed
 		c.mu.Unlock()
 		for _, b := range queue {
-			if _, err := c.conn.Write(b); err != nil {
+			var err error
+			if len(b) > 0 && &b[0] == &packStart[0] {
+				packer, err = tmuxctl.NewPacker(c.conn)
+				out = packer
+			} else {
+				_, err = out.Write(b)
+			}
+			if err != nil {
 				c.close()
 				return
 			}
+		}
+		// A flush ends a zstd block, so the client reads all of it now.
+		if packer != nil && packer.Flush() != nil {
+			c.close()
+			return
 		}
 		if closed {
 			return

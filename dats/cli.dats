@@ -389,7 +389,7 @@ tests:
 			- "kept 1\n1\n"
 
 	- desc: a host with gmux of its own keeps the programs there, and a gmux here shows and drives them
-	  cmd: dats/with-socket.sh 'gmuxhost inner && gmux session new -d -s r --host inner -- sh -c "stty -echo; echo on-inner; exec cat" && shows r on-inner >/dev/null && echo "inner holds $("$work/gmux" -S "$work/inner.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "inner · gmux on this machine · connected · 1 program" && gmux pane send -t r -l via-outer && gmux pane send -t r Enter && shows r via-outer | grep -c "^via-outer" && gmux server kill && echo "inner after $("$work/gmux" -S "$work/inner.sock" session list | grep -c windows)"'
+	  cmd: dats/with-socket.sh 'gmuxhost inner && gmux session new -d -s r --host inner -- sh -c "stty -echo; echo on-inner; exec cat" && shows r on-inner >/dev/null && echo "inner holds $("$work/gmux" -S "$work/inner.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "inner · gmux on this machine · zstd · connected · 1 program" && gmux pane send -t r -l via-outer && gmux pane send -t r Enter && shows r via-outer | grep -c "^via-outer" && gmux server kill && echo "inner after $("$work/gmux" -S "$work/inner.sock" session list | grep -c windows)"'
 	  exit: 0
 	  outputs:
 		stdout:

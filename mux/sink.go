@@ -52,11 +52,24 @@ func (p *Pane) Replace(snap Snapshot) {
 	p.tell(Event{Kind: Changed})
 }
 
-// Tap calls fn with each piece of the program's output, under the pane's lock, once the screen took it. fn must not
-// block and must not call back into the pane. The function Tap returns stops the calls.
+// Tap calls fn with each piece of the program's output, under the pane's
+// lock.
 func (p *Pane) Tap(fn func(b []byte)) (stop func()) {
+	return p.tap(fn, false)
+}
+
+// TapFromStart is Tap for a program that started a moment ago. fn first gets
+// a replay of the output the screen took before the call.
+func (p *Pane) TapFromStart(fn func(b []byte)) (stop func()) {
+	return p.tap(fn, true)
+}
+
+func (p *Pane) tap(fn func(b []byte), fromStart bool) (stop func()) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
+	if fromStart {
+		fn(p.screen.Replay())
+	}
 	if p.taps == nil {
 		p.taps = map[int]func([]byte){}
 	}
