@@ -352,9 +352,8 @@ func (t *Tree) GraftTab(target ID, o *Tree, index int) (ID, bool) {
 	return n.id, true
 }
 
-// Split puts a split where target is, which holds target and a new pane added. added comes second unless before is
-// true. The split of a pane that is one tab of several is inside that tab: the pane divides, and its tab holds
-// both halves.
+// Split puts a split where target is, which holds target and a new pane
+// added. added comes second unless before is true.
 func (t *Tree) Split(target ID, dir Dir, added ID, before bool) bool {
 	at := t.root.find(target)
 	if at == nil || t.Has(added) {

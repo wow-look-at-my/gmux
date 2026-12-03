@@ -307,8 +307,8 @@ func (m *Mux) Running(s *Session, window int) []string {
 	return running(panes)
 }
 
-// TabRunning names what a close of a tab of the window on screen would end, as Running does. The tab goes by its
-// id: a pane's, or the id of a group, which names the programs of all of its panes.
+// TabRunning names what a close of a tab of the window on screen would end,
+// as Running does.
 func (m *Mux) TabRunning(s *Session, id layout.ID) []string {
 	return running(m.under(s, id))
 }
