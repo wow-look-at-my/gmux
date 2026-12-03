@@ -265,6 +265,7 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 1, n)
 	back, err := next.Find("work")
+	view := next.View(back)
 	require.NoError(t, err)
 	require.Len(t, view.Bars, 1, "the row of tabs comes back as it was")
 	tabs := view.Bars[0].Tabs
