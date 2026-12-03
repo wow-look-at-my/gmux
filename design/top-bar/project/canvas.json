@@ -9,10 +9,12 @@
 		"A-Groups.dc.html": {"x": 0, "y": 468, "w": 1180, "h": 348, "title": "A. Every group has its badge, with its windows after it"},
 		"B-Collapsed.dc.html": {"x": 0, "y": 936, "w": 1180, "h": 348, "title": "B. Only the group in use is open"},
 		"C-Flat.dc.html": {"x": 0, "y": 1404, "w": 1180, "h": 348, "title": "C. No badge: the windows carry their group"},
-		"Drag.dc.html": {"x": 0, "y": 1872, "w": 1180, "h": 348, "title": "Dragging a pane's tab up to the top bar (on A)"}
+		"Drag.dc.html": {"x": 0, "y": 1872, "w": 1180, "h": 348, "title": "Dragging a pane's tab up to the top bar (on A)"},
+		"D-ThreeBars.dc.html": {"x": 0, "y": 2340, "w": 1180, "h": 372, "title": "D. Three bars: groups, then windows, then a pane's tabs"}
 	},
-	"order": ["Main.dc.html", "A-Groups.dc.html", "B-Collapsed.dc.html", "C-Flat.dc.html", "Drag.dc.html"],
+	"order": ["Main.dc.html", "A-Groups.dc.html", "B-Collapsed.dc.html", "C-Flat.dc.html", "Drag.dc.html", "D-ThreeBars.dc.html"],
 	"notes": {
+		"d": {"x": 1260, "y": 2340, "w": 320, "fill": "purple", "text": "D. THREE BARS\nOne bar for each level, each a row of tabs with its own +.\n1. Groups: every session, here or on a host.\n2. Windows of the group you are in.\n3. Tabs of each pane.\n\nNothing is hidden and nothing is mixed: a click on a group changes the second bar. A tab drags up a bar to move: a pane's tab to a window, a window's tab to a group.\n\nCost: one more row of the screen."},
 		"title": {"x": 0, "y": -300, "text": "gmux top bar: groups, windows, tabs", "kind": "title1", "maxW": 1580},
 		"now": {"x": 1260, "y": 0, "w": 320, "fill": "red", "text": "TODAY\nOne green badge names the session you are in. Every window of every session follows in one row, all looking alike.\n\nWhat is unclear: which windows belong to the badge, what the badge is for, and where a tab can be dragged. A pane's tab cannot leave its window by dragging."},
 		"a": {"x": 1260, "y": 468, "w": 320, "fill": "green", "text": "A. GROUPS IN LINE\nA group is a badge with its windows after it. The solid badge is the group you are in. A remote tmux session is a group that names its host.\n\nEach group has its own + for a new window. \"+ group\" at the end makes a group.\n\nCost: many groups fill the row fast."},
