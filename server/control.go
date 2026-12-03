@@ -36,16 +36,16 @@ type control struct {
 	id   int
 	conn *net.UnixConn
 
-	mu      sync.Mutex
-	queue   [][]byte
-	queued  int
-	signal  chan struct{}
-	closed  bool
-	number  int
-	taps    map[int]func()
-	paused  map[int]bool
+	mu     sync.Mutex
+	queue  [][]byte
+	queued int
+	signal chan struct{}
+	closed bool
+	number int
+	taps   map[int]func()
+	paused map[int]bool
 	// packed is set once the client asked for compression.
-	packed bool
+	packed  bool
 	defSize [2]int
 	// mirror is the session a mirror's client shows. A keeper's client has none.
 	mirror *mux.Session
