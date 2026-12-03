@@ -302,18 +302,18 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 	r.frame()
 
 	want := map[string]string{
-		idMainMenu:                         "Menu: split the window",
-		"session":                          "Click for the list of sessions",
+		idMainMenu:                           "Menu: split the window",
+		"session":                            "Click for the list of sessions",
 		groupPrefix + strconv.Itoa(other.ID): "The session other. Click to show it",
-		idNewGroup:                         "New session",
-		tabPrefix + "0":   "Window 1. Click to show it",
-		closePrefix + "1": "Close window 2",
-		idNewWindow:       "New window",
-		idZoom:            "Zoom: give the pane in focus the whole window",
-		idDetach:          "Detach: leave gmux. The session and its programs keep running",
-		"dir":             "Click to copy it",
-		"stat-cpu":        "Processor use of the whole host",
-		"clock":           "Click to show the date",
+		idNewGroup:                           "New session",
+		tabPrefix + "0":                      "Window 1. Click to show it",
+		closePrefix + "1":                    "Close window 2",
+		idNewWindow:                          "New window",
+		idZoom:                               "Zoom: give the pane in focus the whole window",
+		idDetach:                             "Detach: leave gmux. The session and its programs keep running",
+		"dir":                                "Click to copy it",
+		"stat-cpu":                           "Processor use of the whole host",
+		"clock":                              "Click to show the date",
 	}
 	for id, text := range want {
 		tip, _ := r.tooltip(id)
