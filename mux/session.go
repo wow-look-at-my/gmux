@@ -73,9 +73,9 @@ type Window struct {
 
 // WindowInfo describes a window for a status bar or a listing.
 type WindowInfo struct {
-	ID    int
-	Index int
-	Name  string
+	ID       int
+	Index    int
+	Name     string
 	Active   bool
 	Activity bool
 	Bell     bool
