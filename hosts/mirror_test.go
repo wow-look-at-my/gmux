@@ -37,7 +37,8 @@ func TestAMirrorShowsATmuxSessionAsItIs(t *testing.T) {
 
 		names, err := manager.Sessions("t")
 		require.NoError(t, err)
-		assert.Equal(t, []string{"work"}, names, "the session gmux keeps its own programs in is not listed")
+		assert.Equal(t, []string{"work"}, names)
+		assert.Equal(t, []string{"work"}, sessionsOn(srv), "a listing makes no session")
 
 		s, err := manager.Mirror(m, "t", "work")
 		require.NoError(t, err)
@@ -91,7 +92,7 @@ func TestEverySessionOfAHostShowsAtOnce(t *testing.T) {
 
 		made, err := manager.MirrorAll(m, "t")
 		require.NoError(t, err)
-		require.Len(t, made, 2, "the session gmux keeps its own programs in is not shown")
+		require.Len(t, made, 2)
 		var targets []string
 		for _, info := range m.List() {
 			assert.Equal(t, "t", info.Host)
