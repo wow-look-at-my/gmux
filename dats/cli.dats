@@ -98,6 +98,22 @@ tests:
 		stdout:
 			- "dats-42"
 
+	- desc: server upgrade replaces the server with the gmux that asks, and a session keeps its program, its screen and its pane
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "kept=across; echo before-\$kept" Enter && shows t before-across >/dev/null && gmux server upgrade | cut -c1-15 && gmux session list | cut -d: -f1 && shows t before-across >/dev/null && echo "screen kept" && gmux pane send -t t "echo after-\$kept pane=\$GMUX_PANE" Enter && shows t "^after-across pane=1" | grep -c "^after-across pane=1"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "the server runs\nt\nscreen kept\n1\n"
+
+	- desc: server upgrade refuses a program that does not start, and the server runs on
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux server upgrade --to /nonexistent/gmux; echo "exit $?"; gmux session list | cut -d: -f1'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "exit 1\nt\n"
+		stderr:
+			- "does not start"
+
 	- desc: a pane's program sees a terminal and the multiplexer's variables, with the TERM the user set
 	  cmd: dats/with-socket.sh 'GMUX_TERM=vt100; export GMUX_TERM; gmux session new -d -s t && gmux pane send -t t "test -t 0 && echo term=\$TERM pane=\$GMUX_PANE entries=:\$TERMINFO:" Enter && shows t pane=1'
 	  exit: 0

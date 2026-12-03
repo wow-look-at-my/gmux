@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"golang.org/x/sys/unix"
 )
@@ -33,7 +34,7 @@ type Command struct {
 // Pty is a running child and the controlling end of its terminal.
 type Pty struct {
 	master *os.File
-	cmd    *exec.Cmd
+	proc   *os.Process
 
 	done chan struct{}
 	// status is valid once done is closed.
@@ -64,7 +65,7 @@ func Start(c Command) (*Pty, error) {
 		master.Close()
 		return nil, fmt.Errorf("pty: start %s: %w", c.Path, err)
 	}
-	p.cmd = cmd
+	p.proc = cmd.Process
 	go p.wait()
 	return p, nil
 }
@@ -136,22 +137,79 @@ func control(f *os.File, fn func(fd int) error) error {
 }
 
 func (p *Pty) wait() {
-	err := p.cmd.Wait()
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		p.status = 0
-	case errors.As(err, &exit):
-		p.status = exit.ExitCode()
-	default:
+	state, err := p.proc.Wait()
+	if err != nil {
 		p.status = -1
+	} else {
+		p.status = state.ExitCode()
 	}
 	close(p.done)
 }
 
+// Adopt takes the controlling end of a terminal that is already open, and the child that runs on it. The child
+// must be a child of this process: a process that replaced its own program keeps its children.
+func Adopt(fd uintptr, pid int) (*Pty, error) {
+	// A descriptor that is not open is a pane that did not come across.
+	if _, err := unix.FcntlInt(fd, unix.F_GETFD, 0); err != nil {
+		return nil, fmt.Errorf("pty: adopt descriptor %d: %w", fd, err)
+	}
+	// The descriptor crossed an exec, so it does not close on the next one by itself.
+	unix.CloseOnExec(int(fd))
+	proc, err := os.FindProcess(pid)
+	if err != nil {
+		unix.Close(int(fd))
+		return nil, fmt.Errorf("pty: adopt process %d: %w", pid, err)
+	}
+	p := &Pty{master: os.NewFile(fd, "/dev/ptmx"), proc: proc, done: make(chan struct{})}
+	go p.wait()
+	return p, nil
+}
+
+// Inherit gives a copy of the controlling end that stays open when this process replaces its own program. The
+// caller closes it when no replacement happens.
+func (p *Pty) Inherit() (int, error) {
+	fd := -1
+	err := control(p.master, func(master int) (err error) {
+		fd, err = unix.Dup(master)
+		return err
+	})
+	if err != nil {
+		return -1, fmt.Errorf("pty: copy the terminal: %w", err)
+	}
+	return fd, nil
+}
+
+// Interrupt ends the Read that waits for output now, where the host can. hold
+// is true.
+func (p *Pty) Interrupt(hold bool) {
+	var when time.Time
+	if hold {
+		when = time.Now()
+	}
+	_ = p.master.SetReadDeadline(when)
+}
+
+// Size reads the cells of the terminal.
+func (p *Pty) Size() (cols, rows int) {
+	_ = control(p.master, func(fd int) error {
+		ws, err := unix.IoctlGetWinsize(fd, unix.TIOCGWINSZ)
+		if err == nil {
+			cols, rows = int(ws.Col), int(ws.Row)
+		}
+		return err
+	})
+	return cols, rows
+}
+
+// ErrInterrupted is what Read reports when Interrupt ended it. The terminal is still open.
+var ErrInterrupted = errors.New("pty: the read was interrupted")
+
 // Read reads the child's output. It reports io.EOF once the child has closed the terminal.
 func (p *Pty) Read(b []byte) (int, error) {
 	n, err := p.master.Read(b)
+	if n == 0 && errors.Is(err, os.ErrDeadlineExceeded) {
+		return 0, ErrInterrupted
+	}
 	if err != nil && n == 0 {
 		// The kernel answers a read with an I/O error once no process holds the other end.
 		return 0, io.EOF
@@ -168,7 +226,7 @@ func (p *Pty) Resize(cols, rows, width, height int) error {
 }
 
 // Pid is the child's process id.
-func (p *Pty) Pid() int { return p.cmd.Process.Pid }
+func (p *Pty) Pid() int { return p.proc.Pid }
 
 // Done is closed once the child has exited.
 func (p *Pty) Done() <-chan struct{} { return p.done }
@@ -185,14 +243,14 @@ func (p *Pty) Close() error {
 		select {
 		case <-p.done:
 		default:
-			_ = p.cmd.Process.Signal(syscall.SIGHUP)
+			_ = p.proc.Signal(syscall.SIGHUP)
 		}
 	})
 	return err
 }
 
 // Kill ends the child without waiting for it to honour a hangup.
-func (p *Pty) Kill() { _ = p.cmd.Process.Kill() }
+func (p *Pty) Kill() { _ = p.proc.Kill() }
 
 // Foreground is the process group now in the foreground of the terminal: the shell at a prompt, or the job it runs.
 func (p *Pty) Foreground() (int, error) {

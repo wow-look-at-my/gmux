@@ -38,6 +38,11 @@ type Options struct {
 	HostsFile string
 	// SSHConfig is the ssh config file whose hosts a user can pick a new pane's host from. Empty reads none.
 	SSHConfig string
+	// Exec runs a program in place of this process, for an upgrade. It returns only when it failed. Nil is the
+	// exec of the host.
+	Exec func(argv, env []string) error
+	// Version is the release this server was built as. Empty is a build that is no release.
+	Version string
 	// StateFile is where the server keeps the sessions that hold programs on other hosts. Empty keeps none.
 	StateFile string
 	// Logf receives what the server has to say. Nil discards it.
@@ -61,6 +66,11 @@ type Server struct {
 	busy     int
 	lastUsed time.Time
 	hadWork  bool
+	// restarting is set while an upgrade hands the sessions over.
+	restarting bool
+	resume     chan struct{}
+	// handed is the sessions the server before this left, until restore takes them.
+	handed *handoff
 	// keep is set by a kill that leaves the programs on other hosts running.
 	keep bool
 
@@ -94,6 +104,7 @@ func New(opts Options) *Server {
 	file := opts.HostsFile
 	s := &Server{
 		opts: opts, attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),
+		resume:   make(chan struct{}, 1),
 		lastUsed: time.Now(),
 	}
 	s.hosts = hosts.New(hosts.Options{
@@ -132,6 +143,23 @@ func (s *Server) Listen() error {
 	dir := filepath.Dir(path)
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return fmt.Errorf("cannot create %s: %w", dir, err)
+	}
+	handed, ok, err := takeHandoff()
+	if err != nil {
+		return err
+	}
+	if ok {
+		// The server before this left its socket open, and its sessions in the file.
+		ln, err := inherit(handed.Listener)
+		if err != nil {
+			return err
+		}
+		s.ln, s.handed = ln, &handed
+		if !s.opts.NoStats {
+			s.stats = stats.Start(s.opts.Logf)
+		}
+		s.restore()
+		return nil
 	}
 	if conn, err := net.DialTimeout("unix", path, time.Second); err == nil {
 		conn.Close()
@@ -175,6 +203,12 @@ func (s *Server) Serve() error {
 			// The sessions end after the listener closes. The process must not leave before them.
 			<-s.done
 			return nil
+		}
+		if err != nil && s.paused() {
+			// An upgrade hands the socket over. Who connects now waits for the next server. A failed upgrade resumes this.
+			<-s.resume
+			_ = s.ln.SetDeadline(time.Time{})
+			continue
 		}
 		if err != nil {
 			return err
@@ -299,6 +333,10 @@ func (s *Server) handle(conn *net.UnixConn) {
 	if req.Op == OpKillServer && err == nil {
 		s.Close()
 	}
+	if req.Op == OpUpgrade && err == nil {
+		conn.Close()
+		_ = s.upgrade(req.Exe)
+	}
 }
 
 // wind readies the server for its end. keep leaves the programs on other
@@ -327,6 +365,10 @@ func (s *Server) answer(req Request) (Response, error) {
 	case OpKillServer:
 		s.wind(req.Keep)
 		return Response{}, nil
+	case OpVersion:
+		return Response{Output: s.opts.Version}, nil
+	case OpUpgrade:
+		return Response{}, checkUpgrade(req.Exe)
 	case OpHosts:
 		return Response{Output: strings.Join(s.hosts.List(), "\n")}, nil
 	case OpConnect:

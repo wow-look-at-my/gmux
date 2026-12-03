@@ -28,6 +28,9 @@ type harness struct {
 	socket string
 	srv    *server.Server
 	term   *ttytest.Screen
+	// exec stands in for the exec of an upgrade, and version is the release the server says it is.
+	exec    func(argv, env []string) error
+	version string
 	// startErr makes starting the server fail.
 	startErr error
 }
@@ -56,7 +59,9 @@ func newHarness(t *testing.T) *harness {
 		if h.srv != nil {
 			return nil
 		}
-		h.srv = server.New(server.Options{Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}})
+		h.srv = server.New(server.Options{
+			Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: h.version,
+		})
 		if err := h.srv.Listen(); err != nil {
 			return err
 		}

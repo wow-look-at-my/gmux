@@ -125,6 +125,8 @@ func exitName(outcome ui.Outcome) string {
 		return ExitExited
 	case ui.ServerClosed:
 		return ExitClosed
+	case ui.ServerRestarts:
+		return ExitRestart
 	}
 	return ExitDetached
 }

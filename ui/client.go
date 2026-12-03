@@ -66,6 +66,8 @@ const (
 	SessionEnded
 	// ServerClosed is the server shutting down.
 	ServerClosed
+	// ServerRestarts is the server replacing itself with another gmux. The sessions stay.
+	ServerRestarts
 )
 
 // Client is one attached terminal. Its methods run on its program's goroutine, except where noted.
