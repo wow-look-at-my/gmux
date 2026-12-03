@@ -190,6 +190,32 @@ func TestAControlSessionCompressesWhatItSendsWhenAsked(t *testing.T) {
 	assert.Equal(t, []string{"still here"}, r[0].Lines)
 }
 
+func TestANewProgramsOutputComesAfterTheAnswerThatNamesItsPane(t *testing.T) {
+	_, path := startServer(t)
+	c, h := controlClient(t, path)
+	// The client learns a pane from the answer, and drops the output of a pane it does not know.
+	for range 20 {
+		type answer struct {
+			pane   int
+			before string
+		}
+		answered := make(chan answer, 1)
+		require.NoError(t, c.Send(func(r []tmuxctl.Result) {
+			number, _ := tmuxctl.PaneID(r[0].Lines[0])
+			answered <- answer{number, h.of(number)}
+		}, tmuxctl.Cmd{"new-window", "-d", "-t", "$0:", "-P", "-F", "#{pane_id}", "--", "sh", "-c", "echo early; exec cat"}))
+		var got answer
+		select {
+		case got = <-answered:
+		case <-time.After(wait):
+			t.Fatal("no answer to new-window")
+		}
+		assert.Empty(t, got.before, "output came before the answer")
+		require.Eventually(t, func() bool { return strings.Contains(h.of(got.pane), "early") }, wait, tick,
+			"the output from before the answer never came")
+	}
+}
+
 func TestAControlSessionEndsWithTheServer(t *testing.T) {
 	srv, path := startServer(t)
 	_, h := controlClient(t, path)

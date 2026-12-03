@@ -44,6 +44,8 @@ type control struct {
 	number int
 	taps   map[int]func()
 	paused map[int]bool
+	// fresh is a pane new-window made, until its answer is queued. Only the reader of commands uses it.
+	fresh *mux.Pane
 	// packed is set once the client asked for compression.
 	packed  bool
 	defSize [2]int
@@ -154,6 +156,10 @@ func (c *control) command(cmd tmuxctl.Cmd) bool {
 		return false
 	}
 	c.block(1, out, false)
+	if p := c.fresh; p != nil {
+		c.fresh = nil
+		c.tap(p, true)
+	}
 	return true
 }
 
@@ -363,7 +369,8 @@ func (c *control) newWindow(flags map[string]string, argv []string) ([]string, e
 	if p == nil {
 		return nil, errors.New("the program ended at once")
 	}
-	c.tap(p, true)
+	// The client learns the pane from the answer, so its output goes out after the answer.
+	c.fresh = p
 	if flags["P"] == "" {
 		return nil, nil
 	}
