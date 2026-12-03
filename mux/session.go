@@ -73,9 +73,9 @@ type Window struct {
 
 // WindowInfo describes a window for a status bar or a listing.
 type WindowInfo struct {
-	ID       int
-	Index    int
-	Name     string
+	ID    int
+	Index int
+	Name  string
 	// Named is set once the user names the window. Until then the name follows the running program.
 	Named    bool
 	Active   bool
