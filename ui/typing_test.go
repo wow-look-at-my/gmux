@@ -25,8 +25,8 @@ func TestTheKeysGoToEveryPaneOfTheSet(t *testing.T) {
 	r.startReader(second, "second")
 	r.keys("ctrl+b", "b")
 
-	windows, _ := r.bars()
-	assert.Contains(t, windows, "⇉2", "the window row counts the panes that take the keys")
+	groups := r.groupRow()
+	assert.Contains(t, groups, "⇉2", "the group row counts the panes that take the keys")
 	assert.True(t, strings.HasPrefix(r.window()[0], typingMark), "a pane of the set carries the mark")
 
 	r.keys("q", "z", "enter")
@@ -35,8 +35,8 @@ func TestTheKeysGoToEveryPaneOfTheSet(t *testing.T) {
 	}, "the keys never reached both panes")
 
 	r.clickOn(idTyping)
-	windows, _ = r.bars()
-	assert.NotContains(t, windows, "⇉")
+	groups = r.groupRow()
+	assert.NotContains(t, groups, "⇉")
 	r.keys("w", "k", "enter")
 	r.eventually(func() bool { return strings.Contains(second.Capture(), "wk") }, "the pane in focus never got its keys")
 	assert.NotContains(t, first.Capture(), "wk", "out of the set, a pane takes only its own keys")

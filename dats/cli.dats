@@ -204,29 +204,29 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh ×  2:sh ×  3:sh × "
+			- " 1:sh ×  2:sh ×  3:sh × "
 			- "MEM "
 
-	- desc: the cell after a pane's tabs adds a tab, a click on a tab shows it, and its close cell closes it
+	- desc: a pane alone has no row of tabs, the key adds a tab, the cell after the tabs adds one, a click on a tab shows it, and its close cell closes it
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_tabs'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "tabs: 2\nthe first tab shows: 1\ntabs: 1"
+			- "row of tabs: 0\ntabs: 3\nthe first tab shows: 1\ntabs: 2\nrow of tabs: 0"
 
-	- desc: a tab let go on the right of its pane takes that half as a pane of its own
+	- desc: a tab let go on the right of its pane takes that half as a pane of its own, and neither pane has a row of tabs
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_drags_to_a_side'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "panes side by side: 38×20\neach has its tabs: 1"
+			- "panes side by side: 38×21\nrows of tabs: 0"
 
-	- desc: the window row is the first row of the screen, and the information row the last
+	- desc: the group row is the first row of the screen, the window row the second, and the information row the last
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene bars_at_both_ends'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "top: 1\nbottom: 1"
+			- "top: 1\nwindows: 1\nbottom: 1"
 
 	- desc: the close cell of a tab closes that tab's window, and each tab has one
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_closes_its_window'
@@ -235,19 +235,19 @@ tests:
 		stdout:
 			- "close cells: 3\nclose cells: 2\nthe tab beside it stays: 1"
 
-	- desc: the cell at the right end of the window row detaches, and the session keeps running
+	- desc: the cell at the right end of the group row detaches, and the session keeps running
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene detach_cell_leaves_the_session'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "1\ndemo: 1 windows (created "
 
-	- desc: the menu of the window row splits the window under a program that takes the pointer
+	- desc: the menu of the group row splits the window under a program that takes the pointer
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene menu_splits_under_a_program_with_the_pointer'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "pane menu: 0\nsplit: 38×20"
+			- "pane menu: 0\nsplit: 38×21"
 
 	- desc: a cell of the window row shows its tooltip after the pointer rests on it, and a move takes it away
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tooltip_after_a_rest'
@@ -263,12 +263,12 @@ tests:
 		stdout:
 			- "1\n1"
 
-	- desc: the menu of the window row splits and closes panes and opens the help, and the zoom cell zooms
+	- desc: the menu of the group row splits and closes panes and opens the help, and the zoom cell zooms
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene window_buttons'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "zoom cell with one pane: 0\nright 38×20\nbelow 38×9\nzoomed 78×20\nclosed 38×20\n1"
+			- "zoom cell with one pane: 0\nright 38×21\nbelow 38×10\nzoomed 78×21\nclosed 38×21\n1"
 
 	- desc: the wheel over the tabs turns through the windows
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene wheel_turns_windows'
@@ -282,7 +282,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "≡  demo "
+			- " 1:sh × "
 		"!stdout":
 			- "2:sh"
 
@@ -291,7 +291,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sleep ×  2:sh × "
+			- " 1:sleep ×  2:sh × "
 
 	- desc: a right click in the window opens a menu as wide as its longest line
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_menu_fits'
@@ -312,7 +312,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "free cells: 26 left, 25 right\nfree rows: 6 over, 7 under"
+			- "free cells: 26 left, 25 right\nfree rows: 7 over, 7 under"
 
 	- desc: a narrower pane cuts a long line, and a wider one joins it again
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene reflow_on_resize'

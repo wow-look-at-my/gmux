@@ -41,8 +41,7 @@ func TestTheSessionMenuListsTheSessionsOfTheHostsThatAreUp(t *testing.T) {
 	assert.Equal(t, "work", info.Target)
 
 	// The session cell names the host.
-	windows, _ := r.bars()
-	assert.Contains(t, windows, "work @web")
+	assert.Contains(t, r.groupRow(), "work @web")
 	tip, _ := r.tooltip("session")
 	assert.Equal(t, "This session runs on web. Click for the list of sessions", tip)
 

@@ -3,6 +3,7 @@ package ui
 import (
 	"strconv"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -110,6 +111,7 @@ func TestAWindowsTabDroppedOnAPaneNestsInIt(t *testing.T) {
 	assert.Len(t, info.Windows, 2, "the window of the moved pane ended")
 
 	// Let go on the right quarter of a pane, the window takes the right half.
+	r.now = r.now.Add(time.Hour)
 	x, y = r.at(tabPrefix + "1")
 	r.dragTo(x, y, 75, 12)
 	view := r.mux.View(r.session)
