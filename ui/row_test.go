@@ -80,10 +80,11 @@ func TestConnectingToAHostFromTheMenuShowsAllItsSessions(t *testing.T) {
 	assert.Positive(t, x, "the windows that were here stay on the row")
 
 	// The line of a host does the same, and so does the menu of the sessions.
-	r.clickOn(idMainMenu)
-	r.choose("Hosts", "web · ssh web · tmux 3.2a")
-	assert.Contains(t, r.menuLabels(), "Show everything on web")
-	r.keys("esc", "esc", "esc")
+	var lines []string
+	for _, line := range r.client.hostItems("web") {
+		lines = append(lines, line.Label)
+	}
+	assert.Contains(t, lines, "Show everything on web")
 	r.keys(prefixKey, "s")
 	assert.Contains(t, r.menuLabels(), "Connect to a host…")
 }

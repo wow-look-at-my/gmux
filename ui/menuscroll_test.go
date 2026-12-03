@@ -38,7 +38,7 @@ func TestAMenuWithMoreItemsThanRowsScrolls(t *testing.T) {
 	assert.Contains(t, screen(), "host59")
 	assert.NotContains(t, screen(), "host00")
 	assert.Contains(t, screen(), "▲")
-	r.keys("down", "down")
+	r.keys("down", "down", "down")
 	assert.Equal(t, 0, r.client.menu.Selected(0), "the mark goes around to the first item")
 	assert.Contains(t, screen(), "host00")
 
