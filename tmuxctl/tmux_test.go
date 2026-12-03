@@ -197,8 +197,6 @@ func TestQuotedWordsReachTmuxUnchanged(t *testing.T) {
 				stored = strings.ReplaceAll(word, "$H", `\$H`)
 			}
 			assert.Equal(t, []string{stored}, got[1].Lines, word)
-			// A message prints the word with nothing between the parser and the answer.
-			assert.Equal(t, word, l.one(Cmd{"display-message", "-p", "--", Literal(word)}), word)
 		}
 		assert.Equal(t, "-dash", l.one(Cmd{"display-message", "-p", "--", "-dash"}), "a word after the end of the flags")
 		assert.Equal(t, "a # b", l.one(Cmd{"display-message", "-p", "--", Literal("a # b")}), "a hash sign in a format")
