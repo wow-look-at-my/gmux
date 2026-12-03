@@ -65,7 +65,7 @@ func (c *control) mirrorWatch() (stop func()) {
 // tapMirror sends the output of every pane of the mirrored session from now on.
 func (c *control) tapMirror() {
 	for _, p := range c.s.mux.Panes(c.mirror) {
-		c.tap(p)
+		c.tap(p, false)
 	}
 }
 

@@ -19,13 +19,13 @@ import (
 func (c *control) tapAll() {
 	for _, s := range c.kept() {
 		if p := c.s.mux.ActivePane(s); p != nil {
-			c.tap(p)
+			c.tap(p, false)
 		}
 	}
 }
 
 // tap sends a pane's output from now on, once.
-func (c *control) tap(p *mux.Pane) {
+func (c *control) tap(p *mux.Pane, fromStart bool) {
 	c.mu.Lock()
 	if _, ok := c.taps[p.ID]; ok || c.closed {
 		c.mu.Unlock()
@@ -34,7 +34,12 @@ func (c *control) tap(p *mux.Pane) {
 	c.taps[p.ID] = func() {}
 	c.mu.Unlock()
 	id := "%" + strconv.Itoa(p.ID)
-	stop := p.Tap(func(b []byte) {
+	start := p.Tap
+	if fromStart {
+		// A new program wrote before this call. The client has a new screen, so it takes a replay first.
+		start = p.TapFromStart
+	}
+	stop := start(func(b []byte) {
 		c.mu.Lock()
 		defer c.mu.Unlock()
 		if c.paused[p.ID] || c.closed {

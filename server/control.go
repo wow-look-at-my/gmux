@@ -363,7 +363,7 @@ func (c *control) newWindow(flags map[string]string, argv []string) ([]string, e
 	if p == nil {
 		return nil, errors.New("the program ended at once")
 	}
-	c.tap(p)
+	c.tap(p, true)
 	if flags["P"] == "" {
 		return nil, nil
 	}
