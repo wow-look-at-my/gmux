@@ -21,8 +21,7 @@ func TestANewSessionFromTheMenuStartsLikeTheSessionOnScreen(t *testing.T) {
 	made := r.client.Session()
 	require.NotSame(t, r.session, made)
 
-	// Its shell has the environment of that session, and starts where that pane is. The shell compares, because
-	// a long path does not fit on one row of the window.
+	// Its shell has the environment of that session, and starts where that pane is.
 	want, _ := filepath.EvalSymlinks(where)
 	r.mux.ActivePane(made).Type([]byte("test \"$HOME\" = '" + os.Getenv("HOME") + "'; echo home-differs=$?\n"))
 	r.shows("home-differs=0")
