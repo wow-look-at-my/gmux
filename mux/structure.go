@@ -30,6 +30,11 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 			Key: "@" + strconv.Itoa(w.ID), Name: w.Name, Layout: w.tree.Cells(area), Zoomed: w.zoomed,
 			Active: int(w.active), Stacks: w.savedStacks(),
 		}
+		if w.tree.Nested() {
+			// A window whose tabs hold more than panes says its whole layout, for a gmux that shows it.
+			tree := w.tree.Export()
+			mw.Tree = &tree
+		}
 		for _, f := range w.floats {
 			mw.Floats = append(mw.Floats, MirrorFloat{Pane: int(f.id), Rect: f.rect})
 		}

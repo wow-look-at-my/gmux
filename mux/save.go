@@ -252,8 +252,8 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 	if len(w.panes) == 0 {
 		return nil, errors.Join(problems...)
 	}
-	// A pane that did not come back has no place in the tree. It takes an id no pane has, and leaves.
-	gone := layout.ID(-1)
+	// A pane that did not come back has no place in the tree. It takes an id no pane and no group has, and leaves.
+	gone := layout.ID(-1 << 30)
 	tree, err := layout.Import(saved.Layout, func(id layout.ID) layout.ID {
 		if next, ok := ids[id]; ok {
 			return next

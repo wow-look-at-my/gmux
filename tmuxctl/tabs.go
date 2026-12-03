@@ -14,6 +14,8 @@ import (
 const (
 	TabsVar    = "gmux_tabs"
 	TabRowsVar = "gmux_tabrows"
+	// TreeVar is the format variable a gmux host expands to the whole layout of a window, tabs inside tabs and all.
+	TreeVar = "gmux_tree"
 )
 
 // Tabs is the panes of one place, by number, in tab order, and the one the place shows.
@@ -62,7 +64,20 @@ func ParseTabs(s string) ([]Tabs, error) {
 // TabPlaces are the names of the places a moved tab goes to, counted from its target.
 var TabPlaces = []string{"tab", "left", "right", "up", "down"}
 
-// NewTab starts a program behind a new tab of a pane's place.
+// GroupKey names a tab that holds more than a pane, by the number of its group. A pane is named as tmux names it.
+func GroupKey(n int) string { return "g" + strconv.Itoa(n) }
+
+// GroupID reads the number of a group from its key.
+func GroupID(key string) (int, bool) {
+	rest, ok := strings.CutPrefix(key, "g")
+	if !ok {
+		return 0, false
+	}
+	n, err := strconv.Atoi(rest)
+	return n, err == nil && n > 0
+}
+
+// NewTab starts a program behind a new tab beside a tab: a pane, or a group by its key.
 func NewTab(pane string) Cmd { return Cmd{"new-tab", "-t", pane} }
 
 // MoveTab moves a pane to the place of a target pane, or to a side of it. The index is where it goes among the

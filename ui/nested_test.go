@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -9,6 +10,40 @@ import (
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 )
+
+func TestASplitStaysInsideItsTabAndTheTabClosesWhole(t *testing.T) {
+	r := newTabbedRig(t, 80, 24)
+	first := r.mux.ActivePane(r.session)
+	quiet := mux.Spawn{Command: []string{"sleep", "600"}}
+	require.NoError(t, r.mux.NewTab(r.session, nil, quiet))
+	second := r.mux.ActivePane(r.session)
+
+	// The key that splits divides the pane in focus. The other tab of the row is not split with it.
+	require.NoError(t, r.mux.Split(r.session, layout.Columns, quiet))
+	third := r.mux.ActivePane(r.session)
+	view := r.mux.View(r.session)
+	require.Len(t, view.Bars, 1)
+	assert.Equal(t, 80, view.Bars[0].Rect.W, "the row of tabs is over both halves")
+	require.Len(t, view.Bars[0].Tabs, 2)
+	group := view.Bars[0].Tabs[1]
+	require.True(t, group.Group(), "the tab that was split holds both of its panes")
+	assert.Equal(t, 2, group.Panes)
+	r.clickOn(tabID(first))
+	require.Len(t, r.mux.View(r.session).Panes, 1, "the other tab hides both halves")
+	assert.Same(t, first, r.mux.ActivePane(r.session))
+
+	// The close cell of the group asks about what runs in all of its panes, and then closes them all.
+	r.clickOn(paneClosePrefix + tabKey(group.ID))
+	require.Equal(t, "menu", r.client.overlay())
+	assert.Contains(t, strings.Join(r.lines(), "\n"), "Close, and end sleep")
+	_, tabs := r.placed()
+	require.Len(t, tabs[0], 2, "nothing closed yet")
+	r.clickItem(0)
+	r.eventually(func() bool { return len(r.mux.Panes(r.session)) == 1 }, "the panes of the group never closed")
+	assert.NotContains(t, r.mux.Panes(r.session), second)
+	assert.NotContains(t, r.mux.Panes(r.session), third)
+	assert.Empty(t, r.mux.View(r.session).Bars, "the pane that is left is alone, and has no row of tabs")
+}
 
 func TestAWindowOfSeveralPanesNestsAndItsTabsShowInsideItsTab(t *testing.T) {
 	r := newTabbedRig(t, 80, 24)
@@ -41,7 +76,7 @@ func TestAWindowOfSeveralPanesNestsAndItsTabsShowInsideItsTab(t *testing.T) {
 	assert.True(t, r.onScreen(tabID(inner)), "the tabs inside the tab are on screen")
 	assert.True(t, r.onScreen(tabID(right)))
 	assert.Contains(t, r.window()[0], "[3]", "the tab of a group says how many panes it holds")
-	assert.False(t, r.onScreen(paneClosePrefix+tabKey(group.ID)), "a group has no cell that closes it")
+	assert.True(t, r.onScreen(paneClosePrefix+tabKey(group.ID)), "a group has a cell that closes it, as a pane has")
 	tip, _ := r.tooltip(groupTab)
 	assert.Contains(t, tip, "several panes")
 	assert.Equal(t, 1, view.Bars[1].Rect.Y, "the inner row is under the outer one")

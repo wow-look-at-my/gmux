@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -135,6 +136,80 @@ func TestAWindowOfSeveralPanesNestsWholeAndTabsNestInTabs(t *testing.T) {
 	require.NoError(t, m.Unnest(s, group.ID, s))
 	assert.Equal(t, []int{1, 5}, windowPanes(m, s))
 	assert.Equal(t, [][]int{{right.ID, inner.ID, -2}, {deep.ID, deeper.ID}}, bars(m, s))
+}
+
+// shape is the rows of tabs of a session with no pane ids in them. This is where each row lies, and for each tab
+// how many panes it holds.
+func shape(m *Mux, s *Session) (rects []layout.Rect, counts [][]int) {
+	for _, bar := range m.View(s).Bars {
+		rects = append(rects, bar.Rect)
+		var row []int
+		for _, tab := range bar.Tabs {
+			row = append(row, tab.Panes)
+		}
+		counts = append(counts, row)
+	}
+	return rects, counts
+}
+
+func TestAMirrorOfAGmuxHostShowsTheTabsInsideItsTabs(t *testing.T) {
+	// The host has a window of a split and its own tabs nested in a pane, as a session there shows it.
+	host := newTabbedMux(t)
+	hs := newSession(t, host, SessionOptions{Cols: 80, Rows: 24})
+	first := host.ActivePane(hs)
+	require.NoError(t, host.NewWindow(hs, Spawn{}))
+	require.NoError(t, host.Split(hs, layout.Columns, Spawn{}))
+	require.NoError(t, host.NewTab(hs, nil, Spawn{}))
+	host.SelectWindow(hs, 0)
+	require.NoError(t, host.NestWindow(hs, 1, layout.ID(first.ID), PlaceTab, -1))
+	st, ok := host.Structure(hs)
+	require.True(t, ok)
+	require.NotNil(t, st.Windows[0].Tree, "a window with tabs inside tabs says its whole layout")
+
+	auth := &tabbedSide{}
+	m := New(Config{Shell: "/bin/sh"})
+	t.Cleanup(m.Close)
+	s, err := m.NewMirror(Mirror{
+		Name: "work", Host: "web", Target: "work", Authority: auth, Tabs: auth,
+		NewPane: func(n int, _ Sink) (Backend, error) {
+			return &tmuxPane{keyed: keyed{host: "web", done: make(chan struct{})}, number: n}, nil
+		},
+		Waiting: func(Sink) Backend { return &keyed{host: "web", done: make(chan struct{})} },
+	})
+	require.NoError(t, err)
+	require.NoError(t, m.SetStructure(s, st))
+
+	wantRects, wantCounts := shape(host, hs)
+	gotRects, gotCounts := shape(m, s)
+	require.Len(t, wantCounts, 2, "the host shows a row of tabs inside a tab")
+	assert.Equal(t, wantCounts, gotCounts, "the mirror has every row of tabs the host has")
+	assert.Equal(t, wantRects, gotRects, "and each lies where it lies there")
+	hostPanes, panes := host.View(hs).Panes, m.View(s).Panes
+	require.Len(t, panes, len(hostPanes))
+	for i := range panes {
+		assert.Equal(t, hostPanes[i].Rect, panes[i].Rect)
+	}
+	info, _ := m.Info(s)
+	assert.Equal(t, 4, info.Windows[0].Panes, "the panes behind the tabs are the mirror's too")
+
+	// What the user does with a group goes to the host by the group's own key.
+	view := m.View(s)
+	group := view.Bars[0].Tabs[1]
+	require.True(t, group.Group())
+	alone := view.Bars[0].Tabs[0]
+	require.NoError(t, m.MoveGroup(s, group.ID, alone.ID, PlaceTab, 0))
+	require.NoError(t, m.NewTabBeside(s, group.ID, Spawn{}))
+	m.ShowTab(s, alone.ID)
+	key := fmt.Sprintf("%%%d", first.ID)
+	assert.Equal(t, []string{"move-tab g1 " + key + " 0 0", "new-tab g1", "select-pane " + key}, auth.heard())
+
+	// The host shows its first tab, and the mirror follows: nothing of the group is on screen.
+	host.SelectTab(hs, first)
+	st, _ = host.Structure(hs)
+	require.NoError(t, m.SetStructure(s, st))
+	_, gotCounts = shape(m, s)
+	assert.Equal(t, [][]int{{1, 3}}, gotCounts)
+	require.Len(t, m.View(s).Panes, 1)
 }
 
 func TestAGroupMovesAsOneTab(t *testing.T) {

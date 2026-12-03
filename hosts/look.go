@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"regexp"
 	"strings"
 	"time"
 
@@ -80,7 +81,7 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 	var failed *link.OnceError
 	if cfg.Gmux {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
-		out, failed = look(cfg, sessionsWait, "session", "list", "--names")
+		out, failed = gmuxNames(cfg)
 	} else {
 		out, failed = look(cfg, sessionsWait, "list-sessions", "-F", "#{session_name}")
 		if failed != nil && noServer(failed.Stderr) {
@@ -99,10 +100,37 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 	return names, nil
 }
 
+// listed is the line of a session in the plain listing of a gmux: its name, then how many windows it has.
+var listed = regexp.MustCompile(`^(.*): \d+ windows \(created `)
+
+// gmuxNames asks the gmux of a host for the names of the sessions a user made there, a line each. A gmux that
+// runs no server has none. A gmux from before the flag that prints names is asked for its plain listing, which
+// starts no server either. The names are read from that.
+func gmuxNames(cfg Host) (string, *link.OnceError) {
+	out, failed := look(cfg, sessionsWait, "session", "list", "--names")
+	if failed == nil || !strings.Contains(failed.Stderr, "unknown flag") {
+		return out, failed
+	}
+	out, failed = look(cfg, sessionsWait, "session", "list")
+	if failed != nil {
+		if strings.Contains(failed.Stderr, "no server is running") {
+			return "", nil
+		}
+		return "", failed
+	}
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		if found := listed.FindStringSubmatch(line); found != nil {
+			names = append(names, found[1])
+		}
+	}
+	return strings.Join(names, "\n"), nil
+}
+
 // probe checks that a host answers, and that its tmux is one gmux speaks to. It makes nothing there.
 func probe(cfg Host) error {
 	if cfg.Gmux {
-		if _, failed := look(cfg, sessionsWait, "session", "list", "--names"); failed != nil {
+		if _, failed := gmuxNames(cfg); failed != nil {
 			return lookError(cfg.Name, failed)
 		}
 		return nil

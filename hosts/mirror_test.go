@@ -129,7 +129,7 @@ func TestAMirrorEndsWithItsTmuxSession(t *testing.T) {
 
 func TestTheStructureOfAGmuxHostNamesItsTabs(t *testing.T) {
 	cells := layout.Cell{W: 80, H: 24, ID: 7}
-	line := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "%7:%4,%7", "1", "work\tshop"}, "\t")
+	line := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "%7:%4,%7", "1", "", "work\tshop"}, "\t")
 	panes := tmuxctl.Result{Lines: []string{"%7\t1\t@1", "%4\t0\t@1"}}
 	st, numbers, err := structure([]tmuxctl.Result{{Lines: []string{line}}, panes}, true)
 	require.NoError(t, err)
@@ -141,15 +141,27 @@ func TestTheStructureOfAGmuxHostNamesItsTabs(t *testing.T) {
 	assert.Equal(t, []mux.SavedStack{{Shown: 7, Tabs: []layout.ID{4, 7}}}, st.Windows[0].Stacks)
 
 	// An older gmux says nothing of tabs, and its mirror has none.
-	old := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "", "", "work"}, "\t")
+	old := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "", "", "", "work"}, "\t")
 	st, _, err = structure([]tmuxctl.Result{{Lines: []string{old}}, panes}, true)
 	require.NoError(t, err)
 	assert.Zero(t, st.TabRows)
 	assert.Empty(t, st.Windows[0].Stacks)
 
-	bad := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "%7", "1", "work"}, "\t")
+	bad := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "%7", "1", "", "work"}, "\t")
 	_, _, err = structure([]tmuxctl.Result{{Lines: []string{bad}}, panes}, true)
 	assert.ErrorContains(t, err, "not the tabs of a place")
+
+	// A gmux with tabs inside tabs says the whole layout of the window too.
+	nested := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "", "1",
+		`{"tabs":[{"id":4},{"id":-1,"ratio":0.5,"a":{"id":7},"b":{"id":9}}],"shown":1}`, "work"}, "\t")
+	st, _, err = structure([]tmuxctl.Result{{Lines: []string{nested}}, panes}, true)
+	require.NoError(t, err)
+	require.NotNil(t, st.Windows[0].Tree)
+	require.Len(t, st.Windows[0].Tree.Tabs, 2)
+	assert.Equal(t, layout.ID(-1), st.Windows[0].Tree.Tabs[1].ID, "a group keeps the id its host gave it")
+	torn := strings.Join([]string{"@1", "1", "0", tmuxctl.FormatLayout(cells), "", "1", "", "1", `{"tabs":`, "work"}, "\t")
+	_, _, err = structure([]tmuxctl.Result{{Lines: []string{torn}}, panes}, true)
+	assert.ErrorContains(t, err, "the layout is not read")
 }
 
 func TestAMirrorRefusesGmuxsOwnSession(t *testing.T) {
