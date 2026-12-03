@@ -82,6 +82,8 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 
 Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 
+- tmux before 3.2 has no client flags and pauses no pane (`tmuxctl.Pauses`). gmux sends it no `refresh-client -f`. A resync of it has no pause: the commands of one line still run with nothing from the pane between them. Such a tmux keeps all the output a slow reader has not taken.
+- tmux 3.0a keeps a control client whose session ended, and says only `%sessions-changed`. A mirror then asks `has-session`, and ends when the session is gone.
 - One reply block per command. A failed command skips the rest of its line, with no block for the skipped commands.
 - A word that starts with `%` and is not `%` and digits is a parser directive, so it is quoted.
 - `refresh-client -A '%P:off'` crashes the tmux server. Use `pause` and `continue`.
@@ -100,5 +102,5 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 
 ## Tests
 
-- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.2a and 3.8 for it.
+- A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.0a, 3.2a and 3.8 for it.
 - `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test.

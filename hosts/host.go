@@ -29,7 +29,7 @@ const (
 	windowFormat = "#{window_id}\t#{pane_id}\t#{" + tagOption + "}\t#{window_width}\t#{window_height}"
 	paneFormat   = "#{pane_id}\t#{pane_current_command}\t#{pane_current_path}\t#{pane_dead}\t#{pane_dead_status}"
 	// minimumTmux is the oldest tmux whose control mode has what gmux uses.
-	minimumTmux = "3.2"
+	minimumTmux = "3.0"
 )
 
 // errDrop ends a connection as a dead one, which the link starts again.
@@ -205,13 +205,27 @@ func (h *host) prepare(c *tmuxctl.Client, session string) {
 				return
 			}
 		}
-		h.claim(c, session, r[3].Lines)
-	},
-		tmuxctl.Cmd{"refresh-client", "-f", "ignore-size," + h.m.o.pauseFlag()},
+		h.claim(c, session, r[len(r)-1].Lines)
+	}, append(h.clientFlags("ignore-size,"+h.m.o.pauseFlag()),
 		tmuxctl.Cmd{"set-option", "-t", session, "history-limit", strconv.Itoa(h.m.o.Scrollback)},
 		tmuxctl.Cmd{"set-option", "-t", session, "destroy-unattached", "off"},
 		tmuxctl.Cmd{"list-windows", "-t", session, "-F", windowFormat},
-	)
+	)...)
+}
+
+// clientFlags is the command that sets flags on this connection's client.
+func (h *host) clientFlags(flags string) []tmuxctl.Cmd {
+	if !h.pauses() {
+		return nil
+	}
+	return []tmuxctl.Cmd{{"refresh-client", "-f", flags}}
+}
+
+// pauses reports whether the host's tmux can pause a pane. A gmux there has its own way.
+func (h *host) pauses() bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return tmuxctl.Pauses(h.version)
 }
 
 // found is a window of this server that a connection found on the host.

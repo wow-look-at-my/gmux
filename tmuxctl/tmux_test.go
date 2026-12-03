@@ -47,6 +47,20 @@ type live struct {
 	rec     *recorder
 }
 
+// pauses reports whether the test's tmux pauses a pane and takes client flags.
+func (l *live) pauses() bool {
+	out, err := exec.Command(l.bin, "-V").Output()
+	require.NoError(l.t, err, l.bin)
+	return Pauses(strings.TrimPrefix(strings.TrimSpace(string(out)), "tmux "))
+}
+
+// flags sets flags on the test's client, on a tmux that has them.
+func (l *live) flags(flags string) {
+	if l.pauses() {
+		l.one(Cmd{"refresh-client", "-f", flags})
+	}
+}
+
 func environ() []string {
 	var env []string
 	for _, entry := range os.Environ() {

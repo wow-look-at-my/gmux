@@ -342,7 +342,7 @@ func TestAProgramStartsInItsDirectory(t *testing.T) {
 func TestSupportedVersions(t *testing.T) {
 	for version, want := range map[string]bool{
 		"3.2": true, "3.2a": true, "3.4": true, "3.10": true, "4.0": true, "next-3.6": true, "master": true,
-		"3.1c": false, "3.0": false, "2.9a": false, "": false, "junk": false,
+		"3.1c": true, "3.0": true, "3.0a": true, "2.9a": false, "": false, "junk": false,
 	} {
 		assert.Equal(t, want, supported(version), version)
 	}

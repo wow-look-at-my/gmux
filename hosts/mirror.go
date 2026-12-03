@@ -130,10 +130,9 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		h.poke()
 		h.refreshStructure(c)
 		go h.beat(c, h.sessionID())
-	},
-		tmuxctl.Cmd{"refresh-client", "-f", h.m.o.pauseFlag()},
+	}, append(h.clientFlags(h.m.o.pauseFlag()),
 		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
-	)
+	)...)
 }
 
 func (h *host) sessionID() string {
@@ -298,6 +297,12 @@ func (h *host) mirrorNote(name string) bool {
 			h.refreshStructure(c)
 		}
 		return true
+	case "sessions-changed":
+		// An old tmux says no more than this when the mirrored session ends, and keeps the client.
+		if c := h.connection(); c != nil {
+			h.checkSession(c)
+		}
+		return true
 	case "exit":
 		h.mu.Lock()
 		h.mirror.exited = true
@@ -305,6 +310,23 @@ func (h *host) mirrorNote(name string) bool {
 		return true
 	}
 	return false
+}
+
+// checkSession asks tmux whether the mirrored session is still there, and ends the mirror when it is not.
+func (h *host) checkSession(c *tmuxctl.Client) {
+	session := h.sessionID()
+	if session == "" {
+		return
+	}
+	_ = c.Send(func(r []tmuxctl.Result) {
+		if !r[0].Err {
+			return
+		}
+		h.mu.Lock()
+		h.mirror.exited = true
+		h.mu.Unlock()
+		h.fail(c, errMirrorDone)
+	}, tmuxctl.Cmd{"has-session", "-t", session})
 }
 
 // endMirror ends the session of a mirror whose tmux client is done. It runs on a goroutine of its own: closing the
