@@ -156,6 +156,40 @@ func TestAControlSessionKeepsProgramsTheWayTmuxDoes(t *testing.T) {
 	assert.Equal(t, []string{"still here"}, r[0].Lines)
 }
 
+func TestAControlSessionCompressesWhatItSendsWhenAsked(t *testing.T) {
+	_, path := startServer(t)
+	c, h := controlClient(t, path)
+
+	packed := make(chan bool, 1)
+	require.NoError(t, c.Pack(func(ok bool) { packed <- ok }))
+	require.True(t, <-packed)
+	r := ask(t, c, tmuxctl.PackCmd())
+	assert.True(t, r[0].Err, "a stream is compressed one time")
+
+	r = ask(t, c,
+		tmuxctl.Cmd{"set-option", "-t", "$0", "default-size", "70x15"},
+		tmuxctl.Cmd{"new-window", "-d", "-t", "$0:", "-P", "-F", "#{pane_id}", "-c", tmuxctl.Literal(t.TempDir()),
+			"--", "sh", "-c", `printf 'one\\two\nthree\n'; exec cat`},
+	)
+	require.False(t, r[1].Err, r[1].Error())
+	pane := r[1].Lines[0]
+	number, ok := tmuxctl.PaneID(pane)
+	require.True(t, ok)
+	require.Eventually(t, func() bool { return strings.Contains(h.of(number), "one\\two\r\nthree\r\n") }, wait, tick,
+		"the output came changed: %q", h.of(number))
+
+	screen, err := tmuxctl.ParseReplay(ask(t, c, tmuxctl.Replay(pane)...))
+	require.NoError(t, err)
+	got := vt.New(screen.Cols, screen.Rows, vt.Options{})
+	_, err = got.Write(screen.Bytes)
+	require.NoError(t, err)
+	assert.Contains(t, got.String(), "one\\two")
+	assert.Contains(t, got.String(), "three")
+
+	r = ask(t, c, tmuxctl.Cmd{"display-message", "-p", "still here"})
+	assert.Equal(t, []string{"still here"}, r[0].Lines)
+}
+
 func TestAControlSessionEndsWithTheServer(t *testing.T) {
 	srv, path := startServer(t)
 	_, h := controlClient(t, path)

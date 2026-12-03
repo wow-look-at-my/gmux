@@ -42,6 +42,8 @@ type call struct {
 	results []Result
 	want    int
 	done    func([]Result)
+	// pack is set on the call whose answer starts the packed stream.
+	pack bool
 }
 
 // Client is one control-mode connection. Send queues commands from any goroutine and never waits for the network.
@@ -60,10 +62,19 @@ func New(n Notifier) *Client {
 	return &Client{notify: n, signal: make(chan struct{}, 1)}
 }
 
-// Send queues one line of commands. done receives one result per command, on the reader goroutine. A connection
-// that ends first gives each command a failed result. Send reports an error only for an argument tmux cannot
-// read.
+// Send queues one line of commands. done receives one result per command, on
+// the reader goroutine.
 func (c *Client) Send(done func([]Result), cmds ...Cmd) error {
+	return c.send(done, false, cmds...)
+}
+
+// Pack asks a gmux host to compress what it writes. done hears whether the
+// host does.
+func (c *Client) Pack(done func(ok bool)) error {
+	return c.send(func(r []Result) { done(!r[0].Err) }, true, PackCmd())
+}
+
+func (c *Client) send(done func([]Result), pack bool, cmds ...Cmd) error {
 	if len(cmds) == 0 {
 		return errors.New("no command to send")
 	}
@@ -79,7 +90,7 @@ func (c *Client) Send(done func([]Result), cmds ...Cmd) error {
 		line.WriteString(text)
 	}
 	line.WriteByte('\n')
-	cl := &call{want: len(cmds), done: done}
+	cl := &call{want: len(cmds), done: done, pack: pack}
 	c.mu.Lock()
 	if c.ended {
 		c.mu.Unlock()
@@ -184,6 +195,8 @@ func (c *Client) read(in io.Reader, up func()) error {
 		open    guard
 		lines   []string
 		said    bool
+		// packed is set once the host compresses what it writes.
+		packed bool
 		// stray is the last line that came before tmux's first answer and is not the protocol.
 		stray string
 	)
@@ -200,13 +213,31 @@ func (c *Client) read(in io.Reader, up func()) error {
 			return nil
 		}
 		line := strings.TrimSuffix(strings.TrimSuffix(raw, "\n"), "\r")
+		// byLength is set for a line that came by its length. It is never the end of an answer.
+		byLength := false
+		if size, ok := strings.CutPrefix(line, binMark); ok && packed {
+			if line, err = readBin(r, size); err != nil {
+				return err
+			}
+			byLength = true
+		}
 		if inBlock {
-			if g, ok := closing(line); ok && g == open {
+			if g, ok := closing(line); ok && g == open && !byLength {
 				inBlock = false
 				failed := strings.HasPrefix(line, "%error ")
 				if open.flags == "1" {
-					if perr := c.answer(Result{Lines: lines, Err: failed}); perr != nil {
+					pack, perr := c.answer(Result{Lines: lines, Err: failed})
+					if perr != nil {
 						return perr
+					}
+					if pack {
+						// The host compresses all it writes after this answer.
+						unpacker, uerr := newUnpacker(r)
+						if uerr != nil {
+							return uerr
+						}
+						defer unpacker.Close()
+						r, packed = bufio.NewReaderSize(unpacker, 64<<10), true
 					}
 				} else if failed && !said {
 					// tmux refused the command it was started with, and exits.
@@ -247,6 +278,12 @@ func (c *Client) read(in io.Reader, up func()) error {
 				return fmt.Errorf("tmux wrote malformed output: %.80q", line)
 			}
 			c.notify.Output(pane, data)
+		case "data":
+			pane, data, ok := parseData(rest)
+			if !ok || !packed {
+				return fmt.Errorf("tmux wrote malformed output: %.80q", line)
+			}
+			c.notify.Output(pane, data)
 		case "extended-output":
 			pane, data, ok := parseOutput(rest, true)
 			if !ok {
@@ -283,11 +320,11 @@ var skipped = Result{Lines: []string{"tmux did not run this command: an earlier 
 
 // answer gives one result to the oldest waiting line of commands. A failed command ends its line: tmux runs none
 // of the commands after it and answers none of them.
-func (c *Client) answer(r Result) error {
+func (c *Client) answer(r Result) (pack bool, err error) {
 	c.mu.Lock()
 	if len(c.waiting) == 0 {
 		c.mu.Unlock()
-		return errors.New("tmux answered a command nobody sent")
+		return false, errors.New("tmux answered a command nobody sent")
 	}
 	cl := c.waiting[0]
 	cl.results = append(cl.results, r)
@@ -302,7 +339,7 @@ func (c *Client) answer(r Result) error {
 	if complete && cl.done != nil {
 		cl.done(cl.results)
 	}
-	return nil
+	return complete && cl.pack && !r.Err, nil
 }
 
 // parseOutput reads the pane and the data of an output notification. Extended output carries an age and more

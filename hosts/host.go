@@ -187,6 +187,14 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		h.mu.Lock()
 		h.version, h.session, h.gmux, h.clipboard = version, session, gmux, clipboard
 		h.mu.Unlock()
+		if gmux {
+			// The answer is where the stream changes, so the command goes before all the others.
+			_ = c.Pack(func(ok bool) {
+				if !ok {
+					h.logf("%s: the gmux there is older and does not compress what it sends", h.cfg.Name)
+				}
+			})
+		}
 		if h.mirror != nil {
 			h.prepareMirror(c)
 			return

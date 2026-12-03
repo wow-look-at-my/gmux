@@ -43,7 +43,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 ## ssh
 
-- gmux runs `ssh -T DEST --` with no option of its own. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
+- gmux runs `ssh -T DEST --` with no option of its own to a tmux host. To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A master the user opened keeps its own setting. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
 - A connection that goes silent runs `ssh -O stop DEST` before the next try. The master takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
 - A host with `OwnMaster` set gets a master gmux owns. Its socket is `masterSocket` under `DefaultControlDir`: a short hash of the host's name. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
 
@@ -69,6 +69,7 @@ A host with `Gmux` set keeps the programs with a gmux of its own. The keeper run
 
 - `server/control.go` speaks the part of control mode the keeper sends. Each kept program is a session of that server, so a user there sees it with `gmux session list`. That session is `Kept`: no pane moves into or out of it.
 - The version is `gmux`, and the keeper then resyncs with `capture-pane -p -X`: the size, then `vt.Screen.Replay` in base64. The answer goes out under the pane's lock. The same lock its output tap takes, so output after it joins it exactly and needs no pause.
+- The keeper and a mirror send `compress zstd` first (`tmuxctl/pack.go`). After the answer, all the host writes is one zstd stream, flushed after each write, so an update can point at the updates before it. In that stream output is `%data` with raw bytes. A replay is raw, and a line with a line break goes by length after `%bin N`. A gmux that does not know the command answers with an error and stays plain. What the keeper sends is never compressed.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.

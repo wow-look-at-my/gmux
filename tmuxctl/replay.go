@@ -14,9 +14,16 @@ import (
 // Replay is the command that reads a pane of a gmux host whole.
 func Replay(pane string) []Cmd { return []Cmd{{"capture-pane", "-p", "-X", "-t", pane}} }
 
-// ReplayLines is the answer to Replay.
-func ReplayLines(cols, rows int, data []byte) []string {
-	return []string{strconv.Itoa(cols) + " " + strconv.Itoa(rows), base64.StdEncoding.EncodeToString(data)}
+// rawReplay marks a replay whose bytes are not base64.
+const rawReplay = " raw"
+
+// ReplayLines is the answer to Replay. A packed stream carries the bytes as they are.
+func ReplayLines(cols, rows int, data []byte, packed bool) []string {
+	size := strconv.Itoa(cols) + " " + strconv.Itoa(rows)
+	if packed {
+		return []string{size + rawReplay, string(data)}
+	}
+	return []string{size, base64.StdEncoding.EncodeToString(data)}
 }
 
 // ParseReplay reads the answer to Replay.
@@ -28,6 +35,10 @@ func ParseReplay(results []Result) (Screen, error) {
 	var s Screen
 	if _, err := fmt.Sscanf(lines[0], "%d %d", &s.Cols, &s.Rows); err != nil {
 		return Screen{}, fmt.Errorf("the host replayed a pane of no size: %q", lines[0])
+	}
+	if strings.HasSuffix(lines[0], rawReplay) {
+		s.Bytes = []byte(lines[1])
+		return s, nil
 	}
 	data, err := base64.StdEncoding.DecodeString(lines[1])
 	if err != nil {

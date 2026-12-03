@@ -44,6 +44,8 @@ type control struct {
 	number  int
 	taps    map[int]func()
 	paused  map[int]bool
+	// packed is set once the client asked for compression.
+	packed bool
 	defSize [2]int
 	// mirror is the session a mirror's client shows. A keeper's client has none.
 	mirror *mux.Session
@@ -136,8 +138,11 @@ func (c *control) run(line string) {
 
 // command runs one command and answers it. It reports whether the command worked.
 func (c *control) command(cmd tmuxctl.Cmd) bool {
-	if cmd[0] == "capture-pane" {
+	switch cmd[0] {
+	case "capture-pane":
 		return c.capture(cmd)
+	case "compress":
+		return c.pack(cmd)
 	}
 	answer := c.answer
 	if c.mirror != nil {
@@ -414,8 +419,9 @@ func (c *control) capture(cmd tmuxctl.Cmd) bool {
 		cols, rows := screen.Size()
 		c.mu.Lock()
 		delete(c.paused, p.ID)
+		packed := c.packed
 		c.mu.Unlock()
-		c.block(1, tmuxctl.ReplayLines(cols, rows, screen.Replay()), false)
+		c.block(1, tmuxctl.ReplayLines(cols, rows, screen.Replay(), packed), false)
 	})
 	return true
 }
