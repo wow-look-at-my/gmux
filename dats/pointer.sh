@@ -6,7 +6,7 @@
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer "≡  demo " >/dev/null && shows outer "^ sh ×  +" >/dev/null
+	shows outer "≡  demo " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -88,7 +88,7 @@ size() { row "$info_row" | grep -o '[0-9]*×[0-9]*'; }
 marked() { gmux pane send -t outer "echo $1" Enter && shows outer "^$1" >/dev/null; }
 
 # add_window makes a window with the key.
-add_window() { gmux pane send -t outer C-b C && shows outer " $1:sh " >/dev/null; }
+add_window() { gmux pane send -t outer C-b c && shows outer " $1:sh " >/dev/null; }
 
 # item clicks an item of the open menu by its text.
 item() {
@@ -103,7 +103,7 @@ item() {
 # menu opens the menu at the left end of the window row, and clicks the lines
 # it is given in turn.
 menu() {
-	click 0 "$windows_row" "≡" || return 1
+	click 0 "$groups_row" "≡" || return 1
 	for line in "$@"; do
 		shows outer "$line" >/dev/null && item "$line" || return 1
 	done
@@ -159,7 +159,7 @@ tab_closes_its_window() {
 
 # The cell at the right end of the window row leaves gmux, and the session keeps running.
 detach_cell_leaves_the_session() {
-	click 0 "$windows_row" "─" && shows outer "detached (from session demo)" | grep -c "detached (from session demo)" &&
+	click 0 "$groups_row" "─" && shows outer "detached (from session demo)" | grep -c "detached (from session demo)" &&
 		"$work/gmux" -S "$work/inner.sock" session list
 }
 
@@ -196,11 +196,11 @@ tab_menu_and_switch() {
 # the window has panes to zoom, and turns into the cell that brings them back.
 window_buttons() {
 	whole=$(size) &&
-		echo "zoom cell with one pane: $(row "$windows_row" | grep -c "□")" &&
+		echo "zoom cell with one pane: $(row "$groups_row" | grep -c "□")" &&
 		menu "Pane" "Split right" && gone outer " $whole " && right=$(size) && echo "right $right" &&
 		menu "Pane" "Split down" && gone outer " $right " && below=$(size) && echo "below $below" &&
-		click 0 "$windows_row" "□" && shows outer " $whole " >/dev/null && echo "zoomed $(size)" &&
-		click 0 "$windows_row" "❐" && shows outer " $below " >/dev/null &&
+		click 0 "$groups_row" "□" && shows outer " $whole " >/dev/null && echo "zoomed $(size)" &&
+		click 0 "$groups_row" "❐" && shows outer " $below " >/dev/null &&
 		menu "Pane" "Close pane" && gone outer " $below " && echo "closed $(size)" &&
 		menu "Keyboard shortcuts" && shows outer "gmux keys" | grep -c "gmux keys"
 }
@@ -231,7 +231,7 @@ pane_menu_fits() {
 # end. The pointer on that line opens the submenu beside it. That pointer is with no click, and the first line of
 # the submenu is on the row of the line that opened it.
 menu_opens_a_submenu_under_the_pointer() {
-	click 0 "$windows_row" "≡" && shows outer "Keyboard shortcuts" |
+	click 0 "$groups_row" "≡" && shows outer "Keyboard shortcuts" |
 		grep -e "│ Window " -e "│ Pane " -e "│ Keyboard " | sed 's/^ *//; s/ *$//' || return 1
 	echo "open before the pointer: $(gmux pane capture -t outer | grep -c "Close pane")"
 	line=$(gmux pane capture -t outer | grep -n -- "│ Pane " | head -n 1 | cut -d: -f1)
@@ -247,7 +247,7 @@ key_menu_opens_in_the_middle() {
 	bottom=$(gmux pane capture -t outer | grep -n -- "╰─" | head -n 1 | cut -d: -f1)
 	left=$(column "$top" "╭ sessions") || return 1
 	right=$(column "$top" "╮") || return 1
-	width=$(($(row "$windows_row" | LC_ALL=C.UTF-8 wc -m) - 1))
+	width=$(($(row "$groups_row" | LC_ALL=C.UTF-8 wc -m) - 1))
 	echo "free cells: $((left - 1)) left, $((width - right)) right"
 	echo "free rows: $((top - 1)) over, $((info_row - bottom)) under"
 }

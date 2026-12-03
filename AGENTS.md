@@ -35,7 +35,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
 
-design/top-bar/README.md — the design canvas for the bars, and the model that was picked: sessions on the first row, tabs on the second.
+design/top-bar/README.md — the design canvas for the bars, and the model that was picked. The design sessions on the first row, tabs on the second.
 
 skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, resync, ssh masters, save and restore, mirrors, and the tmux facts the code relies on.
 
@@ -86,7 +86,6 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A session fits the smallest client that counts (`Mux.fit`). A client stops counting when it is `Config.Idle` behind the newest input of the session, or after a `Mux.Claim` by another client. A client reports input with `Mux.Input`. No timer runs: only input or an attach changes who counts.
 - The group row has a cell for each session (`ui/groups.go`): `session` for the one on screen, and `group-ID` for another. The window row has the windows of the session on screen only. A client whose session ends moves to another, and ends with the last.
 - A window is a tab of the window row. Its tab dropped on a pane makes it a tab or a split there, and on a session moves it there (`Mux.NestWindow`, `Mux.SendWindow` in `mux/nest.go`). A pane tab dropped on the bars is a window again. Only a window of one pane moves.
-- The plain keys `c`, `n`, `p` and the digits act on the window row. `C`, `N` and `P` act on the tabs inside the pane in focus.
 - An upgrade is an exec in the server's own process (`server/upgrade.go`, `mux/handoff.go`), through `/bin/sh` as every start of gmux is. The panes' programs stay its children, and the next server adopts their terminals by descriptor and process id. A pane keeps its id.
 - The handoff file is beside the socket, mode 0600. The next server reads only a regular file of its own user. `HandoffEnv` is unset before any program starts.
 - `localBackend.freeze` keeps output from the screen once the screen is copied. That output crosses an upgrade as `SavedPane.Late`. The reader stops where the host can interrupt a read. Where it cannot, output read in the last moment before the exec is lost.
