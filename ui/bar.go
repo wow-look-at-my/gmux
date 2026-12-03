@@ -140,10 +140,7 @@ func tabMark(w mux.WindowInfo) string {
 
 // tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
-	label := strconv.Itoa(windowNumber(w.Index))
-	if w.Name != "" {
-		label += ":" + w.Name
-	}
+	label := strconv.Itoa(windowNumber(w.Index)) + ":" + w.Name
 	// A window whose program has not started yet is named after its host, and says it once.
 	if len(w.Hosts) > 0 && (len(w.Hosts) > 1 || w.Hosts[0] != w.Name) {
 		label += "@" + strings.Join(w.Hosts, ",")
@@ -154,18 +151,9 @@ func tabLabel(w mux.WindowInfo) string {
 	return label
 }
 
-// rowLabel is what a window's tab says on the window row. A window the user
-// did not name is named after its program.
-func rowLabel(w mux.WindowInfo, paneTabs bool) string {
-	if paneTabs && !w.Named {
-		w.Name = ""
-	}
-	return tabLabel(w)
-}
-
 // tabs is the window row's tabs, cut to the room the row has. The tabs that do not fit stand behind one cell that
 // opens the list of all windows, and the active window always shows.
-func (c *Client) tabs(info mux.SessionInfo, paneTabs bool, room int) []chip {
+func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 	all := make([]chip, 0, len(info.Windows))
 	active := 0
 	for i, w := range info.Windows {
@@ -185,7 +173,7 @@ func (c *Client) tabs(info mux.SessionInfo, paneTabs bool, room int) []chip {
 		n, number := strconv.Itoa(i), strconv.Itoa(windowNumber(w.Index))
 		id, closeID := tabPrefix+n, closePrefix+n
 		all = append(all, chip{
-			id: id, action: actSelect + n, label: rowLabel(w, paneTabs), mark: tabMark(w), look: c.look(id, style),
+			id: id, action: actSelect + n, label: tabLabel(w), mark: tabMark(w), look: c.look(id, style),
 			tip: "Window " + number + ". Click to show it, drag to move it, click it again to rename it",
 			close: closer{
 				id: closeID, action: actKill + n, look: c.look(closeID, "close"),
@@ -239,7 +227,7 @@ func (c *Client) Props() tml.Props {
 		taken += b.width()
 	}
 	view := c.mux.View(c.session)
-	windows := append(c.tabs(info, view.TabRows > 0, c.width-taken), plus)
+	windows := append(c.tabs(info, c.width-taken), plus)
 	props := tml.Props{
 		"session":    sema.StringValue(session),
 		"sessionTip": sema.StringValue(sessionTip),

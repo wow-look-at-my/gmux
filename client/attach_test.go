@@ -103,7 +103,7 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Gone("sh ×  sh ×")
 	term.Shows("attached-5")
 
-	// A second window puts the windows on the row over the window, and a click on a tab there shows its window.
+	// A second window has a tab on the row over the window, and a click on a tab there shows its window.
 	term.Send("\x02C")
 	term.Shows("2:sh")
 	term.Gone("attached-5")
