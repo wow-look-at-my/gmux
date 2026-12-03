@@ -24,7 +24,7 @@ func (r *rig) glyph(x, y int) string {
 }
 
 func TestAFloatingPaneIsDrawnOverTheWindowAndTheMouseMovesIt(t *testing.T) {
-	r := newRig(t, 60, 20)
+	r := newRig(t, 60, 21)
 	tiled := r.mux.ActivePane(r.session)
 	r.keys("ctrl+b", "f")
 	rect := r.float()
