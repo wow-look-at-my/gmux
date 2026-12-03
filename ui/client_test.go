@@ -249,14 +249,14 @@ func TestAProgramThatAsksGetsThePointer(t *testing.T) {
 	r := newRig(t, 60, 12)
 	r.reader(`printf '\033[?1002h\033[?1006h'; `)
 	r.eventually(func() bool { return r.mux.ActivePane(r.session).Modes().MouseSGR }, "never asked")
-	// The program counts its rows from the top of its pane, which is the row under the window row.
+	// The program counts its rows from the top of its pane, which is the row under the bars at the top.
 	r.mouse(input.Press, input.ButtonLeft, 3, topRows+4)
 	r.mouse(input.Motion, input.ButtonLeft, 5, topRows+4)
 	// A drag that leaves the pane still reports, at the pane's edge.
 	r.mouse(input.Motion, input.ButtonLeft, 5, 11)
 	r.mouse(input.Release, input.ButtonLeft, 5, topRows+4)
 	r.keys("enter")
-	r.shows("^[[<0;4;5M^[[<32;6;5M^[[<32;6;10M^[[<0;6;5m")
+	r.shows("^[[<0;4;5M^[[<32;6;5M^[[<32;6;9M^[[<0;6;5m")
 }
 
 func TestSelectingTextCopiesIt(t *testing.T) {
