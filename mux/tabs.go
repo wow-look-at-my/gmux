@@ -57,9 +57,6 @@ func (p Place) split() (dir layout.Dir, before bool) {
 	return dir, before
 }
 
-// tabbed reports whether a tiled pane is one tab of several. The caller holds the lock.
-func (w *Window) tabbed(id layout.ID) bool { return w.tree.Tabbed(id) }
-
 // hidden reports whether a pane is behind another tab, at any depth. The caller holds the lock.
 func (w *Window) hidden(id layout.ID) bool { return w.tree.Hidden(id) }
 

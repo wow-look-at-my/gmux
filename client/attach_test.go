@@ -92,6 +92,8 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Send("\x02C")
 	term.Shows(" sh ×  sh ×  +")
 	term.Gone("attached-5")
+	term.Send("echo second-$((1+1))\r")
+	term.Shows("second-2")
 	// The row starts at one cell for as long as the pane is there, so the test reads that cell one time.
 	x, y := term.Find(" sh ×  sh ×  +")
 	x++
@@ -100,6 +102,9 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Click(x+len([]rune("sh ×  sh ×  +"))-1, y)
 	term.Shows("sh ×  sh ×  sh ×  +")
 	term.Gone("attached-5")
+	// The shell behind the new tab draws its prompt before the tab goes behind another, so it marks no tab later.
+	term.Send("echo third-$((1+2))\r")
+	term.Shows("third-3")
 	term.Click(x, y)
 	term.Shows("attached-5")
 

@@ -19,6 +19,8 @@ type PaneView struct {
 	Typing bool
 	// Shared is set while other windows show the pane too.
 	Shared bool
+	// TabRows is the rows of the row of tabs that shows this pane as its tab: none for a pane that is no tab.
+	TabRows int
 	// Tabs are the tabs the pane is one of, in order. A pane that is no tab is alone in it, and a floating pane has none.
 	Tabs []TabView
 }

@@ -233,16 +233,6 @@ func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool
 	return false
 }
 
-// paneAt is the pane a tiled place shows at a cell of the window area, or nil.
-func (c *Client) paneAt(x, y int) *mux.Pane {
-	for _, pane := range c.mux.View(c.session).Panes {
-		if pane.Rect.Contains(x, y) {
-			return pane.Pane
-		}
-	}
-	return nil
-}
-
 // drop is where a dragged tab goes when the button comes up.
 type drop struct {
 	// target is the tab the dragged one lands on or beside: a pane's id, or a group's.

@@ -252,8 +252,9 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	m.StepTab(s, -1)
 	state := m.Save()
 	require.Len(t, state.Sessions, 1)
-	require.Len(t, state.Sessions[0].Windows[0].Stacks, 1)
-	assert.Len(t, state.Sessions[0].Windows[0].Stacks[0].Tabs, 3)
+	require.Empty(t, state.Sessions[0].Windows[0].Stacks, "the layout holds the tabs")
+	require.NotNil(t, state.Sessions[0].Windows[0].Layout.A)
+	assert.Len(t, state.Sessions[0].Windows[0].Layout.A.Tabs, 3)
 	assert.Len(t, state.Sessions[0].Windows[0].Panes, 4)
 
 	next := New(Config{Shell: "/bin/sh", Scrollback: 100, Hosts: &keyedHosts{}, TabRows: 1})
