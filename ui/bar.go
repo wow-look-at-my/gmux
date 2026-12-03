@@ -153,15 +153,17 @@ func tabLabel(w mux.WindowInfo) string {
 
 // tabs is the window row's tabs, cut to the room the row has. The tabs that do not fit stand behind one cell that
 // opens the list of all windows, and the active window always shows.
-func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
-	all := make([]chip, 0, len(info.Windows))
+func (c *Client) tabs(room int) []chip {
+	windows := c.rowWindows()
+	all := make([]chip, 0, len(windows))
 	active := 0
-	for i, w := range info.Windows {
+	for i, r := range windows {
+		w := r.window
 		style := "tab"
 		switch {
-		case c.drag.kind == dragTab && c.drag.moved && c.drag.index == i:
+		case r.here && c.drag.kind == dragTab && c.drag.moved && c.drag.index == w.Index:
 			style = "tab.drag"
-		case w.Active:
+		case r.here && w.Active:
 			style, active = "tab.active", i
 		case w.Bell:
 			style = "tab.alert"
@@ -170,13 +172,18 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 		case w.Stale:
 			style = "tab.stale"
 		}
-		n, number := strconv.Itoa(i), strconv.Itoa(windowNumber(w.Index))
-		id, closeID := tabPrefix+n, closePrefix+n
+		n, number := strconv.Itoa(w.Index), strconv.Itoa(r.number)
+		id, closeID, kills := tabPrefix+n, closePrefix+n, actKill+n
+		tip := "Window " + number + ". Click to show it, drag to move it, click it again to rename it"
+		if !r.here {
+			id, closeID, kills = farTabPrefix+r.key(), farClosePrefix+r.key(), actFarKill+r.key()
+			name, _ := sessionLabel(r.session)
+			tip = "Window " + number + ", of the session " + name + ". Click to show it"
+		}
 		all = append(all, chip{
-			id: id, action: actSelect + n, label: tabLabel(w), mark: tabMark(w), look: c.look(id, style),
-			tip: "Window " + number + ". Click to show it, drag to move it, click it again to rename it",
+			id: id, action: r.selects(), label: r.label(), mark: tabMark(w), look: c.look(id, style), tip: tip,
 			close: closer{
-				id: closeID, action: actKill + n, look: c.look(closeID, "close"),
+				id: closeID, action: kills, look: c.look(closeID, "close"),
 				tip: "Close window " + number + " and end its programs",
 			},
 		})
@@ -227,7 +234,7 @@ func (c *Client) Props() tml.Props {
 		taken += b.width()
 	}
 	view := c.mux.View(c.session)
-	windows := append(c.tabs(info, c.width-taken), plus)
+	windows := append(c.tabs(c.width-taken), plus)
 	props := tml.Props{
 		"session":    sema.StringValue(session),
 		"sessionTip": sema.StringValue(sessionTip),

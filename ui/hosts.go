@@ -27,6 +27,8 @@ type Hosts interface {
 	Sessions(name string) ([]string, error)
 	// Mirror shows a tmux session of a host in a new session of a multiplexer. It does not wait.
 	Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
+	// MirrorAll shows each tmux session of a host that no session shows yet. It waits for the host.
+	MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error)
 	// Entry is a host as the user named it. ok is false for a name nobody registered.
 	Entry(name string) (h hosts.Host, ok bool)
 	// Put names a host, or replaces the host of that name.
@@ -97,6 +99,7 @@ func (c *Client) hostItems(name string) []menuItem {
 	if c.hosts != nil {
 		items = append(items,
 			item("New session on "+name, "new-session-on:"+name),
+			item("Show everything on "+name, "host-open:"+name),
 			item("tmux sessions on "+name+"…", "host-sessions:"+name),
 			item("Connect again", "host-connect:"+name),
 			item("Disconnect", "host-disconnect:"+name),
@@ -123,6 +126,35 @@ func (c *Client) remoteSessions(p *tml.Program, msg remoteSessionsMsg) {
 		items = append(items, item(name, "mirror:"+msg.host+"\t"+name))
 	}
 	c.openMenu("tmux on "+msg.host, spot{}, items)
+}
+
+// mirroredMsg is the sessions that show a host's tmux sessions, made while the program ran on.
+type mirroredMsg struct {
+	host string
+	made []*mux.Session
+	err  error
+}
+
+// openHost reaches a host and shows every tmux session it has. The answer comes back as a message.
+func (c *Client) openHost(p *tml.Program, host string) {
+	c.say(p, "asking "+host+" for its tmux sessions")
+	go func() {
+		made, err := c.hosts.MirrorAll(c.mux, host)
+		p.Send(mirroredMsg{host: host, made: made, err: err})
+	}()
+}
+
+// mirrored shows the first of a host's sessions. The window row has the windows of all of them.
+func (c *Client) mirrored(p *tml.Program, msg mirroredMsg) {
+	if len(msg.made) > 0 {
+		c.show(msg.made[0])
+	}
+	if !c.report(p, msg.err) {
+		return
+	}
+	if len(msg.made) == 0 {
+		c.say(p, "every tmux session of "+msg.host+" already shows")
+	}
 }
 
 // onHost is the line under a verb that makes its pane on a host the user picks. Its submenu lists this machine,
@@ -195,6 +227,19 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 				p.Send(remoteSessionsMsg{host: host, names: names, err: err})
 			}()
 		}
+	case "host-open":
+		if c.hosts == nil {
+			break
+		}
+		if arg == "" {
+			c.openPrompt("connect to: a host or an ssh destination", "", func(p *tml.Program, value string) {
+				if value != "" {
+					c.openHost(p, value)
+				}
+			})
+			break
+		}
+		c.openHost(p, arg)
 	case "mirror":
 		host, target, _ := strings.Cut(arg, "\t")
 		if c.hosts != nil {

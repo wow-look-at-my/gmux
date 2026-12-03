@@ -124,6 +124,19 @@ func (f *fakeHosts) Mirror(mx *mux.Mux, name, target string) (*mux.Session, erro
 	})
 }
 
+func (f *fakeHosts) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
+	names, _ := f.Sessions(name)
+	var made []*mux.Session
+	for _, target := range names {
+		s, err := f.Mirror(mx, name, target)
+		if err != nil {
+			return made, err
+		}
+		made = append(made, s)
+	}
+	return made, nil
+}
+
 func (f *fakeHosts) mirrors() []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()

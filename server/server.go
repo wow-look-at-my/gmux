@@ -336,6 +336,20 @@ func (s *Server) answer(req Request) (Response, error) {
 	case OpRemoteSessions:
 		names, err := s.hosts.Sessions(req.Host)
 		return Response{Output: strings.Join(names, "\n")}, err
+	case OpMirrorAll:
+		made, err := s.hosts.MirrorAll(s.mux, req.Host)
+		names := make([]string, 0, len(made))
+		for _, session := range made {
+			if info, ok := s.mux.Info(session); ok {
+				names = append(names, info.Name)
+			}
+		}
+		if len(made) > 0 {
+			s.mu.Lock()
+			s.hadWork = true
+			s.mu.Unlock()
+		}
+		return Response{Output: strings.Join(names, "\n")}, err
 	case OpMirror:
 		session, err := s.sessionFor(Request{Host: req.Host, Target: req.Target})
 		if err != nil {
