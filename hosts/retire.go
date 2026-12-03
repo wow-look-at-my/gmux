@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
 // idle reports whether a keeper keeps nothing for this server: no program.
@@ -50,12 +51,15 @@ func (m *Manager) retire(h *host) {
 	}
 	defer m.retiring.Done()
 	h.logf("%s: no program of this server is left there: closing its link", h.cfg.Name)
-	h.end(sessionsWait)
+	h.retireKeeper(sessionsWait)
 }
 
-// end drops a keeper's link. Then, on a tmux host the link reached, it takes gmux's session away when that holds
-// nothing but its anchor window. A host where this server let programs go keeps the session that holds them.
-func (h *host) end(wait time.Duration) {
+// retireKeeper drops a keeper's link. Then, on a tmux host the link reached, it takes gmux's session away when
+// that holds nothing but its anchor window. A host where this server let programs go keeps the session that holds
+// them.
+func (h *host) retireKeeper(wait time.Duration) {
+	// The commands sent before, such as the end of a program, reach tmux before the link goes.
+	h.flush(wait)
 	h.mu.Lock()
 	reached := h.state.EverUp || h.state.Phase == link.Connecting || h.state.Phase == link.Up
 	id, released := h.anchor, h.released
@@ -66,5 +70,23 @@ func (h *host) end(wait time.Duration) {
 	}
 	if err := unanchor(h.cfg, id, wait); err != nil {
 		h.logf("%s: cannot take gmux's session away: %v", h.cfg.Name, err)
+	}
+}
+
+// flush waits up to a deadline for tmux to take every command sent on the connection there is now, and reports
+// whether it took them. tmux answers in order, so an answer to a last command means it took everything before it.
+func (h *host) flush(deadline time.Duration) bool {
+	c := h.connection()
+	if c == nil {
+		return false
+	}
+	flushed := make(chan struct{})
+	_ = c.Send(func([]tmuxctl.Result) { close(flushed) }, tmuxctl.Cmd{"display-message", "-p", "gmux"})
+	select {
+	case <-flushed:
+		return true
+	case <-time.After(deadline):
+		h.logf("%s: tmux did not take the last commands within %v", h.cfg.Name, deadline)
+		return false
 	}
 }

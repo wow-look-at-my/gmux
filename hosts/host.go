@@ -414,16 +414,6 @@ func (h *host) connection() *tmuxctl.Client {
 	return h.client
 }
 
-// readyConnection is the connection and gmux's session on it, once the handshake is done.
-func (h *host) readyConnection() (*tmuxctl.Client, string) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if !h.ready {
-		return nil, ""
-	}
-	return h.client, h.session
-}
-
 // add keeps a new program.
 func (h *host) add(r *remote) {
 	h.mu.Lock()

@@ -368,7 +368,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "web · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nlist\nweb · ssh admin@web.example · not reached yet\nbox · docker exec -i box · not reached yet\nafter\nbox · docker exec -i box · not reached yet\n"
+			- "web · ssh admin@web.example · not connected\nbox · docker exec -i box · not connected\nlist\nweb · ssh admin@web.example · not connected\nbox · docker exec -i box · not connected\nafter\nbox · docker exec -i box · not connected\n"
 
 	- desc: a host takes one name, and only a host that exists is forgotten
 	  cmd: dats/with-socket.sh 'gmux host add a b; gmux host add local; gmux host add c --local -- sh; gmux host remove nobody'
@@ -418,15 +418,29 @@ tests:
 		stdout:
 			- "work\ninner got it\n1\n"
 
-	- desc: session list -a names the sessions of a host that is up, and a mirror's line names its host
-	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux host connect t && listed "· connected ·" >/dev/null && gmux session list -a && gmux session mirror --host t -t proj && echo mirrored && gmux session list && echo "remote $(gmux session list -a | grep -c "not attached here")"'
+	- desc: session list -a names the sessions of a host that a mirror keeps up, and a mirror's line names its host
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host connect t && gmux session mirror --host t -t logs && listed "· connected · 1 mirror" >/dev/null && gmux session list -a && gmux session mirror --host t -t proj && echo mirrored && echo "remote $(gmux session list -a | grep -c "not attached here")"'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "proj @t (not attached here)\nproj\nmirrored\nproj: 1 windows (created "
-			- "] @t\nremote 0\n"
+			- "logs\nlogs: 1 windows (created "
+			- "] @t\nproj @t (not attached here)\nproj\nmirrored\nremote 0\n"
 		"!stdout":
 			- "gmux @t"
+
+	- desc: listing and mirroring the sessions of a host make no session there
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux session list --host t && gmux host connect t && gmux host mirror t && listed "· connected ·" >/dev/null && gmux session list -a >/dev/null && echo "sessions $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "proj\nproj\nsessions proj \n"
+
+	- desc: the session gmux keeps its programs in on a host goes with the last of them
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && echo "during $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")" && gmux session new -d -s here && gmux session kill -t r && i=0 && while tmux -S "$work/t.tmux" has-session -t =gmux 2>/dev/null && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.1; done && echo "after $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "during gmux proj \nafter proj \n"
 
 	- desc: host mirror reaches a host and shows every tmux session it has, each one time
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'

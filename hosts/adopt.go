@@ -14,10 +14,10 @@ import (
 // window, and ends if that connection finds none.
 func (m *Manager) Adopt(name, key string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
 	var (
-		r     *remote
-		f     found
-		c     *tmuxctl.Client
-		bind  bool
+		r    *remote
+		f    found
+		c    *tmuxctl.Client
+		bind bool
 	)
 	h, err := m.keep(name, func(h *host) {
 		r = newRemote(h, key, spawn, sink)

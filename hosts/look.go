@@ -100,29 +100,46 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 }
 
 // probe checks that a host answers, and that its tmux is one gmux speaks to. It makes nothing there.
-func (m *Manager) probe(name string) error {
-	cfg, err := m.lookHost(name)
-	if err != nil {
-		return err
-	}
+func probe(cfg Host) error {
 	if cfg.Gmux {
 		if _, failed := look(cfg, sessionsWait, "session", "list", "--names"); failed != nil {
-			return lookError(name, failed)
+			return lookError(cfg.Name, failed)
 		}
 		return nil
 	}
 	out, failed := look(cfg, sessionsWait, "-V")
 	if failed != nil {
-		return lookError(name, failed)
+		return lookError(cfg.Name, failed)
 	}
 	version, ok := strings.CutPrefix(strings.TrimSpace(out), "tmux ")
 	if !ok {
-		return fmt.Errorf("%s did not say a tmux version: %q", name, strings.TrimSpace(out))
+		return fmt.Errorf("%s did not say a tmux version: %q", cfg.Name, strings.TrimSpace(out))
 	}
 	if !supported(version) {
-		return fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", name, version, minimumTmux)
+		return fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", cfg.Name, version, minimumTmux)
 	}
 	return nil
+}
+
+// holdsOurs reports whether gmux's session on a tmux host holds a window of this server: a program a keeper takes
+// back. A gmux host is not asked, and holds none.
+func (m *Manager) holdsOurs(cfg Host) (bool, error) {
+	if cfg.Gmux {
+		return false, nil
+	}
+	out, failed := look(cfg, sessionsWait, "list-windows", "-t", "="+cfg.session(), "-F", "#{"+tagOption+"}")
+	if failed != nil {
+		if noServer(failed.Stderr) || strings.Contains(failed.Stderr, "can't find session") {
+			return false, nil
+		}
+		return false, lookError(cfg.Name, failed)
+	}
+	for _, tag := range strings.Split(out, "\n") {
+		if strings.HasPrefix(tag, m.o.Owner+"/") {
+			return true, nil
+		}
+	}
+	return false, nil
 }
 
 // anchorGuard is true in a session that is gmux's keeper session and holds nothing but its anchor window: one

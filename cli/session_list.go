@@ -88,5 +88,6 @@ var (
 func init() {
 	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the tmux sessions of this host instead")
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "add the sessions of every host that is up")
-	listCmd.Flags().BoolVar(&listNames, "names", false, "print only the names of the sessions a user made here, and nothing when no server runs")	sessionCmd.AddCommand(listCmd)
+	listCmd.Flags().BoolVar(&listNames, "names", false, "print only the names of the sessions a user made here, and nothing when no server runs")
+	sessionCmd.AddCommand(listCmd)
 }

@@ -379,17 +379,29 @@ func count(n int, noun string) string {
 	return strconv.Itoa(n) + " " + noun + "s"
 }
 
-// Connect reaches a host where this server keeps programs now, or tries again
-// at once.
+// Connect reaches a host where this server keeps programs now, or tries again at once. On any other host it checks
+// that the host answers. A keeper starts there only for a window of this server that no pane holds.
 func (m *Manager) Connect(name string) error {
 	m.mu.Lock()
 	h := m.hosts[name]
 	m.mu.Unlock()
-	if h == nil {
-		return m.probe(name)
+	if h != nil {
+		h.link.Connect()
+		return nil
 	}
-	h.link.Connect()
-	return nil
+	cfg, err := m.lookHost(name)
+	if err != nil {
+		return err
+	}
+	if err := probe(cfg); err != nil {
+		return err
+	}
+	ours, err := m.holdsOurs(cfg)
+	if err != nil || !ours {
+		return err
+	}
+	_, err = m.keep(name, func(*host) {})
+	return err
 }
 
 // Disconnect drops the link to a host. Its programs keep running there.
@@ -421,21 +433,13 @@ func (m *Manager) Shutdown(deadline time.Duration) {
 		wg.Add(1)
 		go func(h *host) {
 			defer wg.Done()
-			c := h.connection()
-			if c != nil {
-				// tmux answers in order, so an answer to this means it took everything before it.
-				flushed := make(chan struct{})
-				_ = c.Send(func([]tmuxctl.Result) { close(flushed) }, tmuxctl.Cmd{"display-message", "-p", "gmux"})
-				select {
-				case <-flushed:
-				case <-time.After(deadline):
-				}
-			}
-			if h.mirror != nil || c == nil {
+			if h.mirror != nil || h.connection() == nil {
+				// A host out of reach keeps what it has. The ends of its programs wait in the state file.
+				h.flush(deadline)
 				h.close()
 				return
 			}
-			h.end(deadline)
+			h.retireKeeper(deadline)
 		}(h)
 	}
 	wg.Wait()

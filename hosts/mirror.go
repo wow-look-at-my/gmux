@@ -448,4 +448,3 @@ func (m *Manager) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	}
 	return made, nil
 }
-

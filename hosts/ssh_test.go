@@ -210,3 +210,36 @@ func TestAMasterSocketThatIsTooLongIsRefused(t *testing.T) {
 	_, statErr := os.Stat(dir)
 	assert.ErrorIs(t, statErr, os.ErrNotExist, "gmux made no directory for a socket it refused")
 }
+
+func TestAListingOverSSHMakesNothingAndAsksNothing(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	names, err := manager.Sessions("t")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work"}, names)
+	require.NoError(t, manager.Connect("t"))
+	assert.Equal(t, []string{"work"}, sessionsOn(srv), "nothing was made on the host")
+	assert.Empty(t, manager.Status())
+
+	// ssh has no terminal to ask on, so a question fails at once and says where to answer it.
+	empty := filepath.Join(sshd.Dir, "empty")
+	require.NoError(t, os.WriteFile(empty, nil, 0o600))
+	unknown, _ := sshManager(t, srv, sshd.Config("StrictHostKeyChecking ask", "UserKnownHostsFile "+empty), nil)
+	start := time.Now()
+	_, err = unknown.Sessions("t")
+	require.ErrorContains(t, err, "Host key verification failed")
+	assert.ErrorContains(t, err, "open a pane on t")
+	assert.Less(t, time.Since(start), sessionsWait, "ssh waited for an answer")
+	known, err := os.ReadFile(empty)
+	require.NoError(t, err)
+	assert.Empty(t, known, "nobody answered the question")
+
+	stranger, _ := sshManager(t, srv, sshd.Config("IdentityFile "+sshd.Stranger()), nil)
+	_, err = stranger.Sessions("t")
+	require.ErrorContains(t, err, "Permission denied")
+	assert.ErrorContains(t, err, "open a pane on t")
+	assert.ErrorContains(t, stranger.Connect("t"), "Permission denied")
+	assert.Equal(t, []string{"work"}, sessionsOn(srv))
+}
