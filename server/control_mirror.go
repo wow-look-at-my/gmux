@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -120,11 +121,18 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 						ids = append(ids, n)
 					}
 				}
+			// The whole layout names the panes behind a tab that holds several, which no place of tabs lists.
+			listed := set.New[int]()
+			for _, n := range ids {
+				listed.Add(n)
 			}
 			for _, n := range treeLeaves(w.Tree) {
-				if !slices.Contains(ids, n) {
-					ids = append(ids, n)
+				if listed.Contains(n) {
+					continue
 				}
+				listed.Add(n)
+				ids = append(ids, n)
+			}
 			}
 			for _, id := range ids {
 				lines = append(lines, expand(flags["F"], map[string]string{
