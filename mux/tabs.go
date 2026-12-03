@@ -19,6 +19,8 @@ type TabView struct {
 	Pane *Pane
 	// Panes is how many panes the tab holds.
 	Panes int
+	// Active is set on the tab that holds the pane in focus.
+	Active bool
 	// Shown is set on the tab that its row shows.
 	Shown bool
 	// Activity and Bell are set by output and by a bell in a pane behind another tab.
@@ -135,7 +137,7 @@ func (w *Window) tabView(id, shown layout.ID) (TabView, bool) {
 		return TabView{}, false
 	}
 	under := w.tree.Under(id)
-	tab := TabView{ID: id, Pane: p, Panes: len(under), Shown: id == shown}
+	tab := TabView{ID: id, Pane: p, Panes: len(under), Shown: id == shown, Active: slices.Contains(under, w.active)}
 	for _, member := range under {
 		if q := w.panes[member]; q != nil {
 			tab.Activity = tab.Activity || q.activity.Load()
@@ -173,6 +175,16 @@ func (w *Window) bars() []BarView {
 	return out
 }
 
+// barRows is the rows of the row of tabs on screen that shows a pane as its tab. The caller holds the lock.
+func (w *Window) barRows(id layout.ID) int {
+	for _, b := range w.frame.Bars {
+		if b.Shown == id {
+			return b.Rect.H
+		}
+	}
+	return 0
+}
+
 // tabOwner is the session's window on screen and the id of a pane in it. The caller holds the lock.
 func (s *Session) tabOwner(p *Pane) (*Window, layout.ID, error) {
 	w := s.window()
@@ -189,9 +201,9 @@ func (s *Session) tabOwner(p *Pane) (*Window, layout.ID, error) {
 	return w, id, nil
 }
 
-// NewTab starts a program behind a new tab beside a pane, and shows it. A nil pane is the pane in focus. A pane
-// that is no tab yet becomes the first of its own tabs, wherever it is. A mirror of a tmux session gets a new
-// window, the nearest thing tmux has.
+// NewTab starts a program behind a new tab beside a pane, and shows it. A nil
+// pane is the pane in focus. A pane that is no tab yet becomes the first of
+// its own tabs, wherever it is.
 func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -199,18 +211,42 @@ func (m *Mux) NewTab(s *Session, at *Pane, spawn Spawn) error {
 	if err != nil {
 		return err
 	}
+	return m.newTab(s, w, target, spawn)
+}
+
+// NewTabBeside starts a program behind a new tab beside a tab of the window on screen, by the tab's id: a pane's
+// or a group's.
+func (m *Mux) NewTabBeside(s *Session, target layout.ID, spawn Spawn) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w := s.window()
+	if w == nil {
+		return errors.New("the session has ended")
+	}
+	if !w.tree.Has(target) {
+		return errors.New("the tab is not in the window on screen")
+	}
+	return m.newTab(s, w, target, spawn)
+}
+
+// newTab starts a program behind a new tab beside a pane or a group of a window. The caller holds the lock.
+func (m *Mux) newTab(s *Session, w *Window, target layout.ID, spawn Spawn) error {
 	if w.floatAt(target) >= 0 {
 		target = w.tiled()
 	}
+	face := w.panes[w.tree.Face(target)]
 	if s.mirror != nil {
 		if s.mirror.Tabs == nil {
 			s.mirror.Authority.NewWindow()
-		} else if n := s.number(w.panes[target]); n >= 0 {
+		} else if n := s.number(face); n >= 0 {
 			s.mirror.Tabs.NewTab(paneKey(n))
 		}
 		return nil
 	}
-	cols, rows, ok := w.cells(w.panes[target])
+	cols, rows, ok := 0, 0, false
+	if face != nil {
+		cols, rows, ok = w.cells(face)
+	}
 	if !ok {
 		cols, rows = s.inside(s.area())
 	}
@@ -328,33 +364,32 @@ func (m *Mux) Tab(s *Session, index int) *Pane {
 // it, or to a new place beside that pane. With PlaceTab the pane goes among
 // the target's tabs at an index, or at the end for a negative one.
 func (m *Mux) MoveTab(s *Session, p, target *Pane, place Place, index int) error {
-	if p == nil {
+	if p == nil || target == nil {
 		return errors.New("the pane is not in the window on screen")
 	}
-	return m.MoveGroup(s, layout.ID(p.ID), target, place, index)
+	return m.MoveGroup(s, layout.ID(p.ID), layout.ID(target.ID), place, index)
 }
 
-// MoveGroup moves a tab of the window on screen by its id, a pane's or a group's, as MoveTab moves a pane. A group
-// moves whole: its splits and its own tabs stay as they are.
-func (m *Mux) MoveGroup(s *Session, id layout.ID, target *Pane, place Place, index int) error {
+// MoveGroup moves a tab of the window on screen as MoveTab moves a pane. The tab and the target go by id: a
+// pane's or a group's. A group moves whole, with its splits and its own tabs.
+func (m *Mux) MoveGroup(s *Session, id, to layout.ID, place Place, index int) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	w := s.window()
 	if w == nil {
 		return errors.New("the session has ended")
 	}
-	if target == nil || w.panes[layout.ID(target.ID)] != target || (w.panes[id] == nil && !w.tree.Has(id)) {
-		return errors.New("the pane is not in the window on screen")
-	}
-	to := layout.ID(target.ID)
 	if w.floatAt(to) >= 0 {
 		return errors.New("a floating pane has no tabs")
+	}
+	if !w.tree.Has(to) || (w.panes[id] == nil && !w.tree.Has(id)) {
+		return errors.New("the pane is not in the window on screen")
 	}
 	if s.mirror != nil {
 		if s.mirror.Tabs == nil {
 			return errors.New("tmux owns the panes of a mirrored session, and tmux has no tabs")
 		}
-		a, b := s.number(w.panes[id]), s.number(target)
+		a, b := s.number(w.panes[id]), s.number(w.panes[to])
 		if a >= 0 && b >= 0 {
 			s.mirror.Tabs.MoveTab(paneKey(a), paneKey(b), place, index)
 		}

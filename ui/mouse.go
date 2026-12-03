@@ -40,6 +40,8 @@ type drag struct {
 	kind dragKind
 	ref  layout.Ref
 	pane *mux.Pane
+	// tab is the tab of a row of tabs that is held: a pane's id, or a group's.
+	tab  layout.ID
 	rect layout.Rect
 	// index is the window whose tab is held. startX and startY are where the pointer took the tab or the frame.
 	index, startX, startY int
@@ -347,8 +349,6 @@ func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 	if under == nil {
 		return
 	}
-	// The terminal is under the pane's row of tabs.
-	under.Rect = body(under.Rect, under.TabRows)
 	if event.Y < under.Rect.Y {
 		return
 	}

@@ -83,8 +83,7 @@ func (w *panes) Draw(c cell.Canvas) {
 	c.Erase(0, 0, min(width, view.Area.W), min(height, view.Area.H))
 	w.dividers(c, view)
 	for _, pane := range view.Panes {
-		// The row of tabs is an element over the pane's first row. The terminal is under it.
-		r := body(pane.Rect, pane.TabRows)
+		r := pane.Rect
 		w.pane(c.Sub(r.X, r.Y, r.W, r.H), pane, view.Gutter)
 	}
 	for _, pane := range view.Floats {

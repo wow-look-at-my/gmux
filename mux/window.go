@@ -58,7 +58,7 @@ func (m *Mux) View(s *Session) WindowView {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
 			view.Panes = append(view.Panes, PaneView{
 				Pane: p, Rect: placed.Rect, Active: placed.ID == w.active, Typing: m.typing[p], Shared: len(p.shownIn()) > 1,
-				Tabs: w.tabs(placed.ID),
+				Tabs: w.tabs(placed.ID), TabRows: w.barRows(placed.ID),
 			})
 		}
 	}

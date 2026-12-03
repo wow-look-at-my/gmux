@@ -457,8 +457,8 @@ func (w *Window) arrange() {
 	w.syncTabs()
 }
 
-// inside is the size of the terminal of a tiled pane that takes some cells: the cells less the gutter. The row of
-// tabs over a pane is no part of its cells.
+// inside is the size of the terminal of a tiled pane that takes some cells:
+// the cells less the gutter.
 func (s *Session) inside(r layout.Rect) (cols, rows int) {
 	return max(1, r.W-s.gutter), max(1, r.H)
 }

@@ -1,4 +1,4 @@
-// nodes.go holds the layout tree and its structural edits. A node is a pane,
+// tree.go holds the layout tree and its structural edits. A node is a pane,
 // a split of a pair of nodes, or a set of tabs: several nodes in one place,
 // of which shows. Any node can be a tab, so tabs nest to any depth.
 
@@ -258,7 +258,6 @@ func (t *Tree) detach(n *node) bool {
 	return true
 }
 
-
 // AddTab makes a new pane a tab beside target, at an index among the tabs, or
 // at the end for a negative one. A target that is no tab yet becomes the
 // first of a new set of tabs.
@@ -313,7 +312,6 @@ func (t *Tree) MoveTab(id, target ID, index int) bool {
 	return true
 }
 
-
 // take gives the whole of another tree to this as a node, and leaves the
 // other empty. A group of the other tree gets an id of this tree once it has
 // its place here.
@@ -354,6 +352,62 @@ func (t *Tree) GraftTab(target ID, o *Tree, index int) (ID, bool) {
 	return n.id, true
 }
 
+// place is the node a split beside at replaces.
+func place(at *node) *node {
+	if at.isLeaf() && at.parent != nil && at.parent.isTabs() {
+		return at.parent
+	}
+	return at
+}
+
+// Split puts a split where target is, which holds target and a new pane added. added comes second unless before is
+// true. The split of a pane that is one tab of several holds all of its tabs.
+func (t *Tree) Split(target ID, dir Dir, added ID, before bool) bool {
+	at := t.root.find(target)
+	if at == nil || t.Has(added) {
+		return false
+	}
+	t.splitAt(place(at), dir, &node{id: added}, before)
+	return true
+}
+
+// MoveSplit moves a pane or a group to a side of target, as half of a new split there. A tab moved to a side of
+// itself goes beside the tabs it leaves.
+func (t *Tree) MoveSplit(id, target ID, dir Dir, before bool) bool {
+	n, at := t.root.find(id), t.root.find(target)
+	if n == nil || at == nil {
+		return false
+	}
+	if n == at {
+		p := n.parent
+		if p == nil || !p.isTabs() {
+			return false
+		}
+		at = p.kids[0]
+		if at == n {
+			at = p.kids[1]
+		}
+	} else if n.holds(at) {
+		return false
+	}
+	if !t.detach(n) {
+		return false
+	}
+	t.splitAt(place(at), dir, n, before)
+	return true
+}
+
+// GraftSplit puts the whole of another tree on a side of target, as half of a new split there.
+func (t *Tree) GraftSplit(target ID, dir Dir, o *Tree, before bool) bool {
+	at := t.root.find(target)
+	if at == nil || o == nil || o.root == nil || o == t {
+		return false
+	}
+	n := t.take(o)
+	t.splitAt(place(at), dir, n, before)
+	t.rename(n)
+	return true
+}
 
 // Prune takes a pane or a group out of the tree and returns it as a tree of its own.
 func (t *Tree) Prune(id ID) (*Tree, bool) {
