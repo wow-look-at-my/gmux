@@ -124,5 +124,7 @@ func TestAPendingKillOutlivesTheServer(t *testing.T) {
 		second.Resume()
 		require.Eventually(t, func() bool { return !strings.Contains(tagged(srv), "one/") }, wait, tick,
 			"the next connect ends the program")
+		holds(t, srv, nil, "with the last end delivered, the keeper session goes")
+		require.Eventually(t, func() bool { return len(second.Status()) == 0 }, wait, tick)
 	})
 }

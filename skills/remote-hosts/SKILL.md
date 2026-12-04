@@ -24,7 +24,11 @@ One control client per host carries every program of this server there.
 ssh -T DEST -- tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor
 ```
 
-- The anchor window runs `tmux wait-for`, so the session survives its last program.
+- A keeper runs only while this server keeps something on the host: a program, an end of a program to deliver. Otherwise, the keeper runs a window of its own that no pane holds yet. `Manager.keep` adds such a thing to a host in the same step that finds or starts its keeper.
+- The anchor window runs `tmux wait-for`, so the session survives while one program ends and another starts.
+- When the host keeps nothing more, `Manager.retire` drops the link. Then one tmux command on the host (`unanchor`) kills gmux's session, by its id, only if it holds a single window with no `@gmux` tag. A session that holds a program of any server stays. A host where this server let programs go keeps their session for the next server.
+- Looking creates nothing. `Manager.Sessions` and the check that `Manager.Connect` makes on a host with no keeper are one-shot commands through the host's transport (`link.Transport.Once`). This covers no terminal, ssh in batch mode, `sessionsWait` at most. A question from ssh fails. The message says to open a pane on the host. A tmux with no server running has no sessions. A gmux host is asked `gmux session list --names`, which starts no server.
+- `Manager.Connect` starts a keeper on such a host only when gmux's session there holds a window of this server.
 - Each program is one window of session `gmux`, tagged with the option `@gmux = OWNER/KEY`. `OWNER` hashes this machine's name and the server's socket, so servers never take each other's windows.
 - Every option gmux sets is on its own session or window, not `-g`.
 - A heartbeat runs `list-panes` every second. No answer within the beat limit (10 s) drops the connection. The link starts it again.
@@ -61,7 +65,8 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
-- `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while its link is up (`Manager.Up`).
+- `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
+- A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
 
 ## gmux on both ends
 

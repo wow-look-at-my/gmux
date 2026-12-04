@@ -52,7 +52,7 @@ func TestTheManagerNamesAndDescribesHosts(t *testing.T) {
 	}}
 	m := New(Options{Registry: func() (Registry, error) { return reg, nil }, SSHConfig: config})
 	assert.Equal(t, []string{"box", "db", "web"}, m.Names())
-	assert.Equal(t, "box · docker exec -i box · not reached yet", m.Describe("box"))
-	assert.Equal(t, "db · ssh admin@db · not reached yet", m.Describe("db"))
-	assert.Equal(t, "web · ssh web · not reached yet", m.Describe("web"))
+	assert.Equal(t, "box · docker exec -i box · not connected", m.Describe("box"))
+	assert.Equal(t, "db · ssh admin@db · not connected", m.Describe("db"))
+	assert.Equal(t, "web · ssh web · not connected", m.Describe("web"))
 }

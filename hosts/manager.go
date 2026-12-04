@@ -69,6 +69,8 @@ type Manager struct {
 	held    []*host
 	// mirrors are the links that show sessions of the user's.
 	mirrors []*host
+	// retiring counts the keepers that are being taken away. Shutdown waits for them.
+	retiring sync.WaitGroup
 
 	// editMu makes one change of the user's hosts at a time.
 	editMu sync.Mutex
@@ -113,51 +115,55 @@ func newKey() string {
 
 // Spawn starts a program on a host. It returns at once: the program starts once the host answers.
 func (m *Manager) Spawn(name string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
-	h, err := m.host(name)
+	var (
+		r       *remote
+		c       *tmuxctl.Client
+		session string
+	)
+	h, err := m.keep(name, func(h *host) {
+		r = newRemote(h, newKey(), spawn, sink)
+		h.remotes = append(h.remotes, r)
+		if h.ready {
+			c, session = h.client, h.session
+		}
+	})
 	if err != nil {
 		return nil, err
 	}
-	r := newRemote(h, newKey(), spawn, sink)
-	h.add(r)
-	if c, session := h.readyConnection(); c != nil {
+	h.poke()
+	if c != nil {
 		r.start(c, session)
 	}
 	return r, nil
 }
 
-// host is the host of a name, reached on first use.
-func (m *Manager) host(name string) (*host, error) {
+// keep finds the host of a name, or makes it and starts its keeper, and runs add under the host's lock. add gives
+// the host something to keep. A retire cannot come between the find and add.
+func (m *Manager) keep(name string, add func(h *host)) (*host, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.closed {
 		return nil, errors.New("the server is closing")
 	}
-	if h := m.hosts[name]; h != nil {
-		return h, nil
-	}
-	reg, err := m.o.Registry()
-	if err != nil {
-		return nil, err
-	}
-	cfg := reg.Find(name)
-	if err := cfg.Check(); err != nil {
-		return nil, err
-	}
-	cfg.controlDir = m.o.ControlDir
-	if cfg.OwnMaster {
-		if err := checkMasterSocket(m.o.ControlDir, cfg.Name); err != nil {
+	h := m.hosts[name]
+	fresh := h == nil
+	if fresh {
+		cfg, err := m.lookHost(name)
+		if err != nil {
 			return nil, err
 		}
-		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
-			return nil, err
-		}
+		h = newHost(m, cfg)
+		m.hosts[name] = h
 	}
-	h := newHost(m, cfg)
-	m.hosts[name] = h
-	if m.holding {
-		m.held = append(m.held, h)
-	} else {
-		h.link.Connect()
+	h.mu.Lock()
+	add(h)
+	h.mu.Unlock()
+	if fresh {
+		if m.holding {
+			m.held = append(m.held, h)
+		} else {
+			h.link.Connect()
+		}
 	}
 	return h, nil
 }
@@ -172,38 +178,76 @@ type Status struct {
 	// Version is tmux's on the host, once a connection learned it.
 	Version  string
 	Programs int
+	// Mirrors counts the links that show sessions of the user's on the host.
+	Mirrors int
+	// MirrorUp is set while one of those links is up.
+	MirrorUp bool
 }
 
-// Status describes each host this server reached, by name.
-func (m *Manager) Status() []Status {
+// links is the keeper of a host, nil when it has none, and the mirrors of that host.
+type links struct {
+	keeper  *host
+	mirrors []*host
+}
+
+// byName is the links of each host this server has a link to.
+func (m *Manager) byName() map[string]*links {
 	m.mu.Lock()
-	hosts := make([]*host, 0, len(m.hosts))
-	for _, h := range m.hosts {
-		hosts = append(hosts, h)
-	}
-	m.mu.Unlock()
-	out := make([]Status, 0, len(hosts))
-	for _, h := range hosts {
-		h.mu.Lock()
-		kind := h.cfg.Kind
-		if kind == "" {
-			kind = "ssh"
+	defer m.mu.Unlock()
+	all := map[string]*links{}
+	get := func(name string) *links {
+		if all[name] == nil {
+			all[name] = &links{}
 		}
-		out = append(out, Status{
-			Name: h.cfg.Name, Kind: kind, Phase: h.state.Phase, Since: h.state.Since, Message: h.state.Message,
-			Version: h.version, Programs: len(h.remotes),
-		})
-		h.mu.Unlock()
+		return all[name]
+	}
+	for name, h := range m.hosts {
+		get(name).keeper = h
+	}
+	for _, h := range m.mirrors {
+		l := get(h.cfg.Name)
+		l.mirrors = append(l.mirrors, h)
+	}
+	return all
+}
+
+// Status describes each host this server has a link to, by name: a keeper, or mirrors only.
+func (m *Manager) Status() []Status {
+	all := m.byName()
+	out := make([]Status, 0, len(all))
+	for name, l := range all {
+		s := Status{Name: name, Mirrors: len(l.mirrors)}
+		for _, h := range l.mirrors {
+			h.mu.Lock()
+			if h.state.Phase == link.Up {
+				s.MirrorUp = true
+			}
+			if l.keeper == nil && (s.Since.IsZero() || h.state.Phase == link.Up && s.Phase != link.Up) {
+				// A host with no keeper shows the state of a mirror, one that is up when there is one.
+				s.Kind, s.Phase, s.Since, s.Message, s.Version = h.cfg.Kind, h.state.Phase, h.state.Since, h.state.Message, h.version
+			}
+			h.mu.Unlock()
+		}
+		if h := l.keeper; h != nil {
+			h.mu.Lock()
+			s.Kind, s.Phase, s.Since, s.Message, s.Version = h.cfg.Kind, h.state.Phase, h.state.Since, h.state.Message, h.version
+			s.Programs = len(h.remotes)
+			h.mu.Unlock()
+		}
+		if s.Kind == "" {
+			s.Kind = "ssh"
+		}
+		out = append(out, s)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
 }
 
-// Up names the hosts whose link is up, sorted.
+// Up names the hosts whose keeper link is up or that have a mirror link that is up, sorted.
 func (m *Manager) Up() []string {
 	var up []string
 	for _, s := range m.Status() {
-		if s.Phase == link.Up {
+		if s.Phase == link.Up || s.MirrorUp {
 			up = append(up, s.Name)
 		}
 	}
@@ -264,16 +308,28 @@ func (m *Manager) List() []string {
 
 // Describe is one line about a host: how it is reached, its tmux, and the state of its link.
 func (m *Manager) Describe(name string) string {
-	m.mu.Lock()
-	h := m.hosts[name]
-	m.mu.Unlock()
-	if h == nil {
-		// A host nobody reached is read from the registry. A pane's own host never is: a frame reads this.
+	l := m.byName()[name]
+	if l == nil {
+		// A host with no link is read from the registry. A pane's own host never is: a frame reads this.
 		cfg := Host{Name: name}
 		if reg, err := m.o.Registry(); err == nil {
 			cfg = reg.Find(name)
 		}
-		return name + " · " + reachedBy(cfg) + " · not reached yet"
+		return name + " · " + reachedBy(cfg) + " · not connected"
+	}
+	h := l.keeper
+	if h == nil {
+		// A host with mirrors only shows a mirror's link, one that is up when there is one.
+		h = l.mirrors[0]
+		for _, mirror := range l.mirrors {
+			mirror.mu.Lock()
+			up := mirror.state.Phase == link.Up && mirror.ready
+			mirror.mu.Unlock()
+			if up {
+				h = mirror
+				break
+			}
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -285,14 +341,20 @@ func (m *Manager) Describe(name string) string {
 		parts = append(parts, "zstd")
 	}
 	message := h.state.Message
-	if h.state.Phase == link.Up && !h.ready {
+	if h.state.Phase == link.Up && !h.ready && h.mirror == nil {
 		// A link that is up still finds its programs again before they take keys.
 		message = "finding its programs"
 	}
 	if message != "" {
 		parts = append(parts, message)
 	}
-	return strings.Join(append(parts, programs(len(h.remotes))), " · ")
+	if l.keeper != nil {
+		parts = append(parts, programs(len(h.remotes)))
+	}
+	if len(l.mirrors) > 0 {
+		parts = append(parts, count(len(l.mirrors), "mirror"))
+	}
+	return strings.Join(parts, " · ")
 }
 
 // reachedBy says how a host is reached.
@@ -310,21 +372,39 @@ func reachedBy(cfg Host) string {
 	}
 }
 
-func programs(n int) string {
+func programs(n int) string { return count(n, "program") }
+
+// count is a number and a noun, plural unless the number is one.
+func count(n int, noun string) string {
 	if n == 1 {
-		return "1 program"
+		return "1 " + noun
 	}
-	return strconv.Itoa(n) + " programs"
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
-// Connect reaches a host now, or tries again at once.
+// Connect reaches a host where this server keeps programs now, or tries again at once. On any other host it checks
+// that the host answers. A keeper starts there only for a window of this server that no pane holds.
 func (m *Manager) Connect(name string) error {
-	h, err := m.host(name)
+	m.mu.Lock()
+	h := m.hosts[name]
+	m.mu.Unlock()
+	if h != nil {
+		h.link.Connect()
+		return nil
+	}
+	cfg, err := m.lookHost(name)
 	if err != nil {
 		return err
 	}
-	h.link.Connect()
-	return nil
+	if err := probe(cfg); err != nil {
+		return err
+	}
+	ours, err := m.holdsOurs(cfg)
+	if err != nil || !ours {
+		return err
+	}
+	_, err = m.keep(name, func(*host) {})
+	return err
 }
 
 // Disconnect drops the link to a host. Its programs keep running there.
@@ -340,7 +420,7 @@ func (m *Manager) Disconnect(name string) error {
 }
 
 // Shutdown waits up to a deadline for each host to take the commands already sent, such as the ends of programs,
-// then drops every link.
+// then drops every link. A keeper session left with nothing but its anchor window goes too.
 func (m *Manager) Shutdown(deadline time.Duration) {
 	m.mu.Lock()
 	m.closed = true
@@ -356,17 +436,15 @@ func (m *Manager) Shutdown(deadline time.Duration) {
 		wg.Add(1)
 		go func(h *host) {
 			defer wg.Done()
-			if c := h.connection(); c != nil {
-				// tmux answers in order, so an answer to this means it took everything before it.
-				flushed := make(chan struct{})
-				_ = c.Send(func([]tmuxctl.Result) { close(flushed) }, tmuxctl.Cmd{"display-message", "-p", "gmux"})
-				select {
-				case <-flushed:
-				case <-time.After(deadline):
-				}
+			if h.mirror != nil || h.connection() == nil {
+				// A host out of reach keeps what it has. The ends of its programs wait in the state file.
+				h.flush(deadline)
+				h.close()
+				return
 			}
-			h.close()
+			h.retireKeeper(deadline)
 		}(h)
 	}
 	wg.Wait()
+	m.retiring.Wait()
 }

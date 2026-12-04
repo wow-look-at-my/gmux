@@ -235,8 +235,8 @@ func (m *Mux) newTab(s *Session, w *Window, target layout.ID, spawn Spawn) error
 	if s.mirror != nil {
 		if s.mirror.Tabs == nil {
 			s.mirror.Authority.NewWindow()
-		} else if n := s.number(face); n >= 0 {
-			s.mirror.Tabs.NewTab(paneKey(n))
+		} else if key := s.tabKey(w, target); key != "" {
+			s.mirror.Tabs.NewTab(key)
 		}
 		return nil
 	}
@@ -303,6 +303,42 @@ func (m *Mux) front(s *Session, w *Window, id layout.ID) bool {
 	w.focus(face)
 	w.arrange()
 	return true
+}
+
+// RaiseTab brings the window of a session that holds a tab on screen, by the tab's id: a pane's, or a group's. The
+// window on screen is asked first, for one id can name a group in each window. It reports false for a tab that no
+// window holds.
+func (m *Mux) RaiseTab(s *Session, id layout.ID) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	holds := func(w *Window) bool { return w != nil && (w.panes[id] != nil || w.tree.Has(id)) }
+	if holds(s.window()) {
+		return true
+	}
+	for i, w := range s.windows {
+		if holds(w) {
+			m.show(s, i)
+			m.shown(s)
+			m.emit(Event{Kind: Changed, Session: s})
+			return true
+		}
+	}
+	return false
+}
+
+// tabKey names a tab of a mirrored window for the host. A pane as the host numbers it, and a group by its id,
+// which is the host's. It is empty for a tab the host does not know. The caller holds the lock.
+func (s *Session) tabKey(w *Window, id layout.ID) string {
+	if layout.Group(id) {
+		if !w.tree.Has(id) {
+			return ""
+		}
+		return fmt.Sprintf("g%d", -id)
+	}
+	if n := s.number(w.panes[id]); n >= 0 {
+		return paneKey(n)
+	}
+	return ""
 }
 
 // Tabbed reports whether the session's tiled panes have tabs. A mirror of a tmux session has none.
@@ -386,9 +422,8 @@ func (m *Mux) MoveGroup(s *Session, id, to layout.ID, place Place, index int) er
 		if s.mirror.Tabs == nil {
 			return errors.New("tmux owns the panes of a mirrored session, and tmux has no tabs")
 		}
-		a, b := s.number(w.panes[id]), s.number(w.panes[to])
-		if a >= 0 && b >= 0 {
-			s.mirror.Tabs.MoveTab(paneKey(a), paneKey(b), place, index)
+		if a, b := s.tabKey(w, id), s.tabKey(w, to); a != "" && b != "" {
+			s.mirror.Tabs.MoveTab(a, b, place, index)
 		}
 		return nil
 	}
@@ -477,8 +512,8 @@ func (w *Window) setStacks(saved []SavedStack, relabel func(layout.ID) (layout.I
 // TabAuthority owns the tabs of a mirrored session whose host has them. A
 // gmux has them, and tmux has none.
 type TabAuthority interface {
-	// NewTab starts a program behind a new tab of a pane's place.
-	NewTab(pane string)
-	// MoveTab moves a pane to the place of another, or beside it.
-	MoveTab(pane, target string, place Place, index int)
+	// NewTab starts a program behind a new tab beside a tab.
+	NewTab(tab string)
+	// MoveTab moves a tab to the tabs of another, or beside it.
+	MoveTab(tab, target string, place Place, index int)
 }

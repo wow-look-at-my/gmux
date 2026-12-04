@@ -148,15 +148,14 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			shown = i
 		}
 		id, closeID := paneTabPrefix+n, paneClosePrefix+n
-		one := chip{id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip}
-		if !tab.Group() {
-			// A group has no cell that closes it: each of its panes closes by itself.
-			one.close = closer{
-				id: closeID, action: actKillTab + n, look: c.look(closeID, "close"),
-				tip: "Close this tab and end its program",
-			}
+		closeTip := "Close this tab and end its program"
+		if tab.Group() {
+			closeTip = "Close this tab and end the program of each of its panes"
 		}
-		all = append(all, one)
+		all = append(all, chip{
+			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip,
+			close: closer{id: closeID, action: actKillTab + n, look: c.look(closeID, "close"), tip: closeTip},
+		})
 	}
 	n := tabKey(shownTab(bar))
 	plus := chip{id: paneNewPrefix + n, action: actNewTab + n, label: "+", tip: "New tab in this pane"}
@@ -219,9 +218,7 @@ func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool
 	}
 	switch event.Button {
 	case input.ButtonMiddle:
-		if !layout.Group(id) {
-			c.act(p, actKillTab+tabKey(id))
-		}
+		c.act(p, actKillTab+tabKey(id))
 		return true
 	case input.ButtonRight:
 		c.mux.ShowTab(c.session, id)
@@ -393,11 +390,16 @@ func (c *Client) actTab(p *tml.Program, name, arg string, where spot) bool {
 	case "tab-number":
 		// A number is a tab of the window row.
 		c.mux.SelectWindow(s, number(arg))
-	case "kill-tab":
-		if pane := c.mux.PaneByID(s, number(arg)); pane != nil {
-			c.mux.SelectTab(s, pane)
-			c.act(p, "kill-pane")
+	case "kill-tab", "really-kill-tab":
+		tab, ok := keyTab(arg)
+		if !ok {
+			break
 		}
+		// A group ends the program of each of its panes, so it asks about all of them.
+		if name == "kill-tab" && c.askToClose(c.mux.TabRunning(s, tab), "really-kill-tab:"+arg, where) {
+			break
+		}
+		c.mux.KillTab(s, tab)
 	case "split-tab":
 		if pane := c.mux.ActivePane(s); pane != nil {
 			c.report(p, c.mux.MoveTab(s, pane, pane, places[arg], 0))

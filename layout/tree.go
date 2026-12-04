@@ -352,48 +352,42 @@ func (t *Tree) GraftTab(target ID, o *Tree, index int) (ID, bool) {
 	return n.id, true
 }
 
-// place is the node a split beside at replaces.
-func place(at *node) *node {
-	if at.isLeaf() && at.parent != nil && at.parent.isTabs() {
-		return at.parent
-	}
-	return at
-}
-
-// Split puts a split where target is, which holds target and a new pane added. added comes second unless before is
-// true. The split of a pane that is one tab of several holds all of its tabs.
+// Split puts a split where target is, which holds target and a new pane
+// added. added comes second unless before is true.
 func (t *Tree) Split(target ID, dir Dir, added ID, before bool) bool {
 	at := t.root.find(target)
 	if at == nil || t.Has(added) {
 		return false
 	}
-	t.splitAt(place(at), dir, &node{id: added}, before)
+	t.splitAt(at, dir, &node{id: added}, before)
 	return true
 }
 
 // MoveSplit moves a pane or a group to a side of target, as half of a new split there. A tab moved to a side of
-// itself goes beside the tabs it leaves.
+// itself, or of another tab of its own row, leaves the row and goes beside all of it. On any other target it goes
+// inside the place of that target.
 func (t *Tree) MoveSplit(id, target ID, dir Dir, before bool) bool {
 	n, at := t.root.find(id), t.root.find(target)
-	if n == nil || at == nil {
+	if n == nil || at == nil || (n != at && n.holds(at)) {
 		return false
 	}
-	if n == at {
-		p := n.parent
-		if p == nil || !p.isTabs() {
-			return false
+	if row := n.parent; row != nil && row.isTabs() && (at == n || at.parent == row) {
+		rest := row.kids[0]
+		if rest == n {
+			rest = row.kids[1]
 		}
-		at = p.kids[0]
-		if at == n {
-			at = p.kids[1]
+		t.detach(n)
+		// A row with one tab left gave its place to that tab.
+		if rest.parent == row {
+			rest = row
 		}
-	} else if n.holds(at) {
+		t.splitAt(rest, dir, n, before)
+		return true
+	}
+	if n == at || !t.detach(n) {
 		return false
 	}
-	if !t.detach(n) {
-		return false
-	}
-	t.splitAt(place(at), dir, n, before)
+	t.splitAt(at, dir, n, before)
 	return true
 }
 
@@ -404,7 +398,7 @@ func (t *Tree) GraftSplit(target ID, dir Dir, o *Tree, before bool) bool {
 		return false
 	}
 	n := t.take(o)
-	t.splitAt(place(at), dir, n, before)
+	t.splitAt(at, dir, n, before)
 	t.rename(n)
 	return true
 }

@@ -35,15 +35,27 @@ func TestATabGoesBehindTheOneThatShowsAndKeepsItsSize(t *testing.T) {
 	assert.Empty(t, tr.Layout(Rect{0, 0, 80, 24}).Bars)
 }
 
-func TestASplitOfATabHoldsAllOfItsTabs(t *testing.T) {
+func TestASplitOfATabStaysInsideTheTab(t *testing.T) {
 	tr := tabbedTree(1)
 	tr.AddTab(1, 2, -1)
 	require.True(t, tr.Split(1, Columns, 3, false))
 	f := tr.Layout(Rect{0, 0, 81, 24})
 	require.Len(t, f.Bars, 1)
-	assert.Equal(t, Rect{0, 0, 40, 1}, f.Bars[0].Rect, "the row of tabs is over the left half only")
+	assert.Equal(t, Rect{0, 0, 81, 1}, f.Bars[0].Rect, "the row of tabs is over both halves")
+	require.Len(t, f.Bars[0].Tabs, 2)
+	assert.True(t, Group(f.Bars[0].Tabs[0]), "the tab that was split holds both panes")
 	r, _ := f.Pane(3)
-	assert.Equal(t, Rect{41, 0, 40, 24}, r)
+	assert.Equal(t, Rect{41, 1, 40, 23}, r)
+	require.True(t, tr.Show(2))
+	assert.Equal(t, []ID{2}, tr.Panes(), "the other tab hides both halves")
+
+	// A tab dragged to a side of another tab of its row leaves the row, and goes beside all of it.
+	require.True(t, tr.MoveSplit(2, f.Bars[0].Tabs[0], Rows, false))
+	f = tr.Layout(Rect{0, 0, 81, 25})
+	assert.Empty(t, f.Bars, "one tab was left, so there is no row")
+	assert.Equal(t, []ID{1, 3, 2}, tr.Panes())
+	r, _ = f.Pane(2)
+	assert.Equal(t, Rect{0, 13, 81, 12}, r)
 }
 
 func TestTabsNestInTabs(t *testing.T) {

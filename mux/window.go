@@ -304,6 +304,43 @@ func (m *Mux) Running(s *Session, window int) []string {
 		}
 	}
 	m.mu.Unlock()
+	return running(panes)
+}
+
+// TabRunning names what a close of a tab of the window on screen would end,
+// as Running does.
+func (m *Mux) TabRunning(s *Session, id layout.ID) []string {
+	return running(m.under(s, id))
+}
+
+// KillTab ends the program of every pane of a tab of the window on screen. Each pane leaves once its program is
+// gone.
+func (m *Mux) KillTab(s *Session, id layout.ID) {
+	for _, p := range m.under(s, id) {
+		p.close()
+	}
+}
+
+// under is the panes of a tab of the window on screen.
+func (m *Mux) under(s *Session, id layout.ID) []*Pane {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	w := s.window()
+	if w == nil {
+		return nil
+	}
+	var panes []*Pane
+	for _, member := range w.tree.Under(id) {
+		if p := w.panes[member]; p != nil {
+			panes = append(panes, p)
+		}
+	}
+	return panes
+}
+
+// running names the programs that run in some panes, each name one time. A pane at its shell's prompt names
+// nothing.
+func running(panes []*Pane) []string {
 	slices.SortFunc(panes, func(a, b *Pane) int { return a.ID - b.ID })
 	var names []string
 	for _, p := range panes {

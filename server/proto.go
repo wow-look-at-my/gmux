@@ -96,6 +96,8 @@ type SessionLine struct {
 	Host string `json:"host,omitempty"`
 	// Remote is set on a session of a host that no mirror here shows.
 	Remote bool `json:"remote,omitempty"`
+	// Kept is set on a session that holds a program a gmux on another host keeps here.
+	Kept bool `json:"kept,omitempty"`
 }
 
 // Response is the server's answer.

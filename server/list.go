@@ -1,4 +1,5 @@
-// list.go holds the session listing: the sessions of this server, and the sessions of the hosts that are up.
+// list.go holds the session listing: the sessions of this server, and the sessions of the hosts that are up. A host
+// counts as up while its keeper link or one of its mirror links is up.
 
 package server
 
@@ -14,9 +15,10 @@ func (s *Server) list(all bool) Response {
 	var resp Response
 	shown := set.New[string]()
 	for _, info := range s.mux.List() {
+		_, kept := s.keeps.tag(info.ID)
 		resp.Sessions = append(resp.Sessions, SessionLine{
 			Name: info.Name, Windows: len(info.Windows), Attached: info.Attached,
-			Created: info.Created.Unix(), Cols: info.Cols, Rows: info.Rows, Host: info.Host,
+			Created: info.Created.Unix(), Cols: info.Cols, Rows: info.Rows, Host: info.Host, Kept: kept,
 		})
 		if info.Host != "" {
 			shown.Add(info.Host + "\t" + info.Target)
