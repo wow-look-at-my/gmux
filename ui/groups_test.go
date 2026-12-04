@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml"
 	"github.com/wow-look-at-my/tml/input"
 )
 
@@ -212,6 +213,44 @@ func TestADraggedSessionCellMovesAlongTheGroupRow(t *testing.T) {
 	r.clickOn(groupID(second))
 	assert.Same(t, second, r.client.Session())
 	assert.Equal(t, []string{"third", "second", firstName}, r.order())
+}
+
+func TestASecondClickOnASessionCellRenamesTheSession(t *testing.T) {
+	r := newRig(t, 100, 12)
+	first := r.session
+	other := r.otherSession("other")
+
+	// The cell of the session on screen: the first click opens the list of sessions, and the second renames.
+	x, y := r.at(idSession)
+	r.click(input.ButtonLeft, x, y)
+	require.Equal(t, "menu", r.client.overlay())
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	require.Equal(t, "prompt", r.client.overlay())
+	assert.Contains(t, strings.Join(r.lines(), "\n"), "rename session")
+	r.send(tml.Paste{Text: "2"})
+	r.frame()
+	r.keys("enter")
+	info, _ := r.mux.Info(first)
+	assert.True(t, strings.HasSuffix(info.Name, "2"), info.Name)
+
+	// The cell of another session: the first click shows it, and the second renames it.
+	r.now = r.now.Add(time.Hour)
+	x, y = r.at(groupID(other))
+	r.click(input.ButtonLeft, x, y)
+	require.Same(t, other, r.client.Session())
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	require.Equal(t, "prompt", r.client.overlay())
+	r.keys("backspace", "backspace", "backspace", "backspace", "backspace", "w", "o", "r", "k", "enter")
+	info, _ = r.mux.Info(other)
+	assert.Equal(t, "work", info.Name)
+
+	// Clicks too far apart in time are single clicks.
+	r.now = r.now.Add(time.Hour)
+	x, y = r.at(idSession)
+	r.click(input.ButtonLeft, x, y)
+	r.now = r.now.Add(time.Second)
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	assert.Equal(t, "", r.client.overlay(), "the second press closed the list and opened nothing")
 }
 
 func TestTheSessionMenuMovesTheSessionOnScreen(t *testing.T) {
