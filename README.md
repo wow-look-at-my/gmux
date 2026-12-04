@@ -53,6 +53,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - `+` after the tabs adds a tab, which is a window. `×` on a tab closes it.
 - A pane has no tabs of its own until you nest some. Drag a tab onto the middle of a pane: it becomes a tab of that pane. The pane gets a row for its tabs. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
 - Drag a pane's tab up to the tab row to make it a window again, or onto a session's cell to move it there. A window's tab moves to another session the same way.
+- While you hold a tab, the cell of each session it can go to lights up. The one under the pointer takes the colour of the held tab. The last row names it.
 - A window moves whole, with its splits and its own tabs. Nested in a pane it is one tab there, with the count of its panes after its name. Its own rows of tabs show inside it, so tabs nest as deep as you like.
 - A split divides the pane you are in. In a tab it stays inside that tab. The tab then holds both panes. `×` on such a tab closes all of its panes, and asks first when something runs in one.
 

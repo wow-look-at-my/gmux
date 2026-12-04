@@ -46,6 +46,9 @@
 	<Style name="chip.session" extends="chip" bg="{theme.good}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.group" extends="chip" fg="{theme.good}" bold="true"/>
 	<Style name="chip.group.hover" extends="chip.group" bg="{theme.hover}"/>
+	<!-- A session a held tab can go to, and the one the tab is over. -->
+	<Style name="chip.group.target" extends="chip.group" bg="{theme.hover}"/>
+	<Style name="chip.group.drop" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
 	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>
