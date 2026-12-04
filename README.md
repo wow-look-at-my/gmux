@@ -151,7 +151,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
-- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one, so a connect always ends on the host.
+- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one. A connect always ends on the host.
 - The sessions menu (`ctrl+b s`) lists the sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
 
 ## Platforms

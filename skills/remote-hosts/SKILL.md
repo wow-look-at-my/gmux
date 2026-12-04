@@ -5,7 +5,7 @@ description: How gmux runs panes on other hosts through tmux control mode - the 
 
 # Remote hosts
 
-A pane's program can run on another host. The gmux or the tmux on that host keeps the program alive between connections. gmux writes no file and no binary on the host. The only programs it runs there are `tmux`, `gmux` and the `sh` line that picks one.
+A pane's program can run on another host. The gmux or the tmux on that host keeps the program alive between connections. gmux writes no file and no binary on the host.
 
 ## The pieces
 

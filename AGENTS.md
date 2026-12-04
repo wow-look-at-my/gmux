@@ -43,7 +43,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 
 - A watcher given to `Mux.Watch` must not block and must not call back into the multiplexer.
 - `mux` imports no host code: a remote program is a `Backend` from `mux.Hosts`. Lock order: `Mux.mu`, a pane, a host, a remote program. A backend calls its `Sink` with none of its own locks held.
-- gmux writes nothing on a remote host. It runs only `tmux` or `gmux` there, and the `sh` line that picks one. It sets options only on its own session and windows, and a mirror sets none on the user's session.
+- gmux writes nothing on a remote host. It sets options only on its own session and windows, and a mirror sets none on the user's session.
 - Never send `refresh-client -A '%P:off'`: it crashes tmux. A resync pauses and continues the pane.
 - A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
@@ -94,8 +94,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - An upgrade is an exec in the server's own process (`server/upgrade.go`, `mux/handoff.go`), through `/bin/sh` as every start of gmux is. The panes' programs stay its children, and the next server adopts their terminals by descriptor and process id. A pane keeps its id.
 - The handoff file is beside the socket, mode 0600. The next server reads only a regular file of its own user. `HandoffEnv` is unset before any program starts.
 - `localBackend.freeze` keeps output from the screen once the screen is copied. That output crosses an upgrade as `SavedPane.Late`. The reader stops where the host can interrupt a read. Where it cannot, output read in the last moment before the exec is lost.
-- `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host: with nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
-- A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`): one `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
+- `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host. With nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
+- A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
