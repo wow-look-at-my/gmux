@@ -438,14 +438,19 @@ func (m *Mux) MoveSession(s *Session, to int) {
 	}
 	m.sessions = slices.Insert(slices.Delete(m.sessions, from, from+1), to, s)
 	order := make([]string, 0, len(m.sessions)+len(m.order))
+	here := set.New[string]()
 	for _, other := range m.sessions {
 		order = append(order, other.Name)
+		here.Add(other.Name)
 	}
 	for _, name := range m.order {
-		if !slices.Contains(order, name) {
-			order = append(order, name)
+		if here.Contains(name) {
+			continue
 		}
+		here.Add(name)
+		order = append(order, name)
 	}
+	m.order = order
 	m.order = order
 	m.emit(Event{Kind: Changed, Session: s})
 }
