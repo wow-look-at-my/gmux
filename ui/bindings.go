@@ -146,6 +146,8 @@ func (c *Client) act(p *tml.Program, action string) {
 			break
 		}
 		c.mux.KillWindow(s, index)
+	case "move-session":
+		c.stepSession(number(arg))
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))
@@ -262,10 +264,7 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.stopServer(arg == "keep")
 		}
 	case "rename-session":
-		info, _ := c.mux.Info(c.session)
-		c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
-			c.report(p, c.mux.RenameSession(c.session, value))
-		})
+		c.renameSession(c.session)
 	case "detach":
 		c.quit(p, Detached)
 	case "fit-session":
@@ -280,6 +279,17 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	default:
 		c.actHost(p, name, arg, where)
 	}
+}
+
+// renameSession opens the prompt that renames a session, with its name in the field.
+func (c *Client) renameSession(s *mux.Session) {
+	info, ok := c.mux.Info(s)
+	if !ok {
+		return
+	}
+	c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
+		c.report(p, c.mux.RenameSession(s, value))
+	})
 }
 
 // renameWindow asks for a new name for a window: the given by number, else

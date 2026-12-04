@@ -50,6 +50,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 ```
 
 - A click on a session's cell shows that session, and `+` after the cells makes one. The wheel over the row turns through the sessions.
+- Drag a session's cell along the row to move it. A second click on it renames the session. The held cell lights, and so does the place it takes. "Move this session" in the session menu does it from the keys. The order is kept across an upgrade and a restart.
 - `+` after the tabs adds a tab, which is a window. `×` on a tab closes it.
 - A pane has no tabs of its own until you nest some. Drag a tab onto the middle of a pane: it becomes a tab of that pane. The pane gets a row for its tabs. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
 - Drag a pane's tab up to the tab row to make it a window again, or onto a session's cell to move it there. A window's tab moves to another session the same way.

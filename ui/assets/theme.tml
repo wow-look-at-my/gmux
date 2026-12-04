@@ -49,6 +49,8 @@
 	<!-- A session a held tab can go to, and the one the tab is over. -->
 	<Style name="chip.group.target" extends="chip.group" bg="{theme.hover}"/>
 	<Style name="chip.group.drop" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
+	<!-- A session cell the pointer holds, to move it along the row. -->
+	<Style name="chip.group.held" extends="chip.group.drop"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
 	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>

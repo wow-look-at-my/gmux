@@ -278,6 +278,8 @@ func (c *Client) mode() string {
 	switch {
 	case c.prefix:
 		return "PREFIX"
+	case c.heldGroup() != 0:
+		return "MOVE"
 	case c.holdsTab():
 		// The row says where the held tab goes when the button comes up, where that is not under the pointer.
 		if to := c.dropGroup(); to != nil {

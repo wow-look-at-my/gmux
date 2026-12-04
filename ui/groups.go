@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml"
+	"github.com/wow-look-at-my/tml/input"
 )
 
 // The ids of the group row's own cells.
@@ -24,6 +26,13 @@ func (c *Client) groups(room int) []chip {
 	all := []chip{}
 	here := 0
 	held, target := c.holdsTab(), c.dropGroup()
+	// A held session cell: the cell lights, and so does the place it takes when the button comes up.
+	moving, slot := c.heldGroup(), -1
+	if moving != 0 {
+		if at, ok := c.groupSlot(c.drag.x); ok {
+			slot = at
+		}
+	}
 	sessions := c.mux.List()
 	for _, info := range sessions {
 		// No tab leaves a session that keeps its panes.
@@ -44,9 +53,17 @@ func (c *Client) groups(room int) []chip {
 			default:
 				cell.look = "chip.group.target"
 			}
-			cell.tip = "The session " + label + ". Click to show it. Drop a tab here to move it to this session"
+			cell.tip = "The session " + label + ". Click to show it. Drop a tab here to move it to this session. Drag the cell along the row to move the session"
 		} else {
 			here = i
+			cell.tip += ". Drag the cell along the row to move the session"
+		}
+		switch {
+		case moving == 0:
+		case info.ID == moving:
+			cell.look = "chip.group.held"
+		case i == slot:
+			cell.look = "chip.group.target"
 		}
 		all = append(all, cell)
 	}
@@ -81,6 +98,93 @@ func (c *Client) dropGroup() *mux.Session {
 		return nil
 	}
 	return to
+}
+
+// groupCell is the session an element of the group row stands for: the one on screen for its own cell, and another
+// for its cell. It is nil for any other element.
+func (c *Client) groupCell(id string) *mux.Session {
+	if id == idSession {
+		return c.session
+	}
+	rest, ok := strings.CutPrefix(id, groupPrefix)
+	if !ok {
+		return nil
+	}
+	return c.sessionByID(number(rest))
+}
+
+// heldGroup is the id of the session whose cell the pointer holds and has moved, or zero.
+func (c *Client) heldGroup() int {
+	if c.drag.kind != dragGroup || !c.drag.moved {
+		return 0
+	}
+	return c.drag.index
+}
+
+// groupSlot is the place on the group row a held cell takes when the button comes up at a column. This covers the
+// place of the cell nearest that column. It reports false when the row shows no cell of a session.
+func (c *Client) groupSlot(x int) (int, bool) {
+	best, bestGap, found := 0, 0, false
+	for _, target := range c.view.UI().Targets() {
+		s := c.groupCell(target.ID)
+		if s == nil {
+			continue
+		}
+		gap := 0
+		switch r := target.Rect; {
+		case x < r.X:
+			gap = r.X - x
+		case x >= r.X+r.W:
+			gap = x - (r.X + r.W - 1)
+		}
+		if found && gap >= bestGap {
+			continue
+		}
+		for i, info := range c.mux.List() {
+			if info.ID == s.ID {
+				best, bestGap, found = i, gap, true
+			}
+		}
+	}
+	return best, found
+}
+
+// movingGroup moves a held session cell along the group row. The event's row counts from the top of the window
+// area, so the group row is -topRows. The cell the held one would take is lit while it is held.
+func (c *Client) movingGroup(p *tml.Program, event tml.Mouse) bool {
+	d := &c.drag
+	d.x, d.y = event.X, event.Y
+	if event.X-d.startX >= tabDragStart || d.startX-event.X >= tabDragStart || event.Y != -topRows {
+		d.moved = true
+	}
+	if event.Action != input.Release {
+		if d.moved {
+			p.Send(frameMsg{})
+		}
+		return d.moved
+	}
+	moved, id := d.moved, d.index
+	c.drag = drag{}
+	if !moved {
+		// The press was a click, and the ring reports it.
+		return false
+	}
+	s := c.sessionByID(id)
+	if to, ok := c.groupSlot(event.X); ok && s != nil {
+		c.mux.MoveSession(s, to)
+	}
+	return true
+}
+
+// stepSession moves the session on screen some places along the group row. It stops at the ends.
+func (c *Client) stepSession(step int) {
+	all := c.mux.List()
+	for i, info := range all {
+		if info.ID == c.session.ID {
+			c.mux.MoveSession(c.session, max(0, min(len(all)-1, i+step)))
+			return
+		}
+	}
 }
 
 // groupAt is the session whose cell on the group row is under a cell of the screen, or nil.

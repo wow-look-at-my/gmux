@@ -240,6 +240,70 @@ func TestAGroupMovesAsOneTab(t *testing.T) {
 		"the group of one pane left never became a pane")
 }
 
+// names is the names of the sessions in the order of the group row.
+func names(m *Mux) []string {
+	var out []string
+	for _, info := range m.List() {
+		out = append(out, info.Name)
+	}
+	return out
+}
+
+func TestASessionMovesAlongTheGroupRowAndKeepsItsPlace(t *testing.T) {
+	m := newMux(t)
+	a := newSession(t, m, SessionOptions{Name: "a"})
+	newSession(t, m, SessionOptions{Name: "b"})
+	c := newSession(t, m, SessionOptions{Name: "c"})
+	require.Equal(t, []string{"a", "b", "c"}, names(m))
+
+	m.MoveSession(c, 0)
+	assert.Equal(t, []string{"c", "a", "b"}, names(m))
+	m.MoveSession(a, 2)
+	assert.Equal(t, []string{"c", "b", "a"}, names(m))
+	m.MoveSession(a, 5)
+	m.MoveSession(a, -1)
+	assert.Equal(t, []string{"c", "b", "a"}, names(m), "a place past the row moves nothing")
+
+	// A new session goes at the end.
+	newSession(t, m, SessionOptions{Name: "d"})
+	assert.Equal(t, []string{"c", "b", "a", "d"}, names(m))
+
+	// The order crosses a save. A session comes back in its place, those that come later too.
+	state := m.save(true)
+	assert.Equal(t, []string{"c", "b", "a", "d"}, state.Order)
+	back := newMux(t)
+	back.order = state.Order
+	for _, name := range []string{"d", "a", "c"} {
+		newSession(t, back, SessionOptions{Name: name})
+	}
+	assert.Equal(t, []string{"c", "a", "d"}, names(back), "each takes its place by the order, whatever comes first")
+	newSession(t, back, SessionOptions{Name: "b"})
+	assert.Equal(t, []string{"c", "b", "a", "d"}, names(back))
+	newSession(t, back, SessionOptions{Name: "new"})
+	assert.Equal(t, []string{"c", "b", "a", "d", "new"}, names(back), "a session the order does not name goes at the end")
+
+	// A mirror comes back under a name of its own, and then takes the name it had: it goes back to its place.
+	late := newMux(t)
+	late.order = []string{"m", "n"}
+	newSession(t, late, SessionOptions{Name: "n"})
+	mirror := newSession(t, late, SessionOptions{Name: "work@web"})
+	require.Equal(t, []string{"n", "work@web"}, names(late))
+	require.NoError(t, late.RenameSession(mirror, "m"))
+	assert.Equal(t, []string{"m", "n"}, names(late))
+	// A rename the user makes moves nothing.
+	require.NoError(t, late.RenameSession(mirror, "renamed"))
+	assert.Equal(t, []string{"renamed", "n"}, names(late))
+
+	// A move keeps the names of sessions that have not come back, so that they still come back in order.
+	gone := newMux(t)
+	gone.order = []string{"x", "y", "z"}
+	z := newSession(t, gone, SessionOptions{Name: "z"})
+	newSession(t, gone, SessionOptions{Name: "x"})
+	gone.MoveSession(z, 0)
+	newSession(t, gone, SessionOptions{Name: "y"})
+	assert.Equal(t, []string{"z", "x", "y"}, names(gone))
+}
+
 func TestAWindowOfOnePaneMovesToAnotherSession(t *testing.T) {
 	m := newTabbedMux(t)
 	a := newSession(t, m, SessionOptions{Name: "a", Cols: 80, Rows: 24})
