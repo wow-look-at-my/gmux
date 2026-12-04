@@ -72,7 +72,7 @@ func init() {
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.local, "local", false, "reach the tmux of this machine")
 	hostAddCmd.Flags().StringVar(&hostAddFlags.ssh, "ssh", "", "ssh command, split at spaces, such as \"ssh -F ~/.ssh/work\"")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.gmux, "gmux", false,
-		"the host keeps the programs with a gmux of its own; --tmux is then the gmux command there")
+		"always keep the programs with the gmux of the host, which is used anyway when the host has one; --tmux is then the gmux command there")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.ownMaster, "own-master", false,
 		"keep a control master for the host, for an ssh config that sets none")
 	hostCmd.AddCommand(hostAddCmd)

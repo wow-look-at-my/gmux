@@ -155,6 +155,15 @@ func (m *Mux) NewMirror(opts Mirror) (*Session, error) {
 	return s, nil
 }
 
+// MirrorHas gives a mirror what only a gmux host has, once its link learned that the host is one.
+func (m *Mux) MirrorHas(s *Session, floats FloatAuthority, tabs TabAuthority) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s != nil && s.mirror != nil {
+		s.mirror.Floats, s.mirror.Tabs = floats, tabs
+	}
+}
+
 // SetStructure gives a mirrored session the structure tmux reports. A pane tmux still has keeps its screen. A
 // pane tmux no longer has leaves. A session tmux reports no window for ends.
 func (m *Mux) SetStructure(s *Session, st Structure) error {

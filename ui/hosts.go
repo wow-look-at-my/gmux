@@ -4,6 +4,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/hosts"
@@ -23,11 +24,11 @@ type Hosts interface {
 	Describe(name string) string
 	Connect(name string) error
 	Disconnect(name string) error
-	// Sessions lists the tmux sessions on a host. It waits for the host.
+	// Sessions lists the sessions on a host. It waits for the host.
 	Sessions(name string) ([]string, error)
-	// Mirror shows a tmux session of a host in a new session of a multiplexer. It does not wait.
+	// Mirror shows a session of a host in a new session of a multiplexer. It does not wait.
 	Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
-	// MirrorAll shows each tmux session of a host that no session shows yet. It waits for the host.
+	// MirrorAll shows each session of a host that no session shows yet. It waits for the host.
 	MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error)
 	// Entry is a host as the user named it. ok is false for a name nobody registered.
 	Entry(name string) (h hosts.Host, ok bool)
@@ -37,7 +38,7 @@ type Hosts interface {
 	Forget(name string) error
 }
 
-// remoteSessionsMsg is a host's list of its tmux sessions, which came back while the program ran on.
+// remoteSessionsMsg is a host's list of its sessions, which came back while the program ran on.
 type remoteSessionsMsg struct {
 	host  string
 	names []string
@@ -100,7 +101,7 @@ func (c *Client) hostItems(name string) []menuItem {
 		items = append(items,
 			item("New session on "+name, "new-session-on:"+name),
 			item("Show everything on "+name, "host-open:"+name),
-			item("tmux sessions on "+name+"…", "host-sessions:"+name),
+			item("Sessions on "+name+"…", "host-sessions:"+name),
 			item("Connect again", "host-connect:"+name),
 			item("Disconnect", "host-disconnect:"+name),
 			item("Settings of "+name+"…", "host-form:"+name),
@@ -112,49 +113,69 @@ func (c *Client) hostItems(name string) []menuItem {
 	return items
 }
 
-// remoteSessions lists a host's tmux sessions in a menu. Picking one shows it.
+// remoteSessions lists a host's sessions in a menu. Picking one shows it.
 func (c *Client) remoteSessions(p *tml.Program, msg remoteSessionsMsg) {
 	if !c.report(p, msg.err) {
 		return
 	}
 	if len(msg.names) == 0 {
-		c.say(p, msg.host+" has no tmux session of its own")
+		c.say(p, msg.host+" has no session of its own")
 		return
 	}
 	items := make([]menuItem, 0, len(msg.names))
 	for _, name := range msg.names {
 		items = append(items, item(name, "mirror:"+msg.host+"\t"+name))
 	}
-	c.openMenu("tmux on "+msg.host, spot{}, items)
+	c.openMenu("Sessions on "+msg.host, spot{}, items)
 }
 
-// mirroredMsg is the sessions that show a host's tmux sessions, made while the program ran on.
+// mirroredMsg is the sessions that show a host's sessions, made while the program ran on.
 type mirroredMsg struct {
 	host string
 	made []*mux.Session
 	err  error
 }
 
-// openHost reaches a host and shows every tmux session it has. The answer comes back as a message.
+// openHost reaches a host and shows every session it has. The answer comes back as a message.
 func (c *Client) openHost(p *tml.Program, host string) {
-	c.say(p, "asking "+host+" for its tmux sessions")
+	c.say(p, "asking "+host+" for its sessions")
 	go func() {
 		made, err := c.hosts.MirrorAll(c.mux, host)
 		p.Send(mirroredMsg{host: host, made: made, err: err})
 	}()
 }
 
-// mirrored shows the first of a host's sessions. The window row has the windows of all of them.
+// mirrored shows the first of a host's sessions. A host with no session that is new here shows the session that
+// is on it already, and a host with none gets one. So a connect always ends on the host.
 func (c *Client) mirrored(p *tml.Program, msg mirroredMsg) {
 	if len(msg.made) > 0 {
 		c.show(msg.made[0])
 	}
-	if !c.report(p, msg.err) {
+	if !c.report(p, msg.err) || len(msg.made) > 0 {
 		return
 	}
-	if len(msg.made) == 0 {
-		c.say(p, "every tmux session of "+msg.host+" already shows")
+	if s := c.sessionOn(msg.host); s != nil {
+		c.show(s)
+		return
 	}
+	c.newSessionOn(p, msg.host)
+}
+
+// sessionOn is a session that shows a session of a host or runs a program there. It is nil when there is none.
+func (c *Client) sessionOn(host string) *mux.Session {
+	for _, info := range c.mux.List() {
+		on := info.Host == host
+		for _, w := range info.Windows {
+			on = on || slices.Contains(w.Hosts, host)
+		}
+		if !on {
+			continue
+		}
+		if s, err := c.mux.Find(info.Name); err == nil {
+			return s
+		}
+	}
+	return nil
 }
 
 // onHost is the line under a verb that makes its pane on a host the user picks. Its submenu lists this machine,
@@ -221,7 +242,7 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 	case "host-sessions":
 		if c.hosts != nil {
 			host := arg
-			c.say(p, "asking "+host+" for its tmux sessions")
+			c.say(p, "asking "+host+" for its sessions")
 			go func() {
 				names, err := c.hosts.Sessions(host)
 				p.Send(remoteSessionsMsg{host: host, names: names, err: err})

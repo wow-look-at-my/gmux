@@ -11,10 +11,10 @@ import (
 
 var hostMirrorCmd = &cobra.Command{
 	Use:   "mirror NAME",
-	Short: "Reach a host and show every tmux session it has",
-	Long: `Reach a host and show each of its tmux sessions here, with tmux's own windows and splits. The windows
+	Short: "Reach a host and show every session it has",
+	Long: `Reach a host and show each of its sessions here, those of its gmux and of its tmux, as they are there. The windows
 join the window row of every attached terminal. A name that is not registered is an ssh destination. The
-command prints the name of each session it made, and makes none for a tmux session that already shows.`,
+command prints the name of each session it made, and makes none for a session that already shows.`,
 	Args: cobra.ExactArgs(1),
 	RunE: func(cmd *cobra.Command, args []string) error {
 		if err := start(socket()); err != nil {

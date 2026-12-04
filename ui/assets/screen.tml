@@ -297,8 +297,8 @@
 					</Grid>
 					<Checkbox id="form-local" action="form-toggle" label="it is this machine's own tmux" checked="{formLocal}"
 						tooltip="Reach the tmux of this machine, with no ssh"/>
-					<Checkbox id="form-gmux" action="form-toggle" label="a gmux there keeps the programs, not tmux"
-						checked="{formGmux}" tooltip="The host runs a gmux of its own, which you installed there"/>
+					<Checkbox id="form-gmux" action="form-toggle" label="always keep the programs with the gmux there"
+						checked="{formGmux}" tooltip="A host with a gmux on its PATH uses it anyway. Check this for a gmux the command above names"/>
 					<Checkbox id="form-master" action="form-toggle" label="gmux keeps an ssh master of its own for it"
 						checked="{formMaster}" tooltip="For a host whose ssh config sets no ControlMaster"/>
 					<Text style="failed" if="{formError}">{formError}</Text>
