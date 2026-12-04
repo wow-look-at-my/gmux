@@ -96,8 +96,7 @@ type SessionInfo struct {
 	Rows     int
 	// Host and Target are the host of a mirror and the session's name there. They are empty for this machine.
 	Host, Target string
-	// Held is set on a session that no pane moves in or out of: a mirror, and one a gmux on another host keeps a
-	// program in.
+	// Held is set on a session that no pane moves in or out of: a mirror.
 	Held bool
 }
 
