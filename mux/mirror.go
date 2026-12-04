@@ -149,7 +149,7 @@ func (m *Mux) NewMirror(opts Mirror) (*Session, error) {
 	w.active, w.previous = id, id
 	s.windows = []*Window{w}
 	s.mirror.waiting = p
-	m.sessions = append(m.sessions, s)
+	m.addSession(s)
 	m.show(s, 0)
 	m.emit(Event{Kind: Changed, Session: s})
 	return s, nil

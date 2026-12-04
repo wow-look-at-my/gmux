@@ -33,6 +33,8 @@ const (
 	dragFloatSize
 	// dragPaneTab moves a pane's tab to another place.
 	dragPaneTab
+	// dragGroup moves a session's cell along the group row.
+	dragGroup
 )
 
 // drag is what the held button is doing. It owns the pointer until the button comes up.
@@ -43,7 +45,7 @@ type drag struct {
 	// tab is the tab of a row of tabs that is held: a pane's id, or a group's.
 	tab  layout.ID
 	rect layout.Rect
-	// index is the window whose tab is held. startX and startY are where the pointer took the tab or the frame.
+	// index is the window whose tab is held, or the id of the session whose cell is held.
 	index, startX, startY int
 	// x and y are where the pointer holds a pane's tab now, in the window area.
 	x, y int
@@ -152,6 +154,13 @@ func (c *Client) barMouse(p *tml.Program, event tml.Mouse) bool {
 		// A second click counts only when it follows the first with no other press between them.
 		c.click = clickTracker{}
 	}
+	if event.Action == input.Press && event.Button == input.ButtonLeft {
+		// A press on the cell of a session holds it, to move it along the group row. With no move, it is a click.
+		if s := c.groupCell(over); s != nil {
+			c.drag = drag{kind: dragGroup, index: s.ID, startX: event.X}
+			return false
+		}
+	}
 	if event.Action != input.Press || !onTab {
 		return false
 	}
@@ -203,6 +212,8 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 		return c.movingTab(p, event)
 	case dragPaneTab:
 		return c.movingPaneTab(p, event)
+	case dragGroup:
+		return c.movingGroup(p, event)
 	case dragFloat:
 		// A floating pane let go on the tab of another window moves to that window.
 		if release && event.Y < 0 {

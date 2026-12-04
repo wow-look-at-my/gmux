@@ -18,6 +18,8 @@ import (
 type State struct {
 	Sessions []SavedSession `json:"sessions"`
 	Mirrors  []SavedMirror  `json:"mirrors,omitempty"`
+	// Order is the names of the sessions in the order of the group row, those that are not written out too.
+	Order []string `json:"order,omitempty"`
 }
 
 // SavedMirror is a mirrored session written out: its name here, its host and the session it shows there.
@@ -89,6 +91,9 @@ func (m *Mux) Save() State {
 // lock.
 func (m *Mux) save(all bool) State {
 	state := State{Sessions: []SavedSession{}}
+	for _, s := range m.sessions {
+		state.Order = append(state.Order, s.Name)
+	}
 	written := map[*Pane]bool{}
 	for _, s := range m.sessions {
 		if s.mirror != nil {
@@ -160,6 +165,9 @@ func (m *Mux) Restore(state State, env []string) (int, error) {
 	defer m.mu.Unlock()
 	var problems []error
 	var restored []*Session
+	if len(state.Order) > 0 {
+		m.order = state.Order
+	}
 	panes := map[layout.ID]*Pane{}
 	for _, saved := range state.Sessions {
 		s, err := m.restoreSession(saved, env, panes)
@@ -210,7 +218,7 @@ func (m *Mux) restoreSession(saved SavedSession, env []string, panes map[layout.
 		problems = append(problems, errors.New("no pane came back"))
 		return nil, errors.Join(problems...)
 	}
-	m.sessions = append(m.sessions, s)
+	m.addSession(s)
 	m.show(s, max(0, min(saved.Active, len(s.windows)-1)))
 	return s, errors.Join(problems...)
 }

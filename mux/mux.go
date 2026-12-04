@@ -9,7 +9,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"sort"
 	"strconv"
 	"sync"
 	"time"
@@ -86,8 +85,10 @@ type Mux struct {
 
 	mu       sync.Mutex
 	sessions []*Session
-	out      outside
-	nextID   struct{ session, window, pane int }
+	// order is the names of the sessions in the order of the group row, as a state said it and as a move left it.
+	order  []string
+	out    outside
+	nextID struct{ session, window, pane int }
 	// typing is the panes that take the keys typed into any of them.
 	typing map[*Pane]bool
 
@@ -234,7 +235,7 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	if _, err := m.addWindow(s, opts.Spawn); err != nil {
 		return nil, err
 	}
-	m.sessions = append(m.sessions, s)
+	m.addSession(s)
 	m.emit(Event{Kind: Changed, Session: s})
 	return s, nil
 }
@@ -308,7 +309,7 @@ func (m *Mux) Empty() bool {
 	return len(m.sessions) == 0
 }
 
-// List describes every session, oldest first.
+// List describes every session, in the order of the group row.
 func (m *Mux) List() []SessionInfo {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -316,7 +317,7 @@ func (m *Mux) List() []SessionInfo {
 	for _, s := range m.sessions {
 		infos = append(infos, s.info())
 	}
-	sort.Slice(infos, func(i, j int) bool { return infos[i].ID < infos[j].ID })
+
 	return infos
 }
 
@@ -350,7 +351,13 @@ func (m *Mux) RenameSession(s *Session, name string) error {
 	if other := m.find(name); other != nil && other != s {
 		return fmt.Errorf("a session named %q already exists", name)
 	}
+	// A session that came back under a name the order did not know, and takes the name it had, goes back to its place.
+	known := slices.Contains(m.order, s.Name)
 	s.Name = name
+	if at := slices.Index(m.sessions, s); !known && at >= 0 && slices.Contains(m.order, name) {
+		m.sessions = slices.Delete(m.sessions, at, at+1)
+		m.addSession(s)
+	}
 	m.emit(Event{Kind: Changed, Session: s})
 	return nil
 }
@@ -402,6 +409,45 @@ func (m *Mux) KillSession(s *Session) {
 		p.close()
 	}
 	m.emit(Event{Kind: Ended, Session: s})
+}
+
+// addSession adds a session to the list. A session the order names goes before the first one that comes after it in the
+// order, or that the order does not name. Any other session goes at the end. The caller holds the lock.
+func (m *Mux) addSession(s *Session) {
+	at := len(m.sessions)
+	if rank := slices.Index(m.order, s.Name); rank >= 0 {
+		for i, other := range m.sessions {
+			if r := slices.Index(m.order, other.Name); r < 0 || r > rank {
+				at = i
+				break
+			}
+		}
+	}
+	m.sessions = slices.Insert(m.sessions, at, s)
+}
+
+// MoveSession moves a session to a place of the group row, and the sessions between shift to make room. The order
+// it leaves is saved. A session the order named that is not here yet keeps its name at the end, so that it comes
+// back after the rest.
+func (m *Mux) MoveSession(s *Session, to int) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	from := slices.Index(m.sessions, s)
+	if from < 0 || to < 0 || to >= len(m.sessions) || from == to {
+		return
+	}
+	m.sessions = slices.Insert(slices.Delete(m.sessions, from, from+1), to, s)
+	order := make([]string, 0, len(m.sessions)+len(m.order))
+	for _, other := range m.sessions {
+		order = append(order, other.Name)
+	}
+	for _, name := range m.order {
+		if !slices.Contains(order, name) {
+			order = append(order, name)
+		}
+	}
+	m.order = order
+	m.emit(Event{Kind: Changed, Session: s})
 }
 
 // dropSession removes a session from the list. The caller holds the lock.

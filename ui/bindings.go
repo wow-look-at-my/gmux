@@ -146,6 +146,8 @@ func (c *Client) act(p *tml.Program, action string) {
 			break
 		}
 		c.mux.KillWindow(s, index)
+	case "move-session":
+		c.stepSession(number(arg))
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))
