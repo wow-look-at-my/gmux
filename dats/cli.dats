@@ -442,12 +442,26 @@ tests:
 		stdout:
 			- "during gmux proj \nafter proj \n"
 
-	- desc: host mirror reaches a host and shows every tmux session it has, each one time
+	- desc: host mirror reaches a host and shows every session it has, each one time
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "logs\nproj\nagain\nshown 2\n"
+
+	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
+	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && until far pane capture -t work | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host mirror far && echo again'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work\nlogs\nlogs\nwork\nthe gmux there got it\nagain\n"
+
+	- desc: a program started on a host nobody described is kept by the gmux there
+	  cmd: dats/with-socket.sh 'farhost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && echo "far holds $("$work/gmux" -S "$work/far.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "far · this machine · gmux · zstd · connected · 1 program" && echo "tmux holds $("$work/bin/tmux" list-sessions 2>/dev/null | grep -c .)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "far holds 1\n1\ntmux holds 0\n"
 
 	- desc: a mirror of a gmux session wraps a long line where that session does
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'

@@ -45,7 +45,7 @@ type mirrorTarget struct {
 // reports the structure. Closing it detaches, and the tmux session keeps running.
 func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error) {
 	if target == "" {
-		return nil, errors.New("name the tmux session to show")
+		return nil, errors.New("name the session to show")
 	}
 	reg, err := m.o.Registry()
 	if err != nil {
@@ -135,6 +135,13 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 	}, append(h.clientFlags(h.m.o.pauseFlag()),
 		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
 	)...)
+}
+
+// mirrorSession is the session here that shows the mirror.
+func (h *host) mirrorSession() *mux.Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.mirror.session
 }
 
 func (h *host) sessionID() string {

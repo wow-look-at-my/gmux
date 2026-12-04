@@ -128,9 +128,9 @@ gmux pane share -t build --to work  # show it in a new window of work as well
 
 ## Remote hosts
 
-A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. tmux on the host keeps the program alive in between. The host needs tmux 3.0 or later and nothing else: gmux installs and uploads nothing there.
+A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. The gmux on the host keeps the program alive in between, or its tmux when the host has no gmux. You do not say which: the host is asked. The host needs a gmux or tmux 3.0 or later on its `PATH` and nothing else: gmux installs and uploads nothing there.
 
-Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A list longer than the screen scrolls with the arrow keys and the wheel. The submenu of a host starts a session or a pane there, shows its tmux sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
+Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A list longer than the screen scrolls with the arrow keys and the wheel. The submenu of a host starts a session or a pane there, shows its sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
 
 The same from a shell:
 
@@ -138,12 +138,12 @@ The same from a shell:
 gmux session new --host web               # a session whose programs run on web, over ssh
 gmux host add db --dest admin@db.example  # name a host; an unnamed one is an ssh destination
 gmux host add box -- docker exec -i box   # a host reached by a command
-gmux host add lab --gmux                  # a host that keeps the programs with a gmux of its own
+gmux host add lab --gmux --tmux /opt/gmux # a host whose gmux is not on its PATH
 gmux host list                            # how each host is reached, and its link
-gmux session list --host web              # the tmux sessions already on web
+gmux session list --host web              # the sessions already on web, of its gmux and its tmux
 gmux session list -a                      # every session here, then those of each host that is up
-gmux session attach --host web -t work    # show one with tmux's own windows and splits
-gmux host mirror web                      # show every tmux session web has, each a session here
+gmux session attach --host web -t work    # show one with the windows and splits it has there
+gmux host mirror web                      # show every session web has, each a session here
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
@@ -151,8 +151,8 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
-- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every tmux session that host has. Each is a session on the first row.
-- The sessions menu (`ctrl+b s`) lists the tmux sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
+- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one, so a connect always ends on the host.
+- The sessions menu (`ctrl+b s`) lists the sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
 
 ## Platforms
 

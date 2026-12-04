@@ -62,10 +62,10 @@ func (h *host) retireKeeper(wait time.Duration) {
 	h.flush(wait)
 	h.mu.Lock()
 	reached := h.state.EverUp || h.state.Phase == link.Connecting || h.state.Phase == link.Up
-	id, released := h.anchor, h.released
+	id, released, gmux := h.anchor, h.released, h.gmux || h.cfg.Gmux
 	h.mu.Unlock()
 	h.close()
-	if h.cfg.Gmux || !reached || released {
+	if gmux || !reached || released {
 		return
 	}
 	if err := unanchor(h.cfg, id, wait); err != nil {

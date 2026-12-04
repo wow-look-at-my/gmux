@@ -5,7 +5,7 @@ description: How gmux runs panes on other hosts through tmux control mode - the 
 
 # Remote hosts
 
-A pane's program can run on another host. tmux. This is on that host keeps the program alive between connections. gmux writes no file and no binary on the host. The only program it runs there is `tmux`.
+A pane's program can run on another host. The gmux or the tmux on that host keeps the program alive between connections. gmux writes no file and no binary on the host. The only programs it runs there are `tmux`, `gmux` and the `sh` line that picks one.
 
 ## The pieces
 
@@ -68,9 +68,24 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
 - A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
 
+## What a host runs
+
+A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). An ssh destination nobody registered is such a host. Every command to it is one `sh -c` line, with no line break and no `!`. This is because a login shell that is csh reads both in its own way.
+
+| Line | What it runs on the host |
+| --- | --- |
+| `autoKeeper` | `gmux server control` when `gmux` is on the `PATH`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. |
+| `autoMirror` | `gmux server control --attach S` when the gmux there lists `S`. Else `tmux attach-session -t =S`. |
+| `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
+| `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
+
+- The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).
+- `Gmux` in an entry forces the gmux, and `Tmux` names the command. Such a host runs that command with no `sh`.
+- ssh gets `Compression=no` only for a host with `Gmux` set.
+
 ## gmux on both ends
 
-A host with `Gmux` set keeps the programs with a gmux of its own. The keeper runs `gmux server control` there instead of tmux.
+A host with `Gmux` set, or one that picked its gmux, keeps the programs with a gmux of its own. The keeper runs `gmux server control` there instead of tmux.
 
 - `server/control.go` speaks the part of control mode the keeper sends. Each kept program is a session of that server, so a user there sees it with `gmux session list`. That session is `Kept`: no pane moves into or out of it.
 - The version is `gmux`, and the keeper then resyncs with `capture-pane -p -X`: the size, then `vt.Screen.Replay` in base64. The answer goes out under the pane's lock. The same lock its output tap takes, so output after it joins it exactly and needs no pause.

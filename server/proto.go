@@ -35,13 +35,13 @@ const (
 	OpHosts      = "hosts"
 	OpConnect    = "connect"
 	OpDisconnect = "disconnect"
-	// OpRemoteSessions lists the tmux sessions on Host, and OpMirror shows the Target names in a new session.
+	// OpRemoteSessions lists the sessions on Host, and OpMirror shows the Target names in a new session.
 	OpRemoteSessions = "remote-sessions"
 	OpMirror         = "mirror"
 	// OpVersion answers with the release the server was built as.
 	OpVersion = "version"
 	OpUpgrade = "upgrade"
-	// OpMirrorAll shows every tmux session of Host that no session shows yet. Output names the new sessions.
+	// OpMirrorAll shows every session of Host that no session shows yet. Output names the new sessions.
 	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
 	OpControl = "control"
