@@ -4,6 +4,7 @@
 package server
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"reflect"
@@ -11,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -101,6 +103,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 				"window_layout": tmuxctl.FormatLayout(w.Layout), "window_name": w.Name,
 				tmuxctl.FloatsVar: tmuxctl.FormatFloats(floats), tmuxctl.GutterVar: strconv.Itoa(st.Gutter),
 				tmuxctl.TabsVar: tmuxctl.FormatTabs(tabsOf(w)), tmuxctl.TabRowsVar: strconv.Itoa(st.TabRows),
+				tmuxctl.TreeVar: treeOf(w),
 			}))
 		}
 		return lines, nil
@@ -119,6 +122,18 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 					}
 				}
 			}
+			// The whole layout names the panes behind a tab that holds several, which no place of tabs lists.
+			listed := set.New[int]()
+			for _, n := range ids {
+				listed.Add(n)
+			}
+			for _, n := range treeLeaves(w.Tree) {
+				if listed.Contains(n) {
+					continue
+				}
+				listed.Add(n)
+				ids = append(ids, n)
+			}
 			for _, id := range ids {
 				lines = append(lines, expand(flags["F"], map[string]string{
 					"pane_id": "%" + strconv.Itoa(id), "pane_active": flag(id == w.Active), "window_id": w.Key,
@@ -128,21 +143,21 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		c.tapMirror()
 		return lines, nil
 	case "new-tab":
-		p, err := c.mirrorPane(flags["t"])
+		tab, err := c.mirrorTab(flags["t"])
 		if err != nil {
 			return nil, err
 		}
-		c.s.mux.FocusPane(s, p)
-		return nil, c.s.mux.NewTab(s, p, mux.Spawn{})
+		return nil, c.s.mux.NewTabBeside(s, tab, mux.Spawn{})
 	case "move-tab":
-		target, err := c.mirrorPane(flags["t"])
-		if err != nil {
-			return nil, err
-		}
 		if len(args) != 3 {
 			return nil, errors.New("move-tab needs a pane, a place and an index")
 		}
-		p, err := c.mirrorPane(args[0])
+		// A tab moves in the window on screen, so the window of its target comes on screen first.
+		target, err := c.mirrorTab(flags["t"])
+		if err != nil {
+			return nil, err
+		}
+		tab, err := c.mirrorTab(args[0])
 		if err != nil {
 			return nil, err
 		}
@@ -151,9 +166,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		if place < 0 || err != nil {
 			return nil, fmt.Errorf("move-tab: no such place: %s %s", args[1], args[2])
 		}
-		// A tab moves in the window on screen, so its window comes on screen.
-		c.s.mux.FocusPane(s, target)
-		return nil, c.s.mux.MoveTab(s, p, target, mux.Place(place), index)
+		return nil, c.s.mux.MoveGroup(s, tab, target, mux.Place(place), index)
 	case "new-float":
 		index, err := c.mirrorWindow(flags["t"])
 		if err != nil {
@@ -289,6 +302,52 @@ func (c *control) mirrorPane(target string) (*mux.Pane, error) {
 		return p, nil
 	}
 	return nil, fmt.Errorf("can't find pane: %s", target)
+}
+
+// mirrorTab is the tab of the mirrored session a target names: a pane, or a group by its key. The window that
+// holds it comes on screen, where a tab is made and moved.
+func (c *control) mirrorTab(target string) (layout.ID, error) {
+	id := layout.ID(0)
+	if n, ok := tmuxctl.GroupID(target); ok {
+		id = layout.ID(-n)
+	} else if p, err := c.mirrorPane(target); err != nil {
+		return 0, err
+	} else {
+		id = layout.ID(p.ID)
+	}
+	if !c.s.mux.RaiseTab(c.mirror, id) {
+		return 0, fmt.Errorf("can't find tab: %s", target)
+	}
+	return id, nil
+}
+
+// treeOf is the whole layout of a window as control mode writes it: nothing for a window that says none.
+func treeOf(w mux.MirrorWindow) string {
+	if w.Tree == nil {
+		return ""
+	}
+	out, err := json.Marshal(w.Tree)
+	if err != nil {
+		return ""
+	}
+	return string(out)
+}
+
+// treeLeaves lists the ids of the panes of a whole layout, those behind a tab too.
+func treeLeaves(n *layout.Node) []int {
+	switch {
+	case n == nil:
+		return nil
+	case len(n.Tabs) > 0:
+		var out []int
+		for i := range n.Tabs {
+			out = append(out, treeLeaves(&n.Tabs[i])...)
+		}
+		return out
+	case n.A == nil || n.B == nil:
+		return []int{int(n.ID)}
+	}
+	return append(treeLeaves(n.A), treeLeaves(n.B)...)
 }
 
 // mirrorWindow is the index of the window of the mirrored session a window target names.

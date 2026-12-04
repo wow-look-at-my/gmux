@@ -161,7 +161,40 @@ type SessionOptions struct {
 	Cols, Rows int
 	// Kept marks a session that a gmux on another host keeps one program in.
 	Kept bool
+	// Like is the session a user made this from, on the screen.
+	Like *Session
 	Spawn
+}
+
+// like fills in what a session made from another takes from it. The caller holds the lock.
+func (m *Mux) like(opts SessionOptions) SessionOptions {
+	from := opts.Like
+	if from == nil {
+		return opts
+	}
+	if opts.Env == nil {
+		opts.Env = from.env
+		// A mirror has no environment of its own. Any session's is nearer the user's than none.
+		for _, other := range m.sessions {
+			if opts.Env != nil {
+				break
+			}
+			opts.Env = other.env
+		}
+		if opts.Env == nil {
+			opts.Env = os.Environ()
+		}
+	}
+	if opts.Dir == "" && (opts.Host == "" || opts.Host == LocalHost) {
+		opts.Dir = from.dir
+		// A directory of another host means nothing here.
+		if w := from.window(); w != nil {
+			if p := w.panes[w.active]; p != nil && p.backend.Host() == "" {
+				opts.Dir = p.Dir()
+			}
+		}
+	}
+	return opts
 }
 
 // NewSession creates a session with one window and one pane.
@@ -169,6 +202,7 @@ func (m *Mux) NewSession(opts SessionOptions) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
+	opts = m.like(opts)
 	dir := opts.Dir
 	if dir == "" {
 		dir, _ = os.Getwd()

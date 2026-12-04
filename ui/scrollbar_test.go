@@ -26,7 +26,7 @@ func (r *rig) gutterColumn() string {
 }
 
 func TestAPaneWithHistoryShowsAScrollbar(t *testing.T) {
-	r := newRigWith(t, 60, 12, Gutter)
+	r := newRigWith(t, 60, 13, Gutter)
 	pane := r.mux.ActivePane(r.session)
 	require.Equal(t, 59, pane.Info().Cols, "the terminal leaves the gutter free")
 	assert.Equal(t, strings.Repeat(" ", 10), r.gutterColumn(), "a pane with nothing to scroll back to has no bar")
@@ -43,7 +43,7 @@ func TestAPaneWithHistoryShowsAScrollbar(t *testing.T) {
 }
 
 func TestThePointerMovesAPanesScrollbar(t *testing.T) {
-	r := newRigWith(t, 60, 12, Gutter)
+	r := newRigWith(t, 60, 13, Gutter)
 	pane := r.mux.ActivePane(r.session)
 	r.typeLine(fillHistory)
 	r.shows("line-57")
@@ -73,7 +73,7 @@ func TestThePointerMovesAPanesScrollbar(t *testing.T) {
 }
 
 func TestAFullScreenProgramHasNoScrollbar(t *testing.T) {
-	r := newRigWith(t, 60, 12, Gutter)
+	r := newRigWith(t, 60, 13, Gutter)
 	pane := r.mux.ActivePane(r.session)
 	r.typeLine(fillHistory)
 	r.shows("line-57")

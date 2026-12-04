@@ -19,12 +19,15 @@ func TestTheScreenIsTheWindowAndTwoBars(t *testing.T) {
 	r.typeLine("echo hello-$((40+2))")
 	r.shows("hello-42")
 
+	groups := r.groupRow()
+	assert.True(t, strings.HasPrefix(groups, " ≡  main  + "), groups)
+	assert.True(t, strings.HasSuffix(strings.TrimRight(groups, " "), "  ─"), groups)
+	assert.Equal(t, groups, r.lines()[0], "the group row is the first row of the screen")
 	windows, info := r.bars()
-	assert.True(t, strings.HasPrefix(windows, " ≡  main  1:sh ×  + "), windows)
-	assert.True(t, strings.HasSuffix(strings.TrimRight(windows, " "), "  ─"), windows)
-	assert.Equal(t, windows, r.lines()[0], "the window row is the first row of the screen")
+	assert.Equal(t, " 1:sh ×  +", strings.TrimRight(windows, " "), "the window row has the tabs of the windows and nothing else")
+	assert.Equal(t, windows, r.lines()[1], "the window row is under the group row")
 	assert.Equal(t, info, r.lines()[19], "the information row is the last")
-	assert.Contains(t, info, "100×18")
+	assert.Contains(t, info, "100×17")
 	assert.Contains(t, info, "CPU")
 	assert.Contains(t, info, "12%")
 	assert.Contains(t, info, "MEM 3.2G/16G")
@@ -35,7 +38,7 @@ func TestTheScreenIsTheWindowAndTwoBars(t *testing.T) {
 
 	pane := r.mux.ActivePane(r.session).Info()
 	assert.Equal(t, 100, pane.Cols)
-	assert.Equal(t, 18, pane.Rows, "the bars take their rows from the window")
+	assert.Equal(t, 17, pane.Rows, "the bars take their rows from the window")
 }
 
 func TestTypingGoesToThePane(t *testing.T) {
@@ -178,17 +181,17 @@ func TestScrollingBackThroughHistory(t *testing.T) {
 	r.keys("ctrl+b", "[")
 	_, info := r.bars()
 	assert.Contains(t, info, "SCROLL")
-	assert.Equal(t, 5, pane.Info().Offset)
-	assert.Contains(t, r.window()[0], "[5/")
+	assert.Equal(t, 4, pane.Info().Offset)
+	assert.Contains(t, r.window()[0], "[4/")
 
 	r.keys("up", "k")
-	assert.Equal(t, 7, pane.Info().Offset)
+	assert.Equal(t, 6, pane.Info().Offset)
 	r.keys("down", "j")
-	assert.Equal(t, 5, pane.Info().Offset)
+	assert.Equal(t, 4, pane.Info().Offset)
 	r.keys("pgup")
-	assert.Equal(t, 14, pane.Info().Offset)
+	assert.Equal(t, 12, pane.Info().Offset)
 	r.keys("pgdown", "ctrl+u", "ctrl+d")
-	assert.Equal(t, 5, pane.Info().Offset)
+	assert.Equal(t, 4, pane.Info().Offset)
 	r.keys("g")
 	assert.Equal(t, pane.Info().History, pane.Info().Offset)
 	r.keys("G")
@@ -215,7 +218,7 @@ func TestThePageKeysOnTheLiveScreenMoveThroughTheHistory(t *testing.T) {
 	r.keys("pgdown")
 	assert.Zero(t, pane.Info().Offset)
 	r.keys("pgup")
-	assert.Equal(t, 9, pane.Info().Offset, "page up starts to scroll back")
+	assert.Equal(t, 8, pane.Info().Offset, "page up starts to scroll back")
 	r.keys("pgdown", "pgdown")
 	assert.Zero(t, pane.Info().Offset)
 	r.keys("x", "y", "z", "enter")
@@ -246,14 +249,14 @@ func TestAProgramThatAsksGetsThePointer(t *testing.T) {
 	r := newRig(t, 60, 12)
 	r.reader(`printf '\033[?1002h\033[?1006h'; `)
 	r.eventually(func() bool { return r.mux.ActivePane(r.session).Modes().MouseSGR }, "never asked")
-	// The program counts its rows from the top of its pane, which is the row under the window row.
+	// The program counts its rows from the top of its pane, which is the row under the bars at the top.
 	r.mouse(input.Press, input.ButtonLeft, 3, topRows+4)
 	r.mouse(input.Motion, input.ButtonLeft, 5, topRows+4)
 	// A drag that leaves the pane still reports, at the pane's edge.
 	r.mouse(input.Motion, input.ButtonLeft, 5, 11)
 	r.mouse(input.Release, input.ButtonLeft, 5, topRows+4)
 	r.keys("enter")
-	r.shows("^[[<0;4;5M^[[<32;6;5M^[[<32;6;10M^[[<0;6;5m")
+	r.shows("^[[<0;4;5M^[[<32;6;5M^[[<32;6;9M^[[<0;6;5m")
 }
 
 func TestSelectingTextCopiesIt(t *testing.T) {

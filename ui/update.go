@@ -244,7 +244,11 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		}
 		// The wheel over the window row turns through the windows.
 		if onWindowRow(event.ID) {
-			c.stepWindow(event.Delta)
+			c.mux.StepWindow(c.session, event.Delta)
+		}
+		// The wheel over the group row turns through the sessions.
+		if onGroupRow(event.ID) {
+			c.stepGroup(event.Delta)
 		}
 	case tml.Menu:
 		c.contextMenu(p, event)

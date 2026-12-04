@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>gmux option A: every group has its badge</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap">
+<style>
+body{margin:0}
+button{all:unset;cursor:pointer}
+</style>
+</helmet>
+<div style="width: 1180px; height: 348px; box-sizing: border-box; display: flex; flex-direction: column; background: #1a1b26; color: #c0caf5; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 14px; line-height: 24px; white-space: nowrap; overflow: hidden">
+<div style="display: flex; align-items: center; height: 24px; background: #1f2335; color: #a9b1d6">
+<button aria-label="Menu" style="padding: 0 8px">≡</button>
+<button style="padding: 0 8px; background: #9ece6a; color: #15161e; font-weight: 700">work</button>
+<button style="padding: 0 8px; background: #7aa2f7; color: #15161e; font-weight: 700">1:zsh ×</button>
+<button style="padding: 0 8px">2:vim ×</button>
+<button aria-label="New window in work" style="padding: 0 8px">+</button>
+<div style="width: 16px"></div>
+<button style="padding: 0 8px; color: #9ece6a; font-weight: 700">notes</button>
+<button style="padding: 0 8px; background: #3b4261; font-weight: 700">1:todo ×</button>
+<button aria-label="New window in notes" style="padding: 0 8px">+</button>
+<div style="width: 16px"></div>
+<button style="padding: 0 8px; color: #9ece6a; font-weight: 700">deploy @web</button>
+<button style="padding: 0 8px; background: #3b4261; font-weight: 700">1:htop ×</button>
+<button style="padding: 0 8px">2:build ×</button>
+<button aria-label="New window in deploy" style="padding: 0 8px">+</button>
+<div style="width: 16px"></div>
+<button style="padding: 0 8px; color: #8f98c4">+ group</button>
+<div style="flex-grow: 1"></div>
+<button aria-label="Detach" style="padding: 0 8px">─</button>
+</div>
+<div style="display: flex; flex-grow: 1; min-height: 0">
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; height: 24px; background: #1f2335; color: #a9b1d6">
+<button style="padding: 0 8px; background: #7aa2f7; color: #15161e; font-weight: 700">zsh ×</button>
+<button style="padding: 0 8px">vim ×</button>
+<button aria-label="New tab in this pane" style="padding: 0 8px">+</button>
+</div>
+<div style="padding: 0 8px">~/src/gmux $ go-toolchain</div>
+<div style="padding: 0 8px; color: #a9b1d6">running the tests</div>
+<div style="padding: 0 8px">~/src/gmux $ <span style="background: #c0caf5; color: #1a1b26">&nbsp;</span></div>
+</div>
+<div style="width: 8px; margin-left: 4px; border-left: 1px solid #7aa2f7"></div>
+<div style="flex: 1 1 0; min-width: 0; display: flex; flex-direction: column">
+<div style="display: flex; height: 24px; background: #1f2335; color: #a9b1d6">
+<button style="padding: 0 8px; background: #3b4261; font-weight: 700">git ×</button>
+<button aria-label="New tab in this pane" style="padding: 0 8px">+</button>
+</div>
+<div style="padding: 0 8px">~/src/gmux $ git status</div>
+<div style="padding: 0 8px; color: #a9b1d6">nothing to commit, working tree clean</div>
+<div style="padding: 0 8px">~/src/gmux $</div>
+</div>
+</div>
+<div style="display: flex; align-items: center; gap: 16px; height: 24px; background: #1f2335; color: #a9b1d6; padding: 0 8px">
+<span>~/src/gmux</span>
+<span style="color: #8f98c4">zsh</span>
+<span style="color: #8f98c4">72×11</span>
+<div style="flex-grow: 1"></div>
+<span>15:04</span>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1180,"height":348}}'>
+class Component extends DCLogic {
+renderVals() {
+return {};
+}
+}
+</script>
+</body>
+</html>

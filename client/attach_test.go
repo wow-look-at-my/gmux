@@ -88,24 +88,40 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	term.Send("echo attached-$((2+3))\r")
 	term.Shows("attached-5")
 
-	// The pointer works on the pane's row of tabs: the cell that adds a tab, then the first tab.
-	term.Shows(" sh ×  +")
-	// The row starts at one cell for as long as the pane is there, so the test reads that cell one time.
-	x, y := term.Find(" sh ×  +")
-	x++
-	term.Click(x+len([]rune("sh ×  +"))-1, y)
-	term.Shows("sh ×  sh ×  +")
+	// A shell behind a tab draws its prompt again when its size changes, and that marks its tab.
+	term.Alike("#×", " ×")
+
+	// A second tab in the pane gives the pane a row of tabs.
+	term.Send("\x02C")
+	term.Shows(" sh ×  sh ×  +")
 	term.Gone("attached-5")
+	term.Send("echo second-$((1+1))\r")
+	term.Shows("second-2")
+	// The row starts at one cell for as long as the pane is there, so the test reads that cell one time.
+	x, y := term.Find(" sh ×  sh ×  +")
+	x++
+	term.Click(x, y)
+	term.Shows("attached-5")
+	term.Click(x+len([]rune("sh ×  sh ×  +"))-1, y)
+	term.Shows("sh ×  sh ×  sh ×  +")
+	term.Gone("attached-5")
+	// The shell behind the new tab draws its prompt before the tab goes behind another, so it marks no tab later.
+	term.Send("echo third-$((1+2))\r")
+	term.Shows("third-3")
 	term.Click(x, y)
 	term.Shows("attached-5")
 
-	// The close cell at the end of a tab closes that tab.
+	// The close cell at the end of a tab closes that tab. The pane alone again has no row of tabs.
 	term.Click(x+len([]rune("sh ×  sh ×"))-1, y)
-	term.Gone("sh ×  sh ×")
+	term.Gone("sh ×  sh ×  sh ×")
+	term.Shows(" sh ×  sh ×  +")
+	term.Click(x+len([]rune("sh ×  sh ×"))-1, y)
+	term.Gone(" sh ×  sh ×")
+	term.Gone(" sh ×  +")
 	term.Shows("attached-5")
 
 	// A second window has a tab on the row over the window, and a click on a tab there shows its window.
-	term.Send("\x02C")
+	term.Send("\x02c")
 	term.Shows("2:sh")
 	term.Gone("attached-5")
 	x, y = term.Find("1:sh")

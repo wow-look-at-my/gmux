@@ -30,23 +30,67 @@ const (
 	actNewTab       = "new-tab:"
 )
 
-// body is the cells of a tiled pane under its row of tabs. A pane too short for both has no row.
-func body(r layout.Rect, tabRows int) layout.Rect {
-	if r.H > tabRows {
-		r.Y += tabRows
-		r.H -= tabRows
+// tabKey is how an element names a tab: a pane by its number, and a group, a tab that holds more than a pane.
+// That tabKey is by a number after a g.
+func tabKey(id layout.ID) string {
+	if layout.Group(id) {
+		return "g" + strconv.Itoa(int(-id))
 	}
-	return r
+	return strconv.Itoa(int(id))
 }
 
-// paneTabID reads the pane an element of a row of tabs names.
-func paneTabID(id, prefix string) (int, bool) {
+// keyTab reads the tab a key names.
+func keyTab(key string) (layout.ID, bool) {
+	rest, group := strings.CutPrefix(key, "g")
+	n, err := strconv.Atoi(rest)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	if group {
+		n = -n
+	}
+	return layout.ID(n), true
+}
+
+// paneTabID reads the tab an element of a row of tabs names.
+func paneTabID(id, prefix string) (layout.ID, bool) {
 	rest, ok := strings.CutPrefix(id, prefix)
 	if !ok {
 		return 0, false
 	}
-	n, err := strconv.Atoi(rest)
-	return n, err == nil
+	return keyTab(rest)
+}
+
+// barOf is the row of tabs on screen that shows a tab, by the tab's id.
+func barOf(view mux.WindowView, shown layout.ID) (mux.BarView, bool) {
+	for _, bar := range view.Bars {
+		for _, tab := range bar.Tabs {
+			if tab.Shown && tab.ID == shown {
+				return bar, true
+			}
+		}
+	}
+	return mux.BarView{}, false
+}
+
+// shownTab is the tab a row of tabs shows.
+func shownTab(bar mux.BarView) layout.ID {
+	for _, tab := range bar.Tabs {
+		if tab.Shown {
+			return tab.ID
+		}
+	}
+	return 0
+}
+
+// barAt is the row of tabs at a cell of the window area.
+func barAt(view mux.WindowView, x, y int) (mux.BarView, bool) {
+	for _, bar := range view.Bars {
+		if bar.Rect.Contains(x, y) {
+			return bar, true
+		}
+	}
+	return mux.BarView{}, false
 }
 
 // onPaneBar reports whether an element is part of a pane's row of tabs.
@@ -72,18 +116,24 @@ func paneTabLabel(info mux.PaneInfo) string {
 	return label
 }
 
-// paneTabs is the tabs of one place, cut to the room its row has, and the cell that adds a tab.
-func (c *Client) paneTabs(pane mux.PaneView, room int) []chip {
-	all := make([]chip, 0, len(pane.Tabs))
+// paneTabs is the tabs of one row, cut to the room the row has, and the cell that adds a tab.
+func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
+	all := make([]chip, 0, len(bar.Tabs))
 	shown := 0
-	for i, tab := range pane.Tabs {
+	for i, tab := range bar.Tabs {
 		info := tab.Pane.Info()
-		n := strconv.Itoa(info.ID)
+		n := tabKey(tab.ID)
+		label := paneTabLabel(info)
+		tip := "Click to show this tab. Drag it to another pane, or to a side of a pane to split there"
+		if tab.Group() {
+			label += " [" + strconv.Itoa(tab.Panes) + "]"
+			tip = "A tab that holds several panes. Click to show it. Drag it to another pane, or to the bars for a window of its own"
+		}
 		style, mark := "tab", ""
 		switch {
-		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.pane == tab.Pane:
+		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.tab == tab.ID:
 			style = "tab.drag"
-		case tab.Shown && pane.Active:
+		case tab.Shown && tab.Active:
 			style = "tab.active"
 		case tab.Shown:
 			style = "tab.shown"
@@ -98,16 +148,16 @@ func (c *Client) paneTabs(pane mux.PaneView, room int) []chip {
 			shown = i
 		}
 		id, closeID := paneTabPrefix+n, paneClosePrefix+n
+		closeTip := "Close this tab and end its program"
+		if tab.Group() {
+			closeTip = "Close this tab and end the program of each of its panes"
+		}
 		all = append(all, chip{
-			id: id, action: actSelectTab + n, label: paneTabLabel(info), mark: mark, look: c.look(id, style),
-			tip: "Click to show this tab. Drag it to another pane, or to a side of a pane to split there",
-			close: closer{
-				id: closeID, action: actKillTab + n, look: c.look(closeID, "close"),
-				tip: "Close this tab and end its program",
-			},
+			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip,
+			close: closer{id: closeID, action: actKillTab + n, look: c.look(closeID, "close"), tip: closeTip},
 		})
 	}
-	n := strconv.Itoa(pane.Pane.ID)
+	n := tabKey(shownTab(bar))
 	plus := chip{id: paneNewPrefix + n, action: actNewTab + n, label: "+", tip: "New tab in this pane"}
 	plus.look = c.look(plus.id, "chip")
 	more := func(hidden int) chip {
@@ -120,23 +170,22 @@ func (c *Client) paneTabs(pane mux.PaneView, room int) []chip {
 	return append(fitChips(all, shown, room-plus.width(), more), plus)
 }
 
-// paneBars is the row of tabs of each tiled pane on screen, placed over the top row of the pane.
+// paneBars is each row of tabs on screen, placed over the place whose tabs it holds. A row can lie inside a tab of
+// another row.
 func (c *Client) paneBars(view mux.WindowView) sema.Value {
 	var bars []map[string]sema.Value
-	if view.TabRows > 0 {
-		for _, pane := range view.Panes {
-			if pane.Rect.H <= view.TabRows || pane.Rect.X >= c.width || pane.Rect.Y+topRows >= c.height-bottomRows {
-				continue
-			}
-			width := min(pane.Rect.W, c.width-pane.Rect.X)
-			bars = append(bars, map[string]sema.Value{
-				"id":      sema.StringValue(paneBarPrefix + strconv.Itoa(pane.Pane.ID)),
-				"x":       sema.StringValue(strconv.Itoa(pane.Rect.X)),
-				"y":       sema.StringValue(strconv.Itoa(pane.Rect.Y + topRows)),
-				"columns": sema.StringValue(strconv.Itoa(width)),
-				"tabs":    records(c.paneTabs(pane, width)),
-			})
+	for _, bar := range view.Bars {
+		if bar.Rect.X >= c.width || bar.Rect.Y+topRows >= c.height-bottomRows {
+			continue
 		}
+		width := min(bar.Rect.W, c.width-bar.Rect.X)
+		bars = append(bars, map[string]sema.Value{
+			"id":      sema.StringValue(paneBarPrefix + tabKey(shownTab(bar))),
+			"x":       sema.StringValue(strconv.Itoa(bar.Rect.X)),
+			"y":       sema.StringValue(strconv.Itoa(bar.Rect.Y + topRows)),
+			"columns": sema.StringValue(strconv.Itoa(width)),
+			"tabs":    records(c.paneTabs(bar, width)),
+		})
 	}
 	return sema.RecordListValue(bars)
 }
@@ -147,51 +196,44 @@ func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool
 	c.hover = over
 	id, onTab := paneTabID(over, paneTabPrefix)
 	if event.Action == input.Wheel {
-		// The wheel goes through the tabs of the place under it.
-		if pane := c.paneAt(event.X, event.Y-topRows); pane != nil {
-			c.mux.SelectPane(c.session, pane)
+		// The wheel goes through the tabs of the row under it.
+		if bar, ok := barAt(c.mux.View(c.session), event.X, event.Y-topRows); ok && len(bar.Tabs) > 1 {
+			at := 0
+			for i, tab := range bar.Tabs {
+				if tab.Shown {
+					at = i
+				}
+			}
 			step := 1
 			if event.Button == input.WheelUp {
 				step = -1
 			}
-			c.mux.StepTab(c.session, step)
+			n := len(bar.Tabs)
+			c.mux.ShowTab(c.session, bar.Tabs[((at+step)%n+n)%n].ID)
 		}
 		return true
 	}
 	if event.Action != input.Press || !onTab {
 		return false
 	}
-	pane := c.mux.PaneByID(c.session, id)
-	if pane == nil {
-		return true
-	}
 	switch event.Button {
 	case input.ButtonMiddle:
-		c.act(p, actKillTab+strconv.Itoa(id))
+		c.act(p, actKillTab+tabKey(id))
 		return true
 	case input.ButtonRight:
-		c.mux.SelectTab(c.session, pane)
+		c.mux.ShowTab(c.session, id)
 		c.paneMenu(under(event.X, event.Y+1))
 		return true
 	case input.ButtonLeft:
-		c.drag = drag{kind: dragPaneTab, pane: pane, startX: event.X, startY: event.Y - topRows}
+		c.drag = drag{kind: dragPaneTab, tab: id, startX: event.X, startY: event.Y - topRows}
 	}
 	return false
 }
 
-// paneAt is the pane a tiled place shows at a cell of the window area, or nil.
-func (c *Client) paneAt(x, y int) *mux.Pane {
-	for _, pane := range c.mux.View(c.session).Panes {
-		if pane.Rect.Contains(x, y) {
-			return pane.Pane
-		}
-	}
-	return nil
-}
-
 // drop is where a dragged tab goes when the button comes up.
 type drop struct {
-	target *mux.Pane
+	// target is the tab the dragged one lands on or beside: a pane's id, or a group's.
+	target layout.ID
 	place  mux.Place
 	index  int
 	// zone is the cells of the window area the tab takes, which the window marks while the tab is held.
@@ -203,26 +245,26 @@ type drop struct {
 // pane's tabs.
 func (c *Client) dropAt(x, y int) (drop, bool) {
 	view := c.mux.View(c.session)
+	if bar, ok := barAt(view, x, y); ok {
+		d := drop{target: shownTab(bar), place: mux.PlaceTab, index: -1, zone: bar.Rect}
+		for i, tab := range bar.Tabs {
+			for _, target := range c.view.UI().Targets() {
+				t := target.Rect
+				if target.ID == paneTabPrefix+tabKey(tab.ID) && x < t.X+t.W {
+					d.index = i
+					return d, true
+				}
+			}
+		}
+		return d, true
+	}
 	for _, pane := range view.Panes {
 		r := pane.Rect
 		if !r.Contains(x, y) {
 			continue
 		}
-		d := drop{target: pane.Pane, place: mux.PlaceTab, index: -1, zone: r}
-		inner := body(r, view.TabRows)
-		if y < inner.Y {
-			d.zone = layout.Rect{X: r.X, Y: r.Y, W: r.W, H: inner.Y - r.Y}
-			for i, tab := range pane.Tabs {
-				for _, target := range c.view.UI().Targets() {
-					t := target.Rect
-					if target.ID == paneTabPrefix+strconv.Itoa(tab.Pane.ID) && x < t.X+t.W {
-						d.index = i
-						return d, true
-					}
-				}
-			}
-			return d, true
-		}
+		d := drop{target: layout.ID(pane.Pane.ID), place: mux.PlaceTab, index: -1, zone: r}
+		inner := r
 		switch {
 		case x < r.X+r.W/4:
 			d.place, d.zone = mux.PlaceLeft, layout.Rect{X: r.X, Y: r.Y, W: r.W / 2, H: r.H}
@@ -252,21 +294,31 @@ func (c *Client) movingPaneTab(p *tml.Program, event tml.Mouse) bool {
 		}
 		return d.moved
 	}
-	moved, pane := d.moved, d.pane
+	moved, tab := d.moved, d.tab
 	c.drag = drag{}
 	if !moved {
 		// The press was a click, and the ring reports it.
 		return false
 	}
+	if event.Y < 0 {
+		// The tab left the window for the bars: it is a window of its own, here or in the session it was let go on.
+		to := c.session
+		if s := c.groupAt(event.X, event.Y+topRows); s != nil {
+			to = s
+		}
+		c.report(p, c.mux.Unnest(c.session, tab, to))
+		return true
+	}
 	if to, ok := c.dropAt(event.X, event.Y); ok {
-		c.report(p, c.mux.MoveTab(c.session, pane, to.target, to.place, to.index))
+		c.report(p, c.mux.MoveGroup(c.session, tab, to.target, to.place, to.index))
 	}
 	return true
 }
 
 // dropMark is the cells a held tab would take, or an empty rect while no tab is held over a pane.
 func (c *Client) dropMark() layout.Rect {
-	if c.drag.kind != dragPaneTab || !c.drag.moved {
+	held := c.drag.kind == dragPaneTab || c.drag.kind == dragTab
+	if !held || !c.drag.moved || c.drag.y < 0 {
 		return layout.Rect{}
 	}
 	d, ok := c.dropAt(c.drag.x, c.drag.y)
@@ -277,18 +329,16 @@ func (c *Client) dropMark() layout.Rect {
 }
 
 // tabList lists every tab of the place of a pane.
-func (c *Client) tabList(id int, where spot) {
-	for _, pane := range c.mux.View(c.session).Panes {
-		if pane.Pane.ID != id {
-			continue
-		}
-		items := make([]menuItem, 0, len(pane.Tabs))
-		for _, tab := range pane.Tabs {
-			info := tab.Pane.Info()
-			items = append(items, item(paneTabLabel(info), actSelectTab+strconv.Itoa(info.ID)))
-		}
-		c.openMenu("tabs", where, items)
+func (c *Client) tabList(shown layout.ID, where spot) {
+	bar, ok := barOf(c.mux.View(c.session), shown)
+	if !ok {
+		return
 	}
+	items := make([]menuItem, 0, len(bar.Tabs))
+	for _, tab := range bar.Tabs {
+		items = append(items, item(paneTabLabel(tab.Pane.Info()), actSelectTab+tabKey(tab.ID)))
+	}
+	c.openMenu("tabs", where, items)
 }
 
 // tabItems act on the tab in focus: a new one beside it, the ones beside it, and a place of its own.
@@ -321,14 +371,14 @@ func (c *Client) actTab(p *tml.Program, name, arg string, where spot) bool {
 			c.report(p, c.mux.NewWindow(s, mux.Spawn{}))
 			break
 		}
-		var at *mux.Pane
-		if arg != "" {
-			at = c.mux.PaneByID(s, number(arg))
+		if at, ok := keyTab(arg); ok {
+			c.report(p, c.mux.NewTabBeside(s, at, mux.Spawn{}))
+			break
 		}
-		c.report(p, c.mux.NewTab(s, at, mux.Spawn{}))
+		c.report(p, c.mux.NewTab(s, nil, mux.Spawn{}))
 	case "select-tab":
-		if pane := c.mux.PaneByID(s, number(arg)); pane != nil {
-			c.mux.SelectTab(s, pane)
+		if tab, ok := keyTab(arg); ok {
+			c.mux.ShowTab(s, tab)
 		}
 	case "step-tab":
 		if c.mux.Tabbed(s) {
@@ -338,22 +388,26 @@ func (c *Client) actTab(p *tml.Program, name, arg string, where spot) bool {
 			c.mux.StepWindow(s, number(arg))
 		}
 	case "tab-number":
-		if !c.mux.Tabbed(s) {
-			c.mux.SelectWindow(s, number(arg))
-		} else if pane := c.mux.Tab(s, number(arg)); pane != nil {
-			c.mux.SelectTab(s, pane)
+		// A number is a tab of the window row.
+		c.mux.SelectWindow(s, number(arg))
+	case "kill-tab", "really-kill-tab":
+		tab, ok := keyTab(arg)
+		if !ok {
+			break
 		}
-	case "kill-tab":
-		if pane := c.mux.PaneByID(s, number(arg)); pane != nil {
-			c.mux.SelectTab(s, pane)
-			c.act(p, "kill-pane")
+		// A group ends the program of each of its panes, so it asks about all of them.
+		if name == "kill-tab" && c.askToClose(c.mux.TabRunning(s, tab), "really-kill-tab:"+arg, where) {
+			break
 		}
+		c.mux.KillTab(s, tab)
 	case "split-tab":
 		if pane := c.mux.ActivePane(s); pane != nil {
 			c.report(p, c.mux.MoveTab(s, pane, pane, places[arg], 0))
 		}
 	case "tabs":
-		c.tabList(number(arg), where)
+		if shown, ok := keyTab(arg); ok {
+			c.tabList(shown, where)
+		}
 	default:
 		return false
 	}

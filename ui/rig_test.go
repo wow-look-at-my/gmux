@@ -116,8 +116,11 @@ func (r *rig) lines() []string { return r.frame().Lines() }
 // bars is the text of the window row over the window, and of the information row under it.
 func (r *rig) bars() (windows, info string) {
 	lines := r.lines()
-	return lines[0], lines[r.height-1]
+	return lines[1], lines[r.height-1]
 }
+
+// groupRow is the text of the group row, the first row of the screen.
+func (r *rig) groupRow() string { return r.lines()[0] }
 
 // window is the rows between the bars.
 func (r *rig) window() []string { return r.lines()[topRows : r.height-bottomRows] }

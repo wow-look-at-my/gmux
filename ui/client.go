@@ -20,7 +20,7 @@ var assets embed.FS
 
 // The bars: the window row over the window area, and the information row under it.
 const (
-	topRows    = 1
+	topRows    = 2
 	bottomRows = 1
 	barRows    = topRows + bottomRows
 )

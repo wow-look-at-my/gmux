@@ -140,12 +140,9 @@ func (s *Session) save(written map[*Pane]bool) (SavedSession, bool, []*Pane) {
 			window.Panes = append(window.Panes, pane)
 			return true
 		}
-		for _, id := range w.tree.Panes() {
-			for _, member := range w.stackOf(id) {
-				add(member)
-			}
+		for _, id := range w.tree.All() {
+			add(id)
 		}
-		window.Stacks = w.savedStacks()
 		for _, f := range w.floats {
 			if add(f.id) {
 				window.Floats = append(window.Floats, SavedFloat{ID: f.id, Rect: f.rect})
@@ -255,8 +252,8 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 	if len(w.panes) == 0 {
 		return nil, errors.Join(problems...)
 	}
-	// A pane that did not come back has no place in the tree. It takes an id no pane has, and leaves.
-	gone := layout.ID(-1)
+	// A pane that did not come back has no place in the tree. It takes an id no pane and no group has, and leaves.
+	gone := layout.ID(-1 << 30)
 	tree, err := layout.Import(saved.Layout, func(id layout.ID) layout.ID {
 		if next, ok := ids[id]; ok {
 			return next
@@ -269,7 +266,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 		tree = nil
 	}
 	if tree != nil {
-		for _, id := range tree.Panes() {
+		for _, id := range tree.All() {
 			if w.panes[id] == nil {
 				tree.Remove(id)
 			}
@@ -282,7 +279,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 			floated.Add(id)
 		}
 	}
-	// A pane behind another tab is in no tree. Its place has to come back with it.
+	// A state file of an older gmux has a pane behind another tab in no tree. Its place has to come back with it.
 	behind := set.New[layout.ID]()
 	if tree != nil {
 		for _, st := range saved.Stacks {
@@ -297,7 +294,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 			}
 		}
 	}
-	if tree == nil || tree.Len() != len(w.panes)-len(w.floats)-behind.Len() {
+	if tree == nil || len(tree.All()) != len(w.panes)-len(w.floats)-behind.Len() {
 		// A layout that does not hold the tiled panes lines them up instead.
 		tree = nil
 		order := make([]layout.ID, 0, len(w.panes))

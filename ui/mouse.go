@@ -40,6 +40,8 @@ type drag struct {
 	kind dragKind
 	ref  layout.Ref
 	pane *mux.Pane
+	// tab is the tab of a row of tabs that is held: a pane's id, or a group's.
+	tab  layout.ID
 	rect layout.Rect
 	// index is the window whose tab is held. startX and startY are where the pointer took the tab or the frame.
 	index, startX, startY int
@@ -198,7 +200,7 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 			scrollUnder(d.pane, d.rect.H, y, d.grab)
 		}
 	case dragTab:
-		return c.movingTab(event)
+		return c.movingTab(p, event)
 	case dragPaneTab:
 		return c.movingPaneTab(p, event)
 	case dragFloat:
@@ -264,12 +266,19 @@ func (c *Client) copySelection(p *tml.Program, pane *mux.Pane) {
 const tabDragStart = 2
 
 // movingTab drags a window's tab. The window takes the place of the tab the pointer is on when the button comes up.
-func (c *Client) movingTab(event tml.Mouse) bool {
+// On a pane the window becomes a tab of that pane, or a split beside it. On the cell of a session it moves there.
+// The event's row counts from the top of the window area, so the window row is the row before it.
+func (c *Client) movingTab(p *tml.Program, event tml.Mouse) bool {
 	d := &c.drag
-	if event.X-d.startX >= tabDragStart || d.startX-event.X >= tabDragStart {
+	d.x, d.y = event.X, event.Y
+	if event.X-d.startX >= tabDragStart || d.startX-event.X >= tabDragStart || event.Y != -1 {
 		d.moved = true
 	}
 	if event.Action != input.Release {
+		if d.moved {
+			// The mark of where the tab would land follows the pointer.
+			p.Send(frameMsg{})
+		}
 		return d.moved
 	}
 	moved, from := d.moved, d.index
@@ -278,8 +287,19 @@ func (c *Client) movingTab(event tml.Mouse) bool {
 		// The press was a click, and the ring reports it.
 		return false
 	}
-	if to, ok := c.tabAt(event.X); ok {
-		c.mux.MoveWindow(c.session, from, to)
+	switch {
+	case event.Y >= 0:
+		if to, ok := c.dropAt(event.X, event.Y); ok {
+			c.report(p, c.mux.NestWindow(c.session, from, to.target, to.place, to.index))
+		}
+	case event.Y < -1:
+		if s := c.groupAt(event.X, event.Y+topRows); s != nil {
+			c.report(p, c.mux.SendWindow(c.session, from, s))
+		}
+	default:
+		if to, ok := c.tabAt(event.X); ok {
+			c.mux.MoveWindow(c.session, from, to)
+		}
 	}
 	return true
 }
@@ -329,8 +349,6 @@ func (c *Client) windowMouse(p *tml.Program, event tml.Mouse) {
 	if under == nil {
 		return
 	}
-	// The terminal is under the pane's row of tabs.
-	under.Rect = body(under.Rect, view.TabRows)
 	if event.Y < under.Rect.Y {
 		return
 	}

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/pty"
@@ -22,7 +23,9 @@ const Wait = 15 * time.Second
 
 // Screen is a terminal as a test sees it: the far end of the terminal a client hands over, drawn by the emulator.
 type Screen struct {
-	t      testing.TB
+	t testing.TB
+	// alike is pairs of texts that Shows, Gone and Find read as one: the first of a pair reads as the second.
+	alike  *strings.Replacer
 	master *os.File
 	// TTY is the end a client uses as its terminal.
 	TTY *os.File
@@ -147,17 +150,29 @@ func (s *Screen) CursorVisible() bool {
 	return s.vt.Cursor().Visible
 }
 
+// Alike makes Shows, Gone and Find read each first text of some pairs as the second.
+func (s *Screen) Alike(pairs ...string) { s.alike = strings.NewReplacer(pairs...) }
+
+// read is the text of the screen as Shows, Gone and Find match it.
+func (s *Screen) read() string {
+	if s.alike == nil {
+		return s.Text()
+	}
+	return s.alike.Replace(s.Text())
+}
+
 // Shows waits until the screen holds text.
 func (s *Screen) Shows(text string) {
 	s.t.Helper()
-	require.Eventually(s.t, func() bool { return strings.Contains(s.Text(), text) }, Wait, 10*time.Millisecond,
-		"the terminal never showed %q", text)
+	if !assert.Eventually(s.t, func() bool { return strings.Contains(s.read(), text) }, Wait, 10*time.Millisecond) {
+		s.t.Fatalf("the terminal never showed %q. It shows:\n%s", text, s.Text())
+	}
 }
 
 // Gone waits until the screen no longer holds text.
 func (s *Screen) Gone(text string) {
 	s.t.Helper()
-	require.Eventually(s.t, func() bool { return !strings.Contains(s.Text(), text) }, Wait, 10*time.Millisecond,
+	require.Eventually(s.t, func() bool { return !strings.Contains(s.read(), text) }, Wait, 10*time.Millisecond,
 		"the terminal kept showing %q", text)
 }
 
@@ -171,7 +186,7 @@ func (s *Screen) Send(input string) {
 // Find is the cell where text starts on the screen.
 func (s *Screen) Find(text string) (x, y int) {
 	s.t.Helper()
-	for row, line := range strings.Split(s.Text(), "\n") {
+	for row, line := range strings.Split(s.read(), "\n") {
 		if at := strings.Index(line, text); at >= 0 {
 			return len([]rune(line[:at])), row
 		}

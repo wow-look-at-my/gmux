@@ -57,15 +57,17 @@ func TestTheButtonsOfTheWindowRow(t *testing.T) {
 	require.NoError(t, r.mux.Split(r.session, layout.Columns, mux.Spawn{}))
 	r.clickOn(idZoom)
 	assert.True(t, r.mux.View(r.session).Zoomed)
-	windows, _ := r.bars()
-	assert.Contains(t, windows, "❐", "a zoomed window shows the cell that brings the panes back")
+	groups := r.groupRow()
+	assert.Contains(t, groups, "❐", "a zoomed window shows the cell that brings the panes back")
 	r.clickOn(idZoom)
 	assert.False(t, r.mux.View(r.session).Zoomed)
-	windows, _ = r.bars()
-	assert.Contains(t, windows, "□")
+	groups = r.groupRow()
+	assert.Contains(t, groups, "□")
+	windows, _ := r.bars()
+	assert.NotContains(t, windows, "□", "the client's own cells are on the group row, not on the window row")
 
-	// The cell at the far right leaves gmux, and the session keeps running.
-	assert.True(t, strings.HasSuffix(strings.TrimRight(windows, " "), "─"), "the row ends with the detach cell: %q", windows)
+	// The cell at the far right of the group row leaves gmux, and the session keeps running.
+	assert.True(t, strings.HasSuffix(strings.TrimRight(groups, " "), "─"), "the row ends with the detach cell: %q", groups)
 	r.clickOn(idDetach)
 	assert.Equal(t, Detached, r.client.Outcome())
 	assert.True(t, r.client.quitting)
@@ -139,8 +141,7 @@ func TestASecondClickOnATabRenamesItsWindow(t *testing.T) {
 	r.send(tml.Paste{Text: "2"})
 	r.frame()
 	r.keys("enter")
-	windows, _ := r.bars()
-	assert.Contains(t, windows, " main2 ")
+	assert.Contains(t, r.groupRow(), " main2 ")
 }
 
 func TestARightClickOnATabOpensItsMenu(t *testing.T) {

@@ -1,0 +1,161 @@
+{
+ "v": 3,
+ "createdOnFiles": {
+  "v": 1,
+  "at": "2026-12-03T21:30:00Z"
+ },
+ "title": "gmux top bar: groups, windows and tabs",
+ "launch": {
+  "view": "canvas"
+ },
+ "pages": [],
+ "boards": {
+  "Main.dc.html": {
+   "x": 0,
+   "y": 0,
+   "w": 1180,
+   "h": 348,
+   "title": "Today: one badge, every window in one row"
+  },
+  "A-Groups.dc.html": {
+   "x": 0,
+   "y": 468,
+   "w": 1180,
+   "h": 348,
+   "title": "A. Every group has its badge, with its windows after it"
+  },
+  "B-Collapsed.dc.html": {
+   "x": 0,
+   "y": 936,
+   "w": 1180,
+   "h": 348,
+   "title": "B. Only the group in use is open"
+  },
+  "C-Flat.dc.html": {
+   "x": 0,
+   "y": 1404,
+   "w": 1180,
+   "h": 348,
+   "title": "C. No badge: the windows carry their group"
+  },
+  "Drag.dc.html": {
+   "x": 0,
+   "y": 1872,
+   "w": 1180,
+   "h": 348,
+   "title": "Dragging a pane's tab up to the top bar (on A)"
+  },
+  "D-ThreeBars.dc.html": {
+   "x": 0,
+   "y": 2340,
+   "w": 1180,
+   "h": 372,
+   "title": "D. Three bars: groups, then windows, then a pane's tabs"
+  },
+  "E-OneBar.dc.html": {
+   "x": 0,
+   "y": 2832,
+   "w": 1180,
+   "h": 348,
+   "title": "E. One bar: a tab is a window, and a pane has no tabs until you nest"
+  },
+  "E-Drop.dc.html": {
+   "x": 0,
+   "y": 3300,
+   "w": 1180,
+   "h": 348,
+   "title": "E. A held tab over a pane: the middle nests it, an edge splits"
+  },
+  "F-Chosen.dc.html": {
+   "x": 0,
+   "y": 3768,
+   "w": 1180,
+   "h": 372,
+   "title": "CHOSEN. Sessions on the first row, tabs on the second, nested tabs by drag"
+  }
+ },
+ "order": [
+  "Main.dc.html",
+  "A-Groups.dc.html",
+  "B-Collapsed.dc.html",
+  "C-Flat.dc.html",
+  "Drag.dc.html",
+  "D-ThreeBars.dc.html",
+  "E-OneBar.dc.html",
+  "E-Drop.dc.html",
+  "F-Chosen.dc.html"
+ ],
+ "notes": {
+  "e": {
+   "x": 1260,
+   "y": 2832,
+   "w": 320,
+   "fill": "teal",
+   "text": "E. ONE BAR\nThe top bar is the only bar. Each tab is a window. Sessions and remote tmux sessions put their windows on it too: a remote one says @host.\n\nA pane has no row of tabs. The + and the new-tab key make a tab on the top bar.\n\nNo badge, no groups, no second row."
+  },
+  "edrop": {
+   "x": 1260,
+   "y": 3300,
+   "w": 320,
+   "fill": "teal",
+   "text": "E. NESTING BY DRAG\nHold a tab over a pane and the pane shows where it lands:\n- the middle: it becomes a tab of that pane, and the pane gets a row of tabs (as the left pane here has)\n- an edge: it splits the pane on that side\n- the top bar: it is a window of its own again\n\nA pane's row of tabs goes away when one tab is left."
+  },
+  "d": {
+   "x": 1260,
+   "y": 2340,
+   "w": 320,
+   "fill": "purple",
+   "text": "D. THREE BARS\nOne bar for each level, each a row of tabs with its own +.\n1. Groups: every session, here or on a host.\n2. Windows of the group you are in.\n3. Tabs of each pane.\n\nNothing is hidden and nothing is mixed: a click on a group changes the second bar. A tab drags up a bar to move: a pane's tab to a window, a window's tab to a group.\n\nCost: one more row of the screen."
+  },
+  "title": {
+   "x": 0,
+   "y": -300,
+   "text": "gmux top bar: groups, windows, tabs",
+   "kind": "title1",
+   "maxW": 1580
+  },
+  "now": {
+   "x": 1260,
+   "y": 0,
+   "w": 320,
+   "fill": "red",
+   "text": "TODAY\nOne green badge names the session you are in. Every window of every session follows in one row, all looking alike.\n\nWhat is unclear: which windows belong to the badge, what the badge is for, and where a tab can be dragged. A pane's tab cannot leave its window by dragging."
+  },
+  "a": {
+   "x": 1260,
+   "y": 468,
+   "w": 320,
+   "fill": "green",
+   "text": "A. GROUPS IN LINE\nA group is a badge with its windows after it. The solid badge is the group you are in. A remote tmux session is a group that names its host.\n\nEach group has its own + for a new window. \"+ group\" at the end makes a group.\n\nCost: many groups fill the row fast."
+  },
+  "b": {
+   "x": 1260,
+   "y": 936,
+   "w": 320,
+   "fill": "blue",
+   "text": "B. ONE GROUP OPEN\nOnly the group in use shows its windows. Every other group is a badge with a count. A click on a badge opens that group in its place.\n\nScales to a host with many tmux sessions. Cost: a window of another group is two clicks away, and a drag must wait on a badge for it to open."
+  },
+  "c": {
+   "x": 1260,
+   "y": 1404,
+   "w": 320,
+   "fill": "gray",
+   "text": "C. FLAT, NO BADGE\nNo badge at all. Windows of one group stand together, with a gap between groups and a line under each tab in its group's colour.\n\nNearest to \"it is all one session\". Cost: a group has no name on the bar and no place to click, so group actions live only in the menu."
+  },
+  "drag": {
+   "x": 1260,
+   "y": 1872,
+   "w": 320,
+   "fill": "orange",
+   "text": "DRAGGING\nA pane's tab is held over the bar. Where it can land lights up:\n- a window's tab: the pane joins that window\n- a group's +: a new window in that group\n- \"+ group\": a group of its own\n\nA window's tab drags the same way: along its group, or into another group.\n\nTo decide: A, B or C? Should a remote group look different from a local one?"
+  },
+  "f": {
+   "x": 1260,
+   "y": 3768,
+   "w": 320,
+   "fill": "green",
+   "text": "CHOSEN\nThe first row has a cell for each session, here or on a host. The second row has the tabs of the session you are in.\n\nA pane has no tabs of its own by default. Drop a tab on the middle of a pane to nest it there, as the drop artboard of E shows, or on an edge to split. Drop it back on the tab row to make it a tab again, or on a session to move it there.\n\nThis is what is being built."
+  }
+ },
+ "designSystems": []
+}

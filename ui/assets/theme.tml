@@ -7,9 +7,9 @@
 	<Color name="accentText" for="text on a surface filled with the accent, the session chip or the mode chip" light="#eff1f5" dark="#15161e"/>
 	<Color name="hover" for="the bar element under the pointer" light="#ccd0da" dark="#3b4261"/>
 	<Color name="alert" for="a window that rang its bell, a close button under the pointer, and a command that failed" light="#d20f39" dark="#f7768e"/>
-	<Color name="good" for="the session chip, a note that something worked, and a command that did" light="#40a02b" dark="#9ece6a"/>
+	<Color name="good" for="the cell of each session on the group row, a note that something worked, and a command that did" light="#40a02b" dark="#9ece6a"/>
 	<Color name="warm" for="a window with new output, a tab that is dragged, and the mode chip" light="#df8e1d" dark="#e0af68"/>
-	<Color name="menu" for="the surface of a menu, the prompt and the help" light="#dce0e8" dark="#292e42"/>
+	<Color name="menu" for="the surface of a menu, the prompt, the help and the window row" light="#dce0e8" dark="#292e42"/>
 	<Color name="paneLine" for="the line between a pair of panes, and the scrollbar of a pane out of focus" value="8"/>
 	<Color name="paneLineActive" for="the lines around the pane in focus, and its scrollbar" value="12"/>
 	<Color name="paneBeyond" for="the dotted field past the session's area on a larger terminal" value="8"/>
@@ -25,6 +25,7 @@
 	<Color name="sharedNoteText" for="the text of the mark on a pane that other windows show too" light="#eff1f5" dark="#15161e"/>
 
 	<Style name="bar" bg="{theme.bar}" fg="{theme.barText}"/>
+	<Style name="bar.tabs" bg="{theme.menu}" fg="{theme.barText}"/>
 	<Style name="dim" fg="{theme.dim}"/>
 	<Style name="ok" fg="{theme.good}"/>
 	<Style name="failed" fg="{theme.alert}" bold="true"/>
@@ -43,6 +44,8 @@
 	<Style name="chip" padding="0 1"/>
 	<Style name="chip.hover" extends="chip" bg="{theme.hover}"/>
 	<Style name="chip.session" extends="chip" bg="{theme.good}" fg="{theme.accentText}" bold="true"/>
+	<Style name="chip.group" extends="chip" fg="{theme.good}" bold="true"/>
+	<Style name="chip.group.hover" extends="chip.group" bg="{theme.hover}"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
 	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>

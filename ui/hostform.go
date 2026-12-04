@@ -170,7 +170,7 @@ func (c *Client) hostsItems() []menuItem {
 // newSessionOn starts a session whose first program runs on a host, and shows it.
 func (c *Client) newSessionOn(p *tml.Program, host string) {
 	next, err := c.mux.NewSession(mux.SessionOptions{
-		Cols: c.width, Rows: max(1, c.height-barRows), Spawn: mux.Spawn{Host: host},
+		Cols: c.width, Rows: max(1, c.height-barRows), Spawn: mux.Spawn{Host: host}, Like: c.session,
 	})
 	if c.report(p, err) {
 		c.show(next)
