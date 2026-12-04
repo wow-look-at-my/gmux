@@ -3,7 +3,10 @@
 
 package hosts
 
-import "strings"
+import (
+	"github.com/wow-look-at-my/go-containers/set"
+	"strings"
+)
 
 // auto reports a host whose user named neither a gmux nor a tmux command for it.
 func (h Host) auto() bool { return !h.Gmux && len(h.Tmux) == 0 }
@@ -62,7 +65,7 @@ func autoWindows(session string) []string {
 // is the tmux session that holds gmux's own windows, which is no session of the user's.
 func autoNames(out, keeper string) []string {
 	var names []string
-	seen := map[string]bool{}
+	seen := set.New[string]()
 	for _, line := range strings.Split(out, "\n") {
 		name, ok := strings.CutPrefix(line, gmuxMark)
 		if !ok {
@@ -70,8 +73,8 @@ func autoNames(out, keeper string) []string {
 				continue
 			}
 		}
-		if name != "" && !seen[name] {
-			seen[name] = true
+		if name != "" && !seen.Contains(name) {
+			seen.Add(name)
 			names = append(names, name)
 		}
 	}
