@@ -23,14 +23,28 @@ const (
 func (c *Client) groups(room int) []chip {
 	all := []chip{}
 	here := 0
-	for i, info := range c.mux.List() {
+	held, target := c.holdsTab(), c.dropGroup()
+	sessions := c.mux.List()
+	for _, info := range sessions {
+		// No tab leaves a session that keeps its panes.
+		held = held && (info.ID != c.session.ID || !info.Held)
+	}
+	for i, info := range sessions {
 		label, tip := sessionLabel(info)
 		cell := chip{id: idSession, action: "sessions", label: label, look: "chip.session", tip: tip}
 		if info.ID != c.session.ID {
 			id := strconv.Itoa(info.ID)
 			cell.id, cell.action = groupPrefix+id, "switch-session:"+id
 			cell.look = c.look(cell.id, "chip.group")
-			cell.tip = "The session " + label + ". Click to show it. Drop a window's tab here to move the window to it"
+			// A held tab can go to any other session. Its cell says so, and the one the tab is over says it louder.
+			switch {
+			case !held || info.Held:
+			case target != nil && target.ID == info.ID:
+				cell.look = "chip.group.drop"
+			default:
+				cell.look = "chip.group.target"
+			}
+			cell.tip = "The session " + label + ". Click to show it. Drop a tab here to move it to this session"
 		} else {
 			here = i
 		}
@@ -45,6 +59,28 @@ func (c *Client) groups(room int) []chip {
 		}
 	}
 	return append(fitChips(all, here, room-plus.width(), more), plus)
+}
+
+// holdsTab reports whether the pointer holds a tab, a window's or a pane's, and has moved it.
+func (c *Client) holdsTab() bool {
+	return (c.drag.kind == dragTab || c.drag.kind == dragPaneTab) && c.drag.moved
+}
+
+// dropGroup is the session a held tab is over on the group row, where it goes
+// when the button comes up.
+func (c *Client) dropGroup() *mux.Session {
+	if !c.holdsTab() || c.drag.y >= 0 {
+		return nil
+	}
+	to := c.groupAt(c.drag.x, c.drag.y+topRows)
+	if to == nil {
+		return nil
+	}
+	// A session that keeps its panes takes none.
+	if info, ok := c.mux.Info(to); !ok || info.Held {
+		return nil
+	}
+	return to
 }
 
 // groupAt is the session whose cell on the group row is under a cell of the screen, or nil.

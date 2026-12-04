@@ -278,7 +278,15 @@ func (c *Client) mode() string {
 	switch {
 	case c.prefix:
 		return "PREFIX"
-	case (c.drag.kind == dragTab || c.drag.kind == dragPaneTab) && c.drag.moved:
+	case c.holdsTab():
+		// The row says where the held tab goes when the button comes up, where that is not under the pointer.
+		if to := c.dropGroup(); to != nil {
+			info, _ := c.mux.Info(to)
+			return "MOVE TO " + info.Name
+		}
+		if c.drag.kind == dragPaneTab && c.drag.y < 0 {
+			return "MOVE TO A NEW WINDOW"
+		}
 		return "MOVE"
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil && pane.Info().Offset > 0 {

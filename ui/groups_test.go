@@ -139,6 +139,63 @@ func TestAWindowsTabDroppedOnASessionMovesTheWindow(t *testing.T) {
 	assert.Same(t, r.session, r.client.Session(), "the session on screen stays")
 }
 
+// groupLook is the style of the cell of a session on the group row.
+func (r *rig) groupLook(s *mux.Session) string {
+	r.t.Helper()
+	for _, cell := range r.client.groups(r.client.width) {
+		if cell.id == groupID(s) {
+			return cell.look
+		}
+	}
+	require.Fail(r.t, "the session has no cell on the group row")
+	return ""
+}
+
+func TestAHeldTabLightsTheSessionsItCanGoTo(t *testing.T) {
+	r := newTabbedRig(t, 100, 24)
+	r.withQuietWindows("logs")
+	near, far := r.otherSession("near"), r.otherSession("far")
+	assert.Equal(t, "chip.group", r.groupLook(near), "with no tab held, the cell of a session is plain")
+
+	// A window's tab is held: every other session shows that it takes the tab, and the one under it says so louder.
+	x, y := r.at(tabPrefix + "1")
+	nx, ny := r.at(groupID(near))
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	assert.Equal(t, "chip.group", r.groupLook(near), "a press that has not moved holds nothing yet")
+	r.mouse(input.Motion, input.ButtonLeft, x+10, y)
+	assert.Equal(t, "chip.group.target", r.groupLook(near))
+	assert.Equal(t, "chip.group.target", r.groupLook(far))
+	_, info := r.bars()
+	assert.Contains(t, info, "MOVE")
+	r.mouse(input.Motion, input.ButtonLeft, nx, ny)
+	assert.Equal(t, "chip.group.drop", r.groupLook(near), "the session the tab is over")
+	assert.Equal(t, "chip.group.target", r.groupLook(far))
+	_, info = r.bars()
+	assert.Contains(t, info, "MOVE TO near", "the information row names the session the tab goes to")
+	r.mouse(input.Release, input.ButtonLeft, nx, ny)
+	assert.Equal(t, "chip.group", r.groupLook(near), "the tab went, and nothing is lit")
+	moved, _ := r.mux.Info(near)
+	assert.Len(t, moved.Windows, 2)
+
+	// A pane's tab lights them the same way, and over the bars it says that it becomes a window.
+	r.now = r.now.Add(time.Hour)
+	r.keys("ctrl+b", "C")
+	second := r.mux.ActivePane(r.session)
+	x, y = r.at(tabID(second))
+	fx, fy := r.at(groupID(far))
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	r.mouse(input.Motion, input.ButtonLeft, x, 1)
+	assert.Equal(t, "chip.group.target", r.groupLook(far))
+	_, info = r.bars()
+	assert.Contains(t, info, "MOVE TO A NEW WINDOW")
+	r.mouse(input.Motion, input.ButtonLeft, fx, fy)
+	assert.Equal(t, "chip.group.drop", r.groupLook(far))
+	assert.Equal(t, "chip.group.target", r.groupLook(near))
+	r.mouse(input.Release, input.ButtonLeft, fx, fy)
+	went, _ := r.mux.Info(far)
+	assert.Len(t, went.Windows, 2, "the pane is a window of the session it was let go on")
+}
+
 func TestANestedTabDraggedToTheBarsBecomesAWindow(t *testing.T) {
 	r := newTabbedRig(t, 80, 24)
 	first := r.mux.ActivePane(r.session)

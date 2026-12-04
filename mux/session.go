@@ -96,6 +96,8 @@ type SessionInfo struct {
 	Rows     int
 	// Host and Target are the host of a mirror and the session's name there. They are empty for this machine.
 	Host, Target string
+	// Held is set on a session that no pane moves in or out of: a mirror.
+	Held bool
 }
 
 // info describes the session. The caller holds the lock.
@@ -104,6 +106,7 @@ func (s *Session) info() SessionInfo {
 		ID: s.ID, Name: s.Name, Created: s.Created, Attached: len(s.sizes), Cols: s.cols, Rows: s.rows,
 	}
 	info.Host, info.Target = s.mirrorOf()
+	info.Held = s.held() != nil
 	for i, w := range s.windows {
 		window := WindowInfo{
 			ID: w.ID, Index: i, Name: w.Name, Active: i == s.active,
