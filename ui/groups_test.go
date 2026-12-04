@@ -194,7 +194,8 @@ func TestADraggedSessionCellMovesAlongTheGroupRow(t *testing.T) {
 	r.mouse(input.Release, input.ButtonLeft, fx, fy)
 	assert.Equal(t, []string{"third", firstName, "second"}, r.order())
 	assert.Same(t, first, r.client.Session(), "a drag shows no other session")
-	assert.Equal(t, "chip.group", r.lookOf(groupID(third)), "nothing is lit once the cell is let go")
+	assert.Equal(t, "chip.group.hover", r.lookOf(groupID(third)), "once let go the cell is lit only as the one under the pointer")
+	assert.Equal(t, "chip.session", r.lookOf(idSession), "and the place it took is lit no more")
 	assert.True(t, strings.Index(r.groupRow(), "third") < strings.Index(r.groupRow(), "second"), r.groupRow())
 
 	// The cell of the session on screen moves too, and a release past the end takes the last place.
