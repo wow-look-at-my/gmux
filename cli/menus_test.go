@@ -25,10 +25,10 @@ var menuFor = map[string]string{
 	"pane move":       "Pane › Move to",
 	"pane share":      "Pane › Also show in",
 	"server kill":     "Stop gmux",
-	"session attach":  "Session, and tmux sessions on… for a session of a host",
+	"session attach":  "Session, and Sessions on… for a session of a host",
 	"session kill":    "Session › End this session",
 	"session list":    "Session, with the sessions of each host that is up",
-	"session mirror":  "Session › a session @host, and Hosts › a host › tmux sessions on…",
+	"session mirror":  "Session › a session @host, and Hosts › a host › Sessions on…",
 	"session new":     "Session › New session, and New session on host",
 	"session rename":  "Session › Rename this session…",
 

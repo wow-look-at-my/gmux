@@ -26,8 +26,8 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 
 | Key | Does |
 | --- | --- |
-| `c` `n` `p` `1`-`9` | new tab in the pane, next tab, previous, by number |
-| `C` `N` `P` | new window, next, previous |
+| `c` `n` `p` `1`-`9` | new tab, next tab, previous, by number |
+| `C` `N` `P` | new tab inside the pane, next of those, previous |
 | `%` `"` | split right, split down |
 | arrows | focus the pane on that side |
 | `z` `x` | zoom the pane, close the pane |
@@ -40,18 +40,23 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 
 ## The bars
 
-The window row is at the top of the screen. It holds the menu, the session, and the cells that act on your view. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
+A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
 
 Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 
 ```text
- ≡  work                                                       □  ─
- vim ×  sh ×  +                    │ logs @web ×  +
+ ≡  work  notes  deploy @web  +                                □  ─
+ 1:vim ×  2:sh ×  3:logs ×  +
 ```
 
-- `+` after a pane's tabs adds a tab there. `×` on a tab closes it. A tab of a program on another host names the host.
-- Drag a tab onto another pane's tabs to move it there. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
-- The window row shows a tab for each window of every session, and a `+` that adds a window. A session only groups its windows: a click on any tab shows that window, and next and previous go along the whole row.
+- A click on a session's cell shows that session, and `+` after the cells makes one. The wheel over the row turns through the sessions.
+- Drag a session's cell along the row to move it. A second click on it renames the session. The held cell lights, and so does the place it takes. "Move this session" in the session menu does it from the keys. The order is kept across an upgrade and a restart.
+- `+` after the tabs adds a tab, which is a window. `×` on a tab closes it.
+- A pane has no tabs of its own until you nest some. Drag a tab onto the middle of a pane: it becomes a tab of that pane. The pane gets a row for its tabs. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
+- Drag a pane's tab up to the tab row to make it a window again, or onto a session's cell to move it there. A window's tab moves to another session the same way.
+- While you hold a tab, the cell of each session it can go to lights up. The one under the pointer takes the colour of the held tab. The last row names it.
+- A window moves whole, with its splits and its own tabs. Nested in a pane it is one tab there, with the count of its panes after its name. Its own rows of tabs show inside it, so tabs nest as deep as you like.
+- A split divides the pane you are in. In a tab it stays inside that tab. The tab then holds both panes. `×` on such a tab closes all of its panes, and asks first when something runs in one.
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
@@ -60,7 +65,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
 - Rest the pointer on any cell of a bar for a second, and the cell says what it does.
 - Click a tab to show it. Turn the wheel over a row of tabs to go through them. The middle button closes a tab.
-- A window's tab on the window row drags along the row, and a second click renames the window.
+- A tab drags along its row, and a second click renames its window.
 - Right-click a tab, the session or a pane for a menu.
 - Click the working directory to copy it. Click the clock for the date. Click a reading of the host for a box of graphs over the window. The box takes no key, and a click on it or on a reading closes it.
 - Drag the line between a pair of panes to resize them. Click a pane to focus it.
@@ -124,9 +129,9 @@ gmux pane share -t build --to work  # show it in a new window of work as well
 
 ## Remote hosts
 
-A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. tmux on the host keeps the program alive in between. The host needs tmux 3.0 or later and nothing else: gmux installs and uploads nothing there.
+A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. The gmux on the host keeps the program alive in between, or its tmux when the host has no gmux. You do not say which: the host is asked. The host needs a gmux or tmux 3.0 or later on its `PATH` and nothing else: gmux installs and uploads nothing there.
 
-Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A list longer than the screen scrolls with the arrow keys and the wheel. The submenu of a host starts a session or a pane there, shows its tmux sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
+Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A list longer than the screen scrolls with the arrow keys and the wheel. The submenu of a host starts a session or a pane there, shows its sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
 
 The same from a shell:
 
@@ -134,12 +139,12 @@ The same from a shell:
 gmux session new --host web               # a session whose programs run on web, over ssh
 gmux host add db --dest admin@db.example  # name a host; an unnamed one is an ssh destination
 gmux host add box -- docker exec -i box   # a host reached by a command
-gmux host add lab --gmux                  # a host that keeps the programs with a gmux of its own
+gmux host add lab --gmux --tmux /opt/gmux # a host whose gmux is not on its PATH
 gmux host list                            # how each host is reached, and its link
-gmux session list --host web              # the tmux sessions already on web
+gmux session list --host web              # the sessions already on web, of its gmux and its tmux
 gmux session list -a                      # every session here, then those of each host that is up
-gmux session attach --host web -t work    # show one with tmux's own windows and splits
-gmux host mirror web                      # show every tmux session web has, on the window row
+gmux session attach --host web -t work    # show one with the windows and splits it has there
+gmux host mirror web                      # show every session web has, each a session here
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
@@ -147,8 +152,8 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 - A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
-- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every tmux session that host has. Their windows join the window row.
-- The sessions menu (`ctrl+b s`) lists the tmux sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
+- "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one. A connect always ends on the host.
+- The sessions menu (`ctrl+b s`) lists the sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.
 
 ## Platforms
 

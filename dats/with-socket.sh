@@ -53,6 +53,19 @@ listed() {
 # gmuxhost registers a host that keeps its programs with a gmux server of its own on this machine.
 gmuxhost() { gmux host add "$1" --local --gmux --tmux "$work/gmux -S $work/$1.sock" >/dev/null; }
 
+# farhost registers a host with no word about what runs there. The gmux and the tmux on the PATH become ones with
+# servers of their own, as another machine has.
+farhost() {
+	real=$(command -v tmux) || return
+	mkdir -p "$work/bin"
+	printf '#!/bin/sh\nexec "%s" -S "%s" "$@"\n' "$work/gmux" "$work/$1.sock" >"$work/bin/gmux"
+	printf '#!/bin/sh\nexec "%s" -S "%s" "$@"\n' "$real" "$work/$1.tmux" >"$work/bin/tmux"
+	chmod +x "$work/bin/gmux" "$work/bin/tmux"
+	PATH="$work/bin:$PATH"
+	export PATH
+	gmux host add "$1" --local >/dev/null
+}
+
 # tmuxhost registers a host reached through a tmux server of its own on this machine.
 tmuxhost() { gmux host add "$1" --local --tmux "tmux -S $work/$1.tmux" >/dev/null; }
 

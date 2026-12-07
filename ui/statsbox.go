@@ -25,7 +25,7 @@ func (c *Client) statsProps(props tml.Props) {
 	props["statsOpen"] = sema.BoolValue(true)
 	props["statsWidth"] = sema.StringValue(strconv.Itoa(min(statsWidth, c.width)))
 	rows := c.stats.Detail()
-	props["statRows"] = statRows(rows, graphRows(rows, c.height-barRows))
+	props["statRows"] = statRows(rows, graphRows(rows, c.height-c.bars()))
 }
 
 // tallGraph is the rows a graph of the box takes on a terminal with the room for it.

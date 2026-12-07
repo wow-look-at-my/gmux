@@ -35,20 +35,24 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
 
+design/top-bar/README.md — the design canvas for the bars, and the model that was picked. The design sessions on the first row, tabs on the second.
+
 skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, resync, ssh masters, save and restore, mirrors, and the tmux facts the code relies on.
 
 ## Invariants
 
 - A watcher given to `Mux.Watch` must not block and must not call back into the multiplexer.
 - `mux` imports no host code: a remote program is a `Backend` from `mux.Hosts`. Lock order: `Mux.mu`, a pane, a host, a remote program. A backend calls its `Sink` with none of its own locks held.
-- gmux writes nothing on a remote host and runs only `tmux` there. It sets options only on its own session and windows, and a mirror sets none on the user's session.
+- gmux writes nothing on a remote host. It sets options only on its own session and windows, and a mirror sets none on the user's session.
 - Never send `refresh-client -A '%P:off'`: it crashes tmux. A resync pauses and continues the pane.
 - A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
 - Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
-- The window row is the first row of the screen and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
-- The bars never give a click to a pane's program. The menu of the window row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
+- The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A session that shows a session of a host has the host row between the group row and the window row (`Client.top`, `ui/hostrow.go`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `Client.top` before it reaches a pane.
+- The sessions that show a session of one host share one cell of the group row, at the place of the first. The host row has a tab for each of them. The cell shows the one this client showed last.
+- A right click on the empty group row, or on the cell that makes a session, opens the menu of the row (`Client.rowMenu`). This covers a new session, and a line to connect to each host. A right click on the cell of another session opens that session's menu (`Client.groupMenu`).
+- The bars never give a click to a pane's program. The menu of the group row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
 - A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
 - A line that opens a submenu ends in no `…`. A line that asks for more in a prompt or a form ends in `…`.
 - A menu of fixed items fits a short terminal when it is at its longest, and so does each submenu. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end. A menu of a list, such as the hosts, can have more items than rows. The `tml.Cascade` then shows them from a first item on: the keys keep the marked item in view. The wheel moves the list (`ui/menuscroll_test.go`).
@@ -60,8 +64,12 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.
 - A pane's terminal is narrower than the pane by `ui.Gutter`, the column of its scrollbar. The server sets `mux.Config.Gutter`.
 - A pane can show in several windows (`mux/share.go`). `Pane.windows` lists them, its own first, and is replaced under `Mux.mu`, not changed in place: the pane's goroutines read it with no lock. Code that reads `Pane.window` holds `Mux.mu`.
-- A place of the tree holds one pane or several (`mux/tabs.go`). The tree names the pane the place shows. `Window.stacks` holds the others, and `Window.hidden` reports one. Code that walks the tree sees one pane for each place.
-- A tiled pane keeps `mux.Config.TabRows` rows over its terminal for the tabs of its place. The server sets it from `ui.TabRows`. A mirror takes the rows its host reports, and a mirror of tmux has none. `Session.inside` is the one place that turns the cells of a place into the size of a terminal.
+- A node of the layout tree is a pane, a split, or a set of tabs (`layout/tree.go`). A tab is any node, so tabs nest to any depth. A tab that holds more than a pane is a group, and its id is below zero (`layout.Group`). `Tree.Panes` is the panes on screen. `Tree.All` has the panes behind a tab too.
+- A set of tabs keeps `mux.Config.TabRows` rows over its place (`layout.Frame.Bars`). A pane's rect has no row of tabs in it. `Frame.Behind` sizes the panes behind a tab. The server sets the rows from `ui.TabRows`. A mirror takes the rows its host reports, and a mirror of tmux has none.
+- A split of a pane that is one tab of several stays inside that tab (`Tree.Split`). A tab moved to a side of a tab of its own row leaves the row, and goes beside all of it (`Tree.MoveSplit`).
+- A tab closes whole: `Mux.KillTab` ends the program of each pane of a group. The close cell asks first about all of them (`Mux.TabRunning`).
+- A window with a group says its whole layout to a gmux on another host, as JSON (`tmuxctl.TreeVar`, `mux.MirrorWindow.Tree`). A group keeps its id across the link, and `new-tab` and `move-tab` name it by its key (`tmuxctl.GroupKey`). An older gmux gets the rows whose tabs are all panes (`Window.savedStacks`).
+- A gmux host from before `session list --names` is asked for its plain listing (`hosts.gmuxNames`).
 - A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row always shows a tab for each window. The cell that adds one.- A tab moves with `Mux.MoveTab`: among the tabs of a place. Otherwise, the cell moves to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
@@ -82,11 +90,15 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A colour a program sets is its pane's (`vt/palette.go`). The pane's widget draws it as a true colour, and the palette of the terminal around gmux stays as it is.
 - Only a terminal says what the clipboard holds. A program's question waits in its pane (`mux/clipboard.go`). Every client asks its terminal (`ui/clipboard.go`). The first answer is the program's. gmux never answers from what it copied itself.
 - A session fits the smallest client that counts (`Mux.fit`). A client stops counting when it is `Config.Idle` behind the newest input of the session, or after a `Mux.Claim` by another client. A client reports input with `Mux.Input`. No timer runs: only input or an attach changes who counts.
-- The window row has the windows of every session (`ui/row.go`), numbered along the row. A tab of the session on screen is `tab-N`, and one of another session is `far-SESSION-N`. A client whose session ends moves to another, and ends with the last.
+- The group row has a cell for each session (`ui/groups.go`): `session` for the one on screen, and `group-ID` for another. The window row has the windows of the session on screen only. A client whose session ends moves to another, and ends with the last.
+- While a tab is held, the cell of each session that takes it is `chip.group.target`, and the one under the pointer is `chip.group.drop` (`Client.dropGroup`). A session that keeps its panes takes none (`mux.SessionInfo.Held`), and stays plain. The mode cell of the information row names where the tab goes.
+- The group row is in the order of `Mux.sessions`, and `Mux.List` keeps it. `Mux.MoveSession` changes it, by a drag of a cell (`Client.movingGroup`) or the session menu. The order is saved (`State.Order`). A session that comes back later, such as a mirror, takes its place by that order (`Mux.addSession`).
+- A window is a tab of the window row. Its tab dropped on a pane makes it a tab or a split there, and on a session moves it there (`Mux.NestWindow`, `Mux.SendWindow` in `mux/nest.go`). A window goes whole, with its splits and its own tabs, as one tab or one side of a split. A tab dropped on the bars is a window again. A group comes out whole (`Mux.Unnest`).
 - An upgrade is an exec in the server's own process (`server/upgrade.go`, `mux/handoff.go`), through `/bin/sh` as every start of gmux is. The panes' programs stay its children, and the next server adopts their terminals by descriptor and process id. A pane keeps its id.
 - The handoff file is beside the socket, mode 0600. The next server reads only a regular file of its own user. `HandoffEnv` is unset before any program starts.
 - `localBackend.freeze` keeps output from the screen once the screen is copied. That output crosses an upgrade as `SavedPane.Late`. The reader stops where the host can interrupt a read. Where it cannot, output read in the last moment before the exec is lost.
-- `Hosts.MirrorAll` shows each tmux session of a host that no session shows yet. "Connect to a host…" and `gmux host mirror` call it.
+- `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host. With nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
+- A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 

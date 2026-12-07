@@ -18,6 +18,8 @@ import (
 type State struct {
 	Sessions []SavedSession `json:"sessions"`
 	Mirrors  []SavedMirror  `json:"mirrors,omitempty"`
+	// Order is the names of the sessions in the order of the group row, those that are not written out too.
+	Order []string `json:"order,omitempty"`
 }
 
 // SavedMirror is a mirrored session written out: its name here, its host and the session it shows there.
@@ -89,6 +91,9 @@ func (m *Mux) Save() State {
 // lock.
 func (m *Mux) save(all bool) State {
 	state := State{Sessions: []SavedSession{}}
+	for _, s := range m.sessions {
+		state.Order = append(state.Order, s.Name)
+	}
 	written := map[*Pane]bool{}
 	for _, s := range m.sessions {
 		if s.mirror != nil {
@@ -140,12 +145,9 @@ func (s *Session) save(written map[*Pane]bool) (SavedSession, bool, []*Pane) {
 			window.Panes = append(window.Panes, pane)
 			return true
 		}
-		for _, id := range w.tree.Panes() {
-			for _, member := range w.stackOf(id) {
-				add(member)
-			}
+		for _, id := range w.tree.All() {
+			add(id)
 		}
-		window.Stacks = w.savedStacks()
 		for _, f := range w.floats {
 			if add(f.id) {
 				window.Floats = append(window.Floats, SavedFloat{ID: f.id, Rect: f.rect})
@@ -163,6 +165,9 @@ func (m *Mux) Restore(state State, env []string) (int, error) {
 	defer m.mu.Unlock()
 	var problems []error
 	var restored []*Session
+	if len(state.Order) > 0 {
+		m.order = state.Order
+	}
 	panes := map[layout.ID]*Pane{}
 	for _, saved := range state.Sessions {
 		s, err := m.restoreSession(saved, env, panes)
@@ -213,7 +218,7 @@ func (m *Mux) restoreSession(saved SavedSession, env []string, panes map[layout.
 		problems = append(problems, errors.New("no pane came back"))
 		return nil, errors.Join(problems...)
 	}
-	m.sessions = append(m.sessions, s)
+	m.addSession(s)
 	m.show(s, max(0, min(saved.Active, len(s.windows)-1)))
 	return s, errors.Join(problems...)
 }
@@ -255,8 +260,8 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 	if len(w.panes) == 0 {
 		return nil, errors.Join(problems...)
 	}
-	// A pane that did not come back has no place in the tree. It takes an id no pane has, and leaves.
-	gone := layout.ID(-1)
+	// A pane that did not come back has no place in the tree. It takes an id no pane and no group has, and leaves.
+	gone := layout.ID(-1 << 30)
 	tree, err := layout.Import(saved.Layout, func(id layout.ID) layout.ID {
 		if next, ok := ids[id]; ok {
 			return next
@@ -269,7 +274,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 		tree = nil
 	}
 	if tree != nil {
-		for _, id := range tree.Panes() {
+		for _, id := range tree.All() {
 			if w.panes[id] == nil {
 				tree.Remove(id)
 			}
@@ -282,7 +287,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 			floated.Add(id)
 		}
 	}
-	// A pane behind another tab is in no tree. Its place has to come back with it.
+	// A state file of an older gmux has a pane behind another tab in no tree. Its place has to come back with it.
 	behind := set.New[layout.ID]()
 	if tree != nil {
 		for _, st := range saved.Stacks {
@@ -297,7 +302,7 @@ func (m *Mux) restoreWindow(s *Session, saved SavedWindow, made map[layout.ID]*P
 			}
 		}
 	}
-	if tree == nil || tree.Len() != len(w.panes)-len(w.floats)-behind.Len() {
+	if tree == nil || len(tree.All()) != len(w.panes)-len(w.floats)-behind.Len() {
 		// A layout that does not hold the tiled panes lines them up instead.
 		tree = nil
 		order := make([]layout.ID, 0, len(w.panes))

@@ -1,6 +1,7 @@
 package server
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"testing"
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/layout"
+	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
@@ -178,6 +180,25 @@ func TestAControlMirrorReportsAndMovesTabs(t *testing.T) {
 	assert.Equal(t, []int{first, second}, got[0].Panes)
 	r = ask(t, c, tmuxctl.MoveTab(pane, pane, "sideways", 0))
 	assert.True(t, r[0].Err, "a place with no name is refused")
+
+	// A split of a tab stays inside the tab. The far side then reads the whole layout, and names the tab by its key.
+	require.NoError(t, srv.Mux().Split(s, layout.Columns, mux.Spawn{Command: []string{"cat"}}))
+	r = ask(t, c, tmuxctl.Cmd{"list-windows", "-F", "#{" + tmuxctl.TreeVar + "}"})
+	require.Len(t, r[0].Lines, 1)
+	var tree layout.Node
+	require.NoError(t, json.Unmarshal([]byte(r[0].Lines[0]), &tree), r[0].Lines[0])
+	require.Len(t, tree.Tabs, 2, "the layout has the row of tabs, and the split inside one of them")
+	r = ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}"})
+	assert.Len(t, r[0].Lines, 3, "the far side reads every pane, those behind a tab that holds several too")
+	group := tmuxctl.GroupKey(1)
+	r = ask(t, c, tmuxctl.NewTab(group))
+	require.False(t, r[0].Err, r[0].Error())
+	assert.Len(t, srv.Mux().View(s).Bars[0].Tabs, 3, "a new tab goes beside the group")
+	r = ask(t, c, tmuxctl.MoveTab(group, group, "down", 0))
+	require.False(t, r[0].Err, r[0].Error())
+	assert.Len(t, srv.Mux().View(s).Bars[0].Tabs, 2, "the group left the row for the side of it")
+	r = ask(t, c, tmuxctl.NewTab(tmuxctl.GroupKey(99)))
+	assert.True(t, r[0].Err, "a key that names no group is refused")
 }
 
 func TestAMirrorOfASessionThatIsNotThereFails(t *testing.T) {

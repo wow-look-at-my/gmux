@@ -244,7 +244,11 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		}
 		// The wheel over the window row turns through the windows.
 		if onWindowRow(event.ID) {
-			c.stepWindow(event.Delta)
+			c.mux.StepWindow(c.session, event.Delta)
+		}
+		// The wheel over the group row turns through the sessions.
+		if onGroupRow(event.ID) {
+			c.stepGroup(event.Delta)
 		}
 	case tml.Menu:
 		c.contextMenu(p, event)
@@ -304,5 +308,17 @@ func (c *Client) contextMenu(p *tml.Program, event tml.Event) {
 		c.windowList(where)
 	case event.ID == idMainMenu:
 		c.mainMenu(p, where)
+	case event.ID == idNewGroup, event.ID == "bar-groups":
+		c.rowMenu(where)
+	case event.ID == idMoreGroup, event.ID == idHostMore:
+		c.sessionMenu(p, where)
+	case c.groupCell(event.ID) != nil:
+		c.groupMenu(c.groupCell(event.ID), where)
+	case c.hostTab(event.ID) != nil:
+		if s := c.hostTab(event.ID); s == c.session {
+			c.sessionMenu(p, where)
+		} else {
+			c.groupMenu(s, where)
+		}
 	}
 }

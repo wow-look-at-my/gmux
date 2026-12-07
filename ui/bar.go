@@ -114,7 +114,7 @@ func (c *Client) look(id, style string) string {
 		return style
 	}
 	switch style {
-	case "tab", "chip", "close":
+	case "tab", "chip", "close", "chip.group":
 		return style + ".hover"
 	}
 	return style
@@ -153,17 +153,15 @@ func tabLabel(w mux.WindowInfo) string {
 
 // tabs is the window row's tabs, cut to the room the row has. The tabs that do not fit stand behind one cell that
 // opens the list of all windows, and the active window always shows.
-func (c *Client) tabs(room int) []chip {
-	windows := c.rowWindows()
-	all := make([]chip, 0, len(windows))
+func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
+	all := make([]chip, 0, len(info.Windows))
 	active := 0
-	for i, r := range windows {
-		w := r.window
+	for i, w := range info.Windows {
 		style := "tab"
 		switch {
-		case r.here && c.drag.kind == dragTab && c.drag.moved && c.drag.index == w.Index:
+		case c.drag.kind == dragTab && c.drag.moved && c.drag.index == w.Index:
 			style = "tab.drag"
-		case r.here && w.Active:
+		case w.Active:
 			style, active = "tab.active", i
 		case w.Bell:
 			style = "tab.alert"
@@ -172,16 +170,12 @@ func (c *Client) tabs(room int) []chip {
 		case w.Stale:
 			style = "tab.stale"
 		}
-		n, number := strconv.Itoa(w.Index), strconv.Itoa(r.number)
+		n, number := strconv.Itoa(w.Index), strconv.Itoa(windowNumber(w.Index))
 		id, closeID, kills := tabPrefix+n, closePrefix+n, actKill+n
-		tip := "Window " + number + ". Click to show it, drag to move it, click it again to rename it"
-		if !r.here {
-			id, closeID, kills = farTabPrefix+r.key(), farClosePrefix+r.key(), actFarKill+r.key()
-			name, _ := sessionLabel(r.session)
-			tip = "Window " + number + ", of the session " + name + ". Click to show it"
-		}
+		tip := "Window " + number + ". Click to show it, click it again to rename it. Drag it along the row, to a " +
+			"session, or onto a pane: the middle makes it a tab there, an edge splits"
 		all = append(all, chip{
-			id: id, action: r.selects(), label: r.label(), mark: tabMark(w), look: c.look(id, style), tip: tip,
+			id: id, action: actSelect + n, label: tabLabel(w), mark: tabMark(w), look: c.look(id, style), tip: tip,
 			close: closer{
 				id: closeID, action: kills, look: c.look(closeID, "close"),
 				tip: "Close window " + number + " and end its programs",
@@ -227,23 +221,21 @@ func (c *Client) Props() tml.Props {
 	actions := c.buttons(info)
 	plus := newWindow
 	plus.look = c.look(plus.id, "chip")
-	session, sessionTip := sessionLabel(info)
-	// The row also holds the menu cell, the session and the cell that adds a window.
-	taken := menuWidth + cell.Width(session) + 2 + plus.width()
+	// The group row also holds the menu cell and the client's own cells.
+	taken := menuWidth
 	for _, b := range actions {
 		taken += b.width()
 	}
 	view := c.mux.View(c.session)
-	windows := append(c.tabs(c.width-taken), plus)
+	windows := append(c.tabs(info, c.width-plus.width()), plus)
 	props := tml.Props{
-		"session":    sema.StringValue(session),
-		"sessionTip": sema.StringValue(sessionTip),
-		"menuLook":   sema.StringValue(c.look(idMainMenu, "chip")),
-		"tabs":       records(windows),
-		"paneBars":   c.paneBars(view),
-		"actions":    records(actions),
-		"mode":       sema.StringValue(c.mode()),
-		"clock":      sema.StringValue(c.clock()),
+		"groups":   records(c.groups(c.width - taken)),
+		"menuLook": sema.StringValue(c.look(idMainMenu, "chip")),
+		"tabs":     records(windows),
+		"paneBars": c.paneBars(view),
+		"actions":  records(actions),
+		"mode":     sema.StringValue(c.mode()),
+		"clock":    sema.StringValue(c.clock()),
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil {
 		p := pane.Info()
@@ -277,6 +269,7 @@ func (c *Client) Props() tml.Props {
 		props["gpu"] = sema.StringValue(bar.GPU)
 		c.statsProps(props)
 	}
+	c.hostRowProps(props)
 	c.overlayProps(props)
 	return props
 }
@@ -286,7 +279,17 @@ func (c *Client) mode() string {
 	switch {
 	case c.prefix:
 		return "PREFIX"
-	case (c.drag.kind == dragTab || c.drag.kind == dragPaneTab) && c.drag.moved:
+	case c.heldGroup() != 0:
+		return "MOVE"
+	case c.holdsTab():
+		// The row says where the held tab goes when the button comes up, where that is not under the pointer.
+		if to := c.dropGroup(); to != nil {
+			info, _ := c.mux.Info(to)
+			return "MOVE TO " + info.Name
+		}
+		if c.drag.kind == dragPaneTab && c.drag.y < 0 {
+			return "MOVE TO A NEW WINDOW"
+		}
 		return "MOVE"
 	}
 	if pane := c.mux.ActivePane(c.session); pane != nil && pane.Info().Offset > 0 {

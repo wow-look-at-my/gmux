@@ -246,6 +246,7 @@ func (c *Client) sessionItems() []menuItem {
 	}
 	return append(items,
 		item("Rename this session…", "rename-session"),
+		submenu("Move this session", []menuItem{item("Left", "move-session:-1"), item("Right", "move-session:1")}),
 		item("Size to this terminal", "fit-session"),
 		// The programs of a session end with it, so the line that ends one is a step away.
 		submenu("End this session", []menuItem{item("End the session and its programs", "kill-session")}),
@@ -262,12 +263,12 @@ func (c *Client) stopItems() []menuItem {
 	return items
 }
 
-// windowList lists every window of the window row.
+// windowList lists every window of the session.
 func (c *Client) windowList(where spot) {
-	windows := c.rowWindows()
-	items := make([]menuItem, 0, len(windows))
-	for _, r := range windows {
-		items = append(items, item(r.label()+tabMark(r.window), r.selects()))
+	info, _ := c.mux.Info(c.session)
+	items := make([]menuItem, 0, len(info.Windows))
+	for _, w := range info.Windows {
+		items = append(items, item(tabLabel(w)+tabMark(w), actSelect+strconv.Itoa(w.Index)))
 	}
 	c.openMenu("windows", where, items)
 }

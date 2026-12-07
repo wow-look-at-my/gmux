@@ -2,9 +2,10 @@
 <Component xmlns="urn:tml:v1" name="Screen">
 	<Import src="./theme.tml"/>
 
-	<Property name="session" type="string" default=""/>
-	<Property name="sessionTip" type="string" default="This session. Click for the list of sessions"/>
+	<Property name="groups" type="record[]" default=""/>
 	<Property name="tabs" type="record[]" default=""/>
+	<Property name="hostTabs" type="record[]" default=""/>
+	<Property name="screenRows" type="string" default="1,0,1,*,1"/>
 	<Property name="actions" type="record[]" default=""/>
 	<Property name="paneBars" type="record[]" default=""/>
 
@@ -155,30 +156,35 @@
 
 	<Template>
 		<Canvas>
-			<Grid id="screen" columns="*" rows="1,*,1">
-				<!-- The window row is over the window: the menu, the session, a tab for each window, and what the
-				     client itself does. A click here never goes to the program in a pane. -->
-				<Hit id="bar-windows" Grid.row="0" style="bar">
+			<Grid id="screen" columns="*" rows="{screenRows}">
+				<!-- The group row is the first: the menu, a cell for each session, and what the client itself does.
+				     The window row under it has a tab for each window of the session on screen. A click on
+				     either never goes to the program in a pane. -->
+				<Hit id="bar-groups" Grid.row="0" style="bar">
 					<Stack orientation="horizontal">
 						<Hit id="main-menu" action="main-menu" style="{menuLook}"
 							tooltip="Menu: split the window, zoom or close a pane, sessions, keys">
 							<Text>≡</Text>
 						</Hit>
-						<Hit id="session" action="sessions" style="chip.session"
-							tooltip="{sessionTip}">
-							<Text overflow="clip">{session}</Text>
-						</Hit>
-						<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>
+						<Stack orientation="horizontal" itemsSource="{groups}" itemTemplate="Chip"/>
 						<Spacer width="*"/>
 						<Stack orientation="horizontal" itemsSource="{actions}" itemTemplate="Chip"/>
 					</Stack>
 				</Hit>
+				<!-- The row of a host: a tab for each session of the host whose session is on screen. It has no height for
+				     a session of this machine. -->
+				<Hit id="bar-host" Grid.row="1" style="bar.tabs">
+					<Stack orientation="horizontal" itemsSource="{hostTabs}" itemTemplate="Chip"/>
+				</Hit>
+				<Hit id="bar-windows" Grid.row="2" style="bar.tabs">
+					<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>
+				</Hit>
 
-				<Panes id="panes" Grid.row="1"/>
+				<Panes id="panes" Grid.row="3"/>
 
 				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
 				     the clock and the host longest. The directory's column is cut to the room there is. -->
-				<Grid id="bar-info" Grid.row="2" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
+				<Grid id="bar-info" Grid.row="4" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>
@@ -298,8 +304,8 @@
 					</Grid>
 					<Checkbox id="form-local" action="form-toggle" label="it is this machine's own tmux" checked="{formLocal}"
 						tooltip="Reach the tmux of this machine, with no ssh"/>
-					<Checkbox id="form-gmux" action="form-toggle" label="a gmux there keeps the programs, not tmux"
-						checked="{formGmux}" tooltip="The host runs a gmux of its own, which you installed there"/>
+					<Checkbox id="form-gmux" action="form-toggle" label="always keep the programs with the gmux there"
+						checked="{formGmux}" tooltip="A host with a gmux on its PATH uses it anyway. Check this for a gmux the command above names"/>
 					<Checkbox id="form-master" action="form-toggle" label="gmux keeps an ssh master of its own for it"
 						checked="{formMaster}" tooltip="For a host whose ssh config sets no ControlMaster"/>
 					<Text style="failed" if="{formError}">{formError}</Text>

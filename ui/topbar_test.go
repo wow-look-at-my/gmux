@@ -2,6 +2,7 @@ package ui
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -16,12 +17,14 @@ import (
 func TestTheWindowRowIsOverTheWindowAndTheInformationRowUnderIt(t *testing.T) {
 	r := newRig(t, 100, 12)
 	r.typeLine("clear; echo first-row")
-	r.eventually(func() bool { return strings.HasPrefix(r.lines()[1], "first-row") },
+	r.eventually(func() bool { return strings.HasPrefix(r.lines()[topRows], "first-row") },
 		"the first row of the window is not the row under the window row")
 	lines := r.lines()
 
-	assert.True(t, strings.HasPrefix(lines[0], " ≡  main  1:sh × "), "the first row is the window row: %q", lines[0])
-	assert.Contains(t, lines[0], " + ")
+	assert.True(t, strings.HasPrefix(lines[0], " ≡  main  + "), "the first row is the group row: %q", lines[0])
+	assert.NotContains(t, lines[0], "1:sh", "the group row has no window")
+	assert.True(t, strings.HasPrefix(lines[1], " 1:sh ×  + "), "the second row is the window row: %q", lines[1])
+	assert.NotContains(t, lines[1], "main", "the window row has no session")
 	assert.Contains(t, lines[11], "CPU", "the last row is the information row")
 	assert.NotContains(t, lines[11], "1:sh")
 
@@ -294,19 +297,23 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 	r := newRig(t, 140, 12)
 	r.withQuietWindows("logs")
 	require.NoError(t, r.mux.Split(r.session, layout.Columns, mux.Spawn{}))
+	other, err := r.mux.NewSession(mux.SessionOptions{Name: "other", Spawn: mux.Spawn{Command: []string{"sleep", "600"}}})
+	require.NoError(t, err)
 	r.frame()
 
 	want := map[string]string{
-		idMainMenu:        "Menu: split the window",
-		"session":         "Click for the list of sessions",
-		tabPrefix + "0":   "Window 1. Click to show it",
-		closePrefix + "1": "Close window 2",
-		idNewWindow:       "New window",
-		idZoom:            "Zoom: give the pane in focus the whole window",
-		idDetach:          "Detach: leave gmux. The session and its programs keep running",
-		"dir":             "Click to copy it",
-		"stat-cpu":        "Processor use of the whole host",
-		"clock":           "Click to show the date",
+		idMainMenu:                           "Menu: split the window",
+		"session":                            "Click for the list of sessions",
+		groupPrefix + strconv.Itoa(other.ID): "The session other. Click to show it",
+		idNewGroup:                           "New session",
+		tabPrefix + "0":                      "Window 1. Click to show it",
+		closePrefix + "1":                    "Close window 2",
+		idNewWindow:                          "New window",
+		idZoom:                               "Zoom: give the pane in focus the whole window",
+		idDetach:                             "Detach: leave gmux. The session and its programs keep running",
+		"dir":                                "Click to copy it",
+		"stat-cpu":                           "Processor use of the whole host",
+		"clock":                              "Click to show the date",
 	}
 	for id, text := range want {
 		tip, _ := r.tooltip(id)
@@ -315,11 +322,11 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 
 	// A tooltip of the window row shows under the row. It has no border and no title, so it is not a menu.
 	tip, lines := r.tooltip(idNewWindow)
-	assert.Contains(t, lines[1], " "+tip+" ")
+	assert.Contains(t, lines[topRows], " "+tip+" ")
 	assert.NotContains(t, strings.Join(lines, "\n"), "╭", "a tooltip has no box around it")
 	x, _ := r.at(idNewWindow)
 	theme := r.client.View().Theme()
-	drawn := r.frame().At(x+1, 1).Style
+	drawn := r.frame().At(x+1, topRows).Style
 	assert.Equal(t, theme["tooltip"], drawn.Bg)
 	assert.Equal(t, theme["tooltipText"], drawn.Fg)
 	assert.NotEqual(t, theme["menu"], theme["tooltip"], "a tooltip does not take the surface of a menu")

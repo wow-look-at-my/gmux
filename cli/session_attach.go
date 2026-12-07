@@ -13,14 +13,14 @@ var attachFlags struct{ target, host string }
 
 var attachCmd = &cobra.Command{
 	Use:   "attach",
-	Short: "Attach this terminal to a running session, or to a tmux session on another host",
-	Long: `Attach this terminal to a running session. With --host, -t names a tmux session on that host:
-gmux shows it as it is, with tmux's own windows and splits, and detaching leaves it running there.`,
+	Short: "Attach this terminal to a running session, or to a session on another host",
+	Long: `Attach this terminal to a running session. With --host, -t names a session on that host, of its gmux or its tmux:
+gmux shows it as it is, with the windows and splits it has there, and detaching leaves it running there.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if attachFlags.host != "" {
 			if attachFlags.target == "" {
-				return errors.New("--host needs -t, the tmux session to show")
+				return errors.New("--host needs -t, the session to show")
 			}
 			if err := start(socket()); err != nil {
 				return err
@@ -32,6 +32,6 @@ gmux shows it as it is, with tmux's own windows and splits, and detaching leaves
 
 func init() {
 	attachCmd.Flags().StringVarP(&attachFlags.target, "target", "t", "", "session to attach to (default: the one used last)")
-	attachCmd.Flags().StringVarP(&attachFlags.host, "host", "H", "", "host whose tmux session -t names")
+	attachCmd.Flags().StringVarP(&attachFlags.host, "host", "H", "", "host whose session -t names")
 	sessionCmd.AddCommand(attachCmd)
 }

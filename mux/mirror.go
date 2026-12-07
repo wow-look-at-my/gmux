@@ -71,6 +71,8 @@ type Structure struct {
 
 // MirrorWindow is one window tmux reports. The ids of Layout's panes are their numbers in tmux.
 type MirrorWindow struct {
+	// Tree is the whole layout of the window, tabs inside tabs and all, by the panes' numbers.
+	Tree *layout.Node
 	// Stacks are the places that hold several panes, by the panes' numbers. Only a gmux host has them.
 	Stacks []SavedStack
 	Key    string
@@ -147,10 +149,19 @@ func (m *Mux) NewMirror(opts Mirror) (*Session, error) {
 	w.active, w.previous = id, id
 	s.windows = []*Window{w}
 	s.mirror.waiting = p
-	m.sessions = append(m.sessions, s)
+	m.addSession(s)
 	m.show(s, 0)
 	m.emit(Event{Kind: Changed, Session: s})
 	return s, nil
+}
+
+// MirrorHas gives a mirror what only a gmux host has, once its link learned that the host is one.
+func (m *Mux) MirrorHas(s *Session, floats FloatAuthority, tabs TabAuthority) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if s != nil && s.mirror != nil {
+		s.mirror.Floats, s.mirror.Tabs = floats, tabs
+	}
 }
 
 // SetStructure gives a mirrored session the structure tmux reports. A pane tmux still has keeps its screen. A
@@ -253,17 +264,26 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 			behind[n] = layout.ID(p.ID)
 		}
 	}
-	w.tree, w.panes, w.floats = tree, panes, floats
-	w.setStacks(mw.Stacks, func(n layout.ID) (layout.ID, bool) {
-		if id, ok := behind[n]; ok {
-			return id, true
-		}
-		p := s.mirror.panes[int(n)]
-		if p == nil {
-			return 0, false
-		}
-		return layout.ID(p.ID), true
-	})
+	whole, err := m.mirrorTree(s, w, mw, tree, panes, used)
+	if err != nil {
+		return nil, err
+	}
+	w.panes, w.floats = panes, floats
+	if whole != nil {
+		w.tree = whole
+	} else {
+		w.tree = tree
+		w.setStacks(mw.Stacks, func(n layout.ID) (layout.ID, bool) {
+			if id, ok := behind[n]; ok {
+				return id, true
+			}
+			p := s.mirror.panes[int(n)]
+			if p == nil {
+				return 0, false
+			}
+			return layout.ID(p.ID), true
+		})
+	}
 	for _, p := range panes {
 		p.visible.Store(false)
 	}
@@ -280,10 +300,40 @@ func (m *Mux) mirrorWindow(s *Session, w *Window, mw MirrorWindow, used map[int]
 	return w, nil
 }
 
+// mirrorTree is the whole layout a gmux host said of a window, with the panes that show its panes. The panes
+// behind a tab, at any depth, are made here. It is nil for a host that said none, and for a layout that does not
+// show the panes the cells show. The window then takes its tabs from the stacks. The caller holds the lock.
+func (m *Mux) mirrorTree(s *Session, w *Window, mw MirrorWindow, cells *layout.Tree, panes map[layout.ID]*Pane, used map[int][]*Window) (*layout.Tree, error) {
+	if mw.Tree == nil {
+		return nil, nil
+	}
+	var failed error
+	tree, err := layout.Import(*mw.Tree, func(n layout.ID) layout.ID {
+		// The cells and the stacks made some of the panes already.
+		if p := s.mirror.panes[int(n)]; p != nil && panes[layout.ID(p.ID)] == p {
+			return layout.ID(p.ID)
+		}
+		p, err := m.mirrorLeaf(s, w, int(n), s.cols, s.rows, panes, used)
+		if err != nil {
+			failed = errors.Join(failed, err)
+			return n
+		}
+		return layout.ID(p.ID)
+	})
+	if failed != nil {
+		return nil, failed
+	}
+	if err != nil || !slices.Equal(tree.Panes(), cells.Panes()) {
+		return nil, nil
+	}
+	return tree, nil
+}
+
 // mirrorCells relabels the cells of a tmux layout from pane numbers to the panes that show them, and makes the
 // panes that are new. The caller holds the lock.
 func (m *Mux) mirrorCells(s *Session, w *Window, c layout.Cell, panes map[layout.ID]*Pane, used map[int][]*Window) (layout.Cell, error) {
 	if len(c.Kids) == 0 {
+		// The tabs of the place are set after the cells, and the layout that follows sizes the pane for them.
 		cols, rows := s.inside(c.Rect())
 		p, err := m.mirrorLeaf(s, w, int(c.ID), cols, rows, panes, used)
 		if err != nil {

@@ -30,6 +30,11 @@ func (m *Mux) Structure(s *Session) (st Structure, ok bool) {
 			Key: "@" + strconv.Itoa(w.ID), Name: w.Name, Layout: w.tree.Cells(area), Zoomed: w.zoomed,
 			Active: int(w.active), Stacks: w.savedStacks(),
 		}
+		if w.tree.Nested() {
+			// A window whose tabs hold more than panes says its whole layout, for a gmux that shows it.
+			tree := w.tree.Export()
+			mw.Tree = &tree
+		}
 		for _, f := range w.floats {
 			mw.Floats = append(mw.Floats, MirrorFloat{Pane: int(f.id), Rect: f.rect})
 		}
@@ -138,16 +143,22 @@ func (m *Mux) SetLayout(s *Session, index int, cells layout.Cell) error {
 	if err != nil {
 		return err
 	}
+	if w.tree.Nested() {
+		return errors.New("the window has tabs that hold more than a pane, and a layout in cells holds no such tab")
+	}
 	// The layout holds the pane each place shows. A floating pane and a pane behind a tab are in none.
 	if tree.Len() != w.tree.Len() {
 		return errors.New("the layout does not hold the window's panes")
 	}
 	for _, id := range tree.Panes() {
-		if !w.tree.Has(id) {
+		if !w.tree.Has(id) || w.tree.Hidden(id) {
 			return errors.New("the layout names a pane the window does not have")
 		}
 	}
+	// The panes behind the tabs keep their places.
+	stacks := w.savedStacks()
 	w.tree = tree
+	w.setStacks(stacks, func(id layout.ID) (layout.ID, bool) { return id, true })
 	w.arrange()
 	m.emit(Event{Kind: Changed, Session: s})
 	return nil

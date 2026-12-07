@@ -4,6 +4,7 @@
 package hosts
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strconv"
@@ -23,7 +24,7 @@ const (
 	// gmuxWindowFormat adds what only a gmux host has, before the name: the floating panes, the gutter, the tabs of
 	// each place. The rows the tabs take.
 	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
-		tmuxctl.FloatsVar + "}\t#{" + tmuxctl.GutterVar + "}\t#{" + tmuxctl.TabsVar + "}\t#{" + tmuxctl.TabRowsVar +
+		tmuxctl.FloatsVar + "}\t#{" + tmuxctl.GutterVar + "}\t#{" + tmuxctl.TabsVar + "}\t#{" + tmuxctl.TabRowsVar + "}\t#{" + tmuxctl.TreeVar +
 		"}\t#{window_name}"
 	// sessionsWait bounds how long a listing of a host's sessions waits for the host.
 	sessionsWait = 10 * time.Second
@@ -44,7 +45,7 @@ type mirrorTarget struct {
 // reports the structure. Closing it detaches, and the tmux session keeps running.
 func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error) {
 	if target == "" {
-		return nil, errors.New("name the tmux session to show")
+		return nil, errors.New("name the session to show")
 	}
 	reg, err := m.o.Registry()
 	if err != nil {
@@ -134,6 +135,13 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 	}, append(h.clientFlags(h.m.o.pauseFlag()),
 		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
 	)...)
+}
+
+// mirrorSession is the session here that shows the mirror.
+func (h *host) mirrorSession() *mux.Session {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.mirror.session
 }
 
 func (h *host) sessionID() string {
@@ -234,7 +242,7 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 	}
 	n := 5
 	if gmux {
-		n = 9
+		n = 10
 	}
 	var st mux.Structure
 	for _, line := range r[0].Lines {
@@ -282,6 +290,14 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 				if st.TabRows, err = strconv.Atoi(fields[7]); err != nil {
 					return mux.Structure{}, nil, fmt.Errorf("window %s: the rows of the tabs are not a number: %q", fields[0], fields[7])
 				}
+			}
+			// An older gmux says nothing here, and its mirror has the tabs of the field before only.
+			if fields[8] != "" {
+				var tree layout.Node
+				if err := json.Unmarshal([]byte(fields[8]), &tree); err != nil {
+					return mux.Structure{}, nil, fmt.Errorf("window %s: the layout is not read: %w", fields[0], err)
+				}
+				w.Tree = &tree
 			}
 		}
 		st.Windows = append(st.Windows, w)

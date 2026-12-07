@@ -337,6 +337,9 @@ func (m *Manager) Describe(name string) string {
 	if h.version != "" && !h.gmux {
 		parts = append(parts, "tmux "+h.version)
 	}
+	if h.gmux && h.cfg.auto() {
+		parts = append(parts, "gmux")
+	}
 	if h.packed {
 		parts = append(parts, "zstd")
 	}
@@ -363,8 +366,11 @@ func reachedBy(cfg Host) string {
 	case "command":
 		return strings.Join(t.Argv, " ")
 	case "local":
-		if cfg.Gmux {
+		switch {
+		case cfg.Gmux:
 			return "gmux on this machine"
+		case cfg.auto():
+			return "this machine"
 		}
 		return "tmux on this machine"
 	default:

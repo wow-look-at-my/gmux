@@ -36,13 +36,13 @@ type binding struct {
 func (b binding) label() string { return b.key }
 
 var bindings = []binding{
-	{key: "c", action: "new-tab", help: "new tab in the pane"},
-	{key: "n", action: "step-tab:1", help: "next tab", repeat: true},
-	{key: "p", action: "step-tab:-1", help: "previous tab", repeat: true},
+	{key: "c", action: "new-window", help: "new tab"},
+	{key: "n", action: "step-window:1", help: "next tab", repeat: true},
+	{key: "p", action: "step-window:-1", help: "previous tab", repeat: true},
 	{key: "1-9, 0", help: "tab by number, 0 for the tenth"},
-	{key: "C", action: "new-window", help: "new window"},
-	{key: "N", action: "step-window:1", help: "next window", repeat: true},
-	{key: "P", action: "step-window:-1", help: "previous window", repeat: true},
+	{key: "C", action: "new-tab", help: "new tab inside this pane"},
+	{key: "N", action: "step-tab:1", help: "next tab inside this pane", repeat: true},
+	{key: "P", action: "step-tab:-1", help: "previous tab inside this pane", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
@@ -128,19 +128,13 @@ func (c *Client) act(p *tml.Program, action string) {
 	if c.anchored {
 		where = under(c.anchorX, c.anchorY)
 	}
-	if then, ok := c.actRow(name, arg); ok {
-		if then != "" {
-			c.act(p, then)
-		}
-		return
-	}
 	switch name {
 	case "new-window":
 		c.report(p, c.mux.NewWindow(s, mux.Spawn{}))
 	case "select-window":
 		c.mux.SelectWindow(s, number(arg))
 	case "step-window":
-		c.stepWindow(number(arg))
+		c.mux.StepWindow(s, number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
 	case "kill-window", "really-kill-window":
@@ -152,6 +146,9 @@ func (c *Client) act(p *tml.Program, action string) {
 			break
 		}
 		c.mux.KillWindow(s, index)
+	case "move-session":
+		step, id, _ := strings.Cut(arg, ":")
+		c.stepSession(c.named(id), number(step))
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))
@@ -255,23 +252,24 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.show(next)
 		}
 	case "new-session":
-		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-barRows)})
+		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-c.bars()), Like: c.session})
 		if c.report(p, err) {
 			c.show(next)
 		}
 	case "pane-menu":
 		c.paneMenu(where)
 	case "kill-session":
-		c.mux.KillSession(c.session)
+		if ending := c.named(arg); ending != nil {
+			c.mux.KillSession(ending)
+		}
 	case "stop-server":
 		if c.stopServer != nil {
 			c.stopServer(arg == "keep")
 		}
 	case "rename-session":
-		info, _ := c.mux.Info(c.session)
-		c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
-			c.report(p, c.mux.RenameSession(c.session, value))
-		})
+		if renamed := c.named(arg); renamed != nil {
+			c.renameSession(renamed)
+		}
 	case "detach":
 		c.quit(p, Detached)
 	case "fit-session":
@@ -286,6 +284,17 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	default:
 		c.actHost(p, name, arg, where)
 	}
+}
+
+// renameSession opens the prompt that renames a session, with its name in the field.
+func (c *Client) renameSession(s *mux.Session) {
+	info, ok := c.mux.Info(s)
+	if !ok {
+		return
+	}
+	c.openPrompt("rename session", info.Name, func(p *tml.Program, value string) {
+		c.report(p, c.mux.RenameSession(s, value))
+	})
 }
 
 // renameWindow asks for a new name for a window: the given by number, else

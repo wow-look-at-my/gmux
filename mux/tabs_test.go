@@ -32,17 +32,33 @@ func tabsOf(m *Mux, s *Session) (places [][]*Pane, shown []*Pane) {
 	return places, shown
 }
 
-func TestAPaneKeepsARowForItsTabs(t *testing.T) {
+func TestAPaneKeepsARowForItsTabsOnlyWhileItHasSeveral(t *testing.T) {
 	m := newTabbedMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
 	first := m.ActivePane(s)
 	view := m.View(s)
-	assert.Equal(t, 1, view.TabRows)
+	assert.Equal(t, 1, view.TabRows, "the window still says how many rows a row of tabs takes")
 	assert.Equal(t, 24, view.Panes[0].Rect.H, "the place takes the whole window")
-	assert.Equal(t, 23, first.Info().Rows, "and the terminal is a row shorter")
-	require.Len(t, view.Panes[0].Tabs, 1, "a pane alone in its place has one tab")
+	assert.Equal(t, 0, view.Panes[0].TabRows, "a pane alone in its place has no row of tabs")
+	assert.Equal(t, 24, first.Info().Rows, "and its terminal has every row of the place")
+	require.Len(t, view.Panes[0].Tabs, 1)
 	assert.Same(t, first, view.Panes[0].Tabs[0].Pane)
 	assert.True(t, view.Panes[0].Tabs[0].Shown)
+
+	// A second tab takes a row from both panes of the place.
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	second := m.ActivePane(s)
+	view = m.View(s)
+	assert.Equal(t, 1, view.Panes[0].TabRows)
+	assert.Equal(t, 23, second.Info().Rows)
+	assert.Equal(t, 23, first.Info().Rows)
+
+	// The pane alone again gets the row back.
+	m.ClosePane(second)
+	require.Eventually(t, func() bool { return len(m.View(s).Panes[0].Tabs) == 1 }, wait, 5*time.Millisecond)
+	assert.Equal(t, 0, m.View(s).Panes[0].TabRows)
+	require.Eventually(t, func() bool { return first.Info().Rows == 24 }, wait, 5*time.Millisecond,
+		"the last pane of the place has %d rows, want 24", first.Info().Rows)
 }
 
 func TestANewTabSharesThePlaceOfItsPane(t *testing.T) {
@@ -80,12 +96,14 @@ func TestANewTabSharesThePlaceOfItsPane(t *testing.T) {
 	places, _ = tabsOf(m, s)
 	assert.Equal(t, []*Pane{first, third, second}, places[0])
 
-	// A split leaves the tabs with their place.
+	// A split divides the pane in focus, inside its tab: the row keeps its tabs, and that tab holds both halves.
 	require.NoError(t, m.Split(s, layout.Columns, Spawn{}))
-	places, _ = tabsOf(m, s)
-	require.Len(t, places, 2)
-	assert.Len(t, places[0], 3)
-	assert.Len(t, places[1], 1)
+	view := m.View(s)
+	require.Len(t, view.Panes, 2)
+	require.Len(t, view.Bars, 1)
+	require.Len(t, view.Bars[0].Tabs, 3)
+	assert.Equal(t, 2, view.Bars[0].Tabs[1].Panes)
+	assert.Equal(t, 80, view.Bars[0].Rect.W, "the row of tabs is over both halves")
 	m.StepPane(s, 1)
 	assert.Same(t, third, m.ActivePane(s), "a step through the panes goes to the pane a place shows")
 }
@@ -236,8 +254,9 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	m.StepTab(s, -1)
 	state := m.Save()
 	require.Len(t, state.Sessions, 1)
-	require.Len(t, state.Sessions[0].Windows[0].Stacks, 1)
-	assert.Len(t, state.Sessions[0].Windows[0].Stacks[0].Tabs, 3)
+	require.Empty(t, state.Sessions[0].Windows[0].Stacks, "the layout holds the tabs")
+	require.Len(t, state.Sessions[0].Windows[0].Layout.Tabs, 3)
+	assert.NotNil(t, state.Sessions[0].Windows[0].Layout.Tabs[2].A, "the tab that was split holds both halves")
 	assert.Len(t, state.Sessions[0].Windows[0].Panes, 4)
 
 	next := New(Config{Shell: "/bin/sh", Scrollback: 100, Hosts: &keyedHosts{}, TabRows: 1})
@@ -248,12 +267,14 @@ func TestTabsAreSavedAndComeBack(t *testing.T) {
 	back, err := next.Find("work")
 	require.NoError(t, err)
 	view := next.View(back)
-	require.Len(t, view.Panes, 2, "the places come back as they were")
-	require.Len(t, view.Panes[0].Tabs, 3)
-	assert.True(t, view.Panes[0].Tabs[1].Shown, "the tab that showed shows again")
-	assert.Equal(t, "box", view.Panes[0].Tabs[0].Pane.Info().Host)
-	assert.Equal(t, "", view.Panes[0].Tabs[2].Pane.Info().Host)
-	assert.Len(t, view.Panes[1].Tabs, 1)
+	require.Len(t, view.Bars, 1, "the row of tabs comes back as it was")
+	tabs := view.Bars[0].Tabs
+	require.Len(t, tabs, 3)
+	assert.True(t, tabs[1].Shown, "the tab that showed shows again")
+	assert.Equal(t, "box", tabs[0].Pane.Info().Host)
+	assert.Equal(t, 2, tabs[2].Panes, "the tab that was split holds both of its panes")
+	assert.Equal(t, "", tabs[2].Pane.Info().Host)
+	require.Len(t, view.Panes, 1)
 }
 
 // tabbedSide is the authority of a mirror of a gmux host, which has tabs.

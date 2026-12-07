@@ -40,11 +40,11 @@ func TestTheSessionMenuListsTheSessionsOfTheHostsThatAreUp(t *testing.T) {
 	assert.Equal(t, "web", info.Host)
 	assert.Equal(t, "work", info.Target)
 
-	// The session cell names the host.
-	windows, _ := r.bars()
-	assert.Contains(t, windows, "work @web")
+	// The session cell names the host, and the row under it the session.
+	assert.Contains(t, r.groupRow(), " web ")
+	assert.Contains(t, r.lines()[1], " work ", "the row of the host has a tab for the session")
 	tip, _ := r.tooltip("session")
-	assert.Equal(t, "This session runs on web. Click for the list of sessions", tip)
+	assert.Equal(t, "The sessions of web. Click for the list of sessions. Drag the cell along the row to move the session", tip)
 
 	// The mirror's own line has the tag, and the session it shows is not listed again.
 	r.keys(prefixKey, "s")
