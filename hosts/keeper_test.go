@@ -110,6 +110,45 @@ func TestAHostThatDoesNotAnswerSaysWhy(t *testing.T) {
 	assert.Empty(t, manager.Status())
 }
 
+<<<<<<< HEAD
+=======
+// olderGmux is a host whose gmux is from before `session list --names`. plain is what its plain listing does.
+func olderGmux(t *testing.T, plain string) *Manager {
+	t.Helper()
+	script := `case "$*" in
+*--names*) echo "Error: unknown flag: --names" >&2; exit 1 ;;
+"session list") ` + plain + ` ;;
+*) echo "unexpected: $*" >&2; exit 2 ;;
+esac`
+	manager := New(Options{
+		Registry: func() (Registry, error) {
+			return Registry{Hosts: []Host{{Name: "old", Kind: "local", Gmux: true, Tmux: []string{"sh", "-c", script, "sh"}}}}, nil
+		},
+		Owner: "one", Logf: t.Logf,
+	})
+	t.Cleanup(func() { manager.Shutdown(time.Second) })
+	return manager
+}
+
+func TestAHostWithAnOlderGmuxStillListsItsSessions(t *testing.T) {
+	manager := olderGmux(t, `echo "work: 2 windows (created Thu Dec  3 10:00:00 2026) [80x24]"
+echo "odd: name: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached)"`)
+	names, err := manager.Sessions("old")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work", "odd: name"}, names, "the names come from the plain listing of a gmux with no --names")
+	require.NoError(t, manager.Connect("old"), "and the host answers a connect")
+
+	none := olderGmux(t, `echo "Error: no server is running" >&2; exit 1`)
+	names, err = none.Sessions("old")
+	require.NoError(t, err, "an older gmux that runs no server has no sessions")
+	assert.Empty(t, names)
+
+	broken := olderGmux(t, `echo "Error: the disk is full" >&2; exit 1`)
+	_, err = broken.Sessions("old")
+	assert.ErrorContains(t, err, "the disk is full")
+}
+
+>>>>>>> origin/master
 func TestTheKeeperSessionLastsWhileAProgramRuns(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

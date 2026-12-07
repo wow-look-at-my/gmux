@@ -204,29 +204,29 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sh ×  2:sh ×  3:sh × "
+			- " 1:sh ×  2:sh ×  3:sh × "
 			- "MEM "
 
-	- desc: the cell after a pane's tabs adds a tab, a click on a tab shows it, and its close cell closes it
+	- desc: a pane alone has no row of tabs, the key adds a tab, the cell after the tabs adds one, a click on a tab shows it, and its close cell closes it
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_tabs'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "tabs: 2\nthe first tab shows: 1\ntabs: 1"
+			- "row of tabs: 0\ntabs: 3\nthe first tab shows: 1\ntabs: 2\nrow of tabs: 0"
 
-	- desc: a tab let go on the right of its pane takes that half as a pane of its own
+	- desc: a tab let go on the right of its pane takes that half as a pane of its own, and neither pane has a row of tabs
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_drags_to_a_side'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "panes side by side: 38×20\neach has its tabs: 1"
+			- "panes side by side: 38×21\nrows of tabs: 0"
 
-	- desc: the window row is the first row of the screen, and the information row the last
+	- desc: the group row is the first row of the screen, the window row the second, and the information row the last
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene bars_at_both_ends'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "top: 1\nbottom: 1"
+			- "top: 1\nwindows: 1\nbottom: 1"
 
 	- desc: the close cell of a tab closes that tab's window, and each tab has one
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tab_closes_its_window'
@@ -235,19 +235,19 @@ tests:
 		stdout:
 			- "close cells: 3\nclose cells: 2\nthe tab beside it stays: 1"
 
-	- desc: the cell at the right end of the window row detaches, and the session keeps running
+	- desc: the cell at the right end of the group row detaches, and the session keeps running
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene detach_cell_leaves_the_session'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "1\ndemo: 1 windows (created "
 
-	- desc: the menu of the window row splits the window under a program that takes the pointer
+	- desc: the menu of the group row splits the window under a program that takes the pointer
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene menu_splits_under_a_program_with_the_pointer'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "pane menu: 0\nsplit: 38×20"
+			- "pane menu: 0\nsplit: 38×21"
 
 	- desc: a cell of the window row shows its tooltip after the pointer rests on it, and a move takes it away
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene tooltip_after_a_rest'
@@ -263,12 +263,12 @@ tests:
 		stdout:
 			- "1\n1"
 
-	- desc: the menu of the window row splits and closes panes and opens the help, and the zoom cell zooms
+	- desc: the menu of the group row splits and closes panes and opens the help, and the zoom cell zooms
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene window_buttons'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "zoom cell with one pane: 0\nright 38×20\nbelow 38×9\nzoomed 78×20\nclosed 38×20\n1"
+			- "zoom cell with one pane: 0\nright 38×21\nbelow 38×10\nzoomed 78×21\nclosed 38×21\n1"
 
 	- desc: the wheel over the tabs turns through the windows
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene wheel_turns_windows'
@@ -282,7 +282,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- "≡  demo "
+			- " 1:sh × "
 		"!stdout":
 			- "2:sh"
 
@@ -291,7 +291,7 @@ tests:
 	  exit: 0
 	  outputs:
 		stdout:
-			- " demo  1:sleep ×  2:sh × "
+			- " 1:sleep ×  2:sh × "
 
 	- desc: a right click in the window opens a menu as wide as its longest line
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene pane_menu_fits'
@@ -442,12 +442,30 @@ tests:
 		stdout:
 			- "during gmux proj \nafter proj \n"
 
+<<<<<<< HEAD
 	- desc: host mirror reaches a host and shows every tmux session it has, each one time
+=======
+	- desc: host mirror reaches a host and shows every session it has, each one time
+>>>>>>> origin/master
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "logs\nproj\nagain\nshown 2\n"
+
+	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
+	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && until far pane capture -t work | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host mirror far && echo again'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work\nlogs\nlogs\nwork\nthe gmux there got it\nagain\n"
+
+	- desc: a program started on a host nobody described is kept by the gmux there
+	  cmd: dats/with-socket.sh 'farhost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && echo "far holds $("$work/gmux" -S "$work/far.sock" session list | grep -c "1 windows")" && listed "· connected ·" | grep -c "far · this machine · gmux · zstd · connected · 1 program" && echo "tmux holds $("$work/bin/tmux" list-sessions 2>/dev/null | grep -c .)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "far holds 1\n1\ntmux holds 0\n"
 
 	- desc: a mirror of a gmux session wraps a long line where that session does
 	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "printf %0100d 0; echo; echo wrapped-here; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" wrapped-here >/dev/null && echo inner && inner pane capture -t work | head -2 | awk "{print length(\$0)}" && echo mirror && gmux pane capture -t "$name" | head -2 | awk "{print length(\$0)}"'

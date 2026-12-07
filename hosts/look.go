@@ -8,6 +8,10 @@ import (
 	"errors"
 	"fmt"
 	"os"
+<<<<<<< HEAD
+=======
+	"regexp"
+>>>>>>> origin/master
 	"strings"
 	"time"
 
@@ -39,9 +43,19 @@ func (m *Manager) lookHost(name string) (Host, error) {
 
 // look runs one command on a host, and waits at most wait for it.
 func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceError) {
+<<<<<<< HEAD
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	argv := append(append([]string(nil), cfg.tmux()...), remote...)
+=======
+	return once(cfg, wait, append(append([]string(nil), cfg.tmux()...), remote...))
+}
+
+// once runs one argv on a host, and waits at most wait for it.
+func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
+	ctx, cancel := context.WithTimeout(context.Background(), wait)
+	defer cancel()
+>>>>>>> origin/master
 	out, err := cfg.Transport().Once(ctx, argv, "")
 	if err == nil {
 		return out, nil
@@ -68,19 +82,41 @@ func noServer(stderr string) bool {
 		strings.Contains(stderr, "error connecting to") && strings.Contains(stderr, "No such file or directory")
 }
 
+<<<<<<< HEAD
 // Sessions lists the tmux sessions on a host, but for the gmux keeps its own
 // programs in. It asks once through the host's transport, starts no keeper
 // and makes no session there. A host whose tmux runs no server has none.
+=======
+// Sessions lists the sessions on a host, those of its gmux and those of its
+// tmux, but for the gmux keeps its own programs in. It asks once through the
+// host's transport, starts no keeper and makes no session there. A host that
+// runs no server has none.
+>>>>>>> origin/master
 func (m *Manager) Sessions(name string) ([]string, error) {
 	cfg, err := m.lookHost(name)
 	if err != nil {
 		return nil, err
 	}
+<<<<<<< HEAD
+=======
+	if cfg.auto() {
+		out, failed := once(cfg, sessionsWait, autoSessions())
+		// A tmux with no server has no sessions, and the gmux there listed its own before it.
+		if failed != nil && !noServer(failed.Stderr) {
+			return nil, lookError(name, failed)
+		}
+		return autoNames(out, cfg.session()), nil
+	}
+>>>>>>> origin/master
 	var out string
 	var failed *link.OnceError
 	if cfg.Gmux {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
+<<<<<<< HEAD
 		out, failed = look(cfg, sessionsWait, "session", "list", "--names")
+=======
+		out, failed = gmuxNames(cfg)
+>>>>>>> origin/master
 	} else {
 		out, failed = look(cfg, sessionsWait, "list-sessions", "-F", "#{session_name}")
 		if failed != nil && noServer(failed.Stderr) {
@@ -99,18 +135,68 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 	return names, nil
 }
 
+<<<<<<< HEAD
 // probe checks that a host answers, and that its tmux is one gmux speaks to. It makes nothing there.
 func probe(cfg Host) error {
 	if cfg.Gmux {
 		if _, failed := look(cfg, sessionsWait, "session", "list", "--names"); failed != nil {
+=======
+// listed is the line of a session in the plain listing of a gmux: its name, then how many windows it has.
+var listed = regexp.MustCompile(`^(.*): \d+ windows \(created `)
+
+// gmuxNames asks the gmux of a host for the names of the sessions a user made there, a line each. A gmux that
+// runs no server has none. A gmux from before the flag that prints names is asked for its plain listing, which
+// starts no server either. The names are read from that.
+func gmuxNames(cfg Host) (string, *link.OnceError) {
+	out, failed := look(cfg, sessionsWait, "session", "list", "--names")
+	if failed == nil || !strings.Contains(failed.Stderr, "unknown flag") {
+		return out, failed
+	}
+	out, failed = look(cfg, sessionsWait, "session", "list")
+	if failed != nil {
+		if strings.Contains(failed.Stderr, "no server is running") {
+			return "", nil
+		}
+		return "", failed
+	}
+	var names []string
+	for _, line := range strings.Split(out, "\n") {
+		if found := listed.FindStringSubmatch(line); found != nil {
+			names = append(names, found[1])
+		}
+	}
+	return strings.Join(names, "\n"), nil
+}
+
+// probe checks that a host answers, and that it has a gmux or a tmux gmux speaks to. It makes nothing there.
+func probe(cfg Host) error {
+	if cfg.Gmux {
+		if _, failed := gmuxNames(cfg); failed != nil {
+>>>>>>> origin/master
 			return lookError(cfg.Name, failed)
 		}
 		return nil
 	}
+<<<<<<< HEAD
 	out, failed := look(cfg, sessionsWait, "-V")
 	if failed != nil {
 		return lookError(cfg.Name, failed)
 	}
+=======
+	var out string
+	var failed *link.OnceError
+	if cfg.auto() {
+		out, failed = once(cfg, sessionsWait, autoProbe())
+	} else {
+		out, failed = look(cfg, sessionsWait, "-V")
+	}
+	if failed != nil {
+		return lookError(cfg.Name, failed)
+	}
+	if cfg.auto() && strings.TrimSpace(out) == "gmux" {
+		return nil
+	}
+>>>>>>> origin/master
 	version, ok := strings.CutPrefix(strings.TrimSpace(out), "tmux ")
 	if !ok {
 		return fmt.Errorf("%s did not say a tmux version: %q", cfg.Name, strings.TrimSpace(out))
@@ -127,7 +213,17 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	if cfg.Gmux {
 		return false, nil
 	}
+<<<<<<< HEAD
 	out, failed := look(cfg, sessionsWait, "list-windows", "-t", "="+cfg.session(), "-F", "#{"+tagOption+"}")
+=======
+	var out string
+	var failed *link.OnceError
+	if cfg.auto() {
+		out, failed = once(cfg, sessionsWait, autoWindows(cfg.session()))
+	} else {
+		out, failed = look(cfg, sessionsWait, "list-windows", "-t", "="+cfg.session(), "-F", "#{"+tagOption+"}")
+	}
+>>>>>>> origin/master
 	if failed != nil {
 		if noServer(failed.Stderr) || strings.Contains(failed.Stderr, "can't find session") {
 			return false, nil
@@ -160,7 +256,16 @@ func unanchor(cfg Host, id string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
+<<<<<<< HEAD
 	_, failed := look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+=======
+	var failed *link.OnceError
+	if cfg.auto() {
+		_, failed = once(cfg, wait, autoUnanchor(target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
+	} else {
+		_, failed = look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	}
+>>>>>>> origin/master
 	if failed != nil && !noServer(failed.Stderr) {
 		return lookError(cfg.Name, failed)
 	}
