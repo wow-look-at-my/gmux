@@ -94,12 +94,8 @@ func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 
 // Command runs tmux on the host in control mode, in gmux's session. A session that does not exist yet starts with
 // an anchor window: a tmux client that only waits. The session outlives a program that ends while another starts.
-<<<<<<< HEAD
-// A keeper runs only while this server keeps a program on the host, and its end takes the session away.
-=======
 // A keeper runs only while this server keeps a program on the host, and its end takes the session away. A host
 // whose user named no command picks for itself: its gmux when it has one, else its tmux.
->>>>>>> origin/master
 func (h *host) Command() []string {
 	if h.cfg.auto() {
 		if h.mirror != nil {

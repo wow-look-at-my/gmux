@@ -110,8 +110,6 @@ func TestAHostThatDoesNotAnswerSaysWhy(t *testing.T) {
 	assert.Empty(t, manager.Status())
 }
 
-<<<<<<< HEAD
-=======
 // olderGmux is a host whose gmux is from before `session list --names`. plain is what its plain listing does.
 func olderGmux(t *testing.T, plain string) *Manager {
 	t.Helper()
@@ -148,7 +146,6 @@ echo "odd: name: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached)
 	assert.ErrorContains(t, err, "the disk is full")
 }
 
->>>>>>> origin/master
 func TestTheKeeperSessionLastsWhileAProgramRuns(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

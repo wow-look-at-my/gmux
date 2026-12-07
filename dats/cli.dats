@@ -442,11 +442,7 @@ tests:
 		stdout:
 			- "during gmux proj \nafter proj \n"
 
-<<<<<<< HEAD
-	- desc: host mirror reaches a host and shows every tmux session it has, each one time
-=======
 	- desc: host mirror reaches a host and shows every session it has, each one time
->>>>>>> origin/master
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'
 	  exit: 0
 	  outputs:

@@ -67,8 +67,6 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
 - `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
 - A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
-<<<<<<< HEAD
-=======
 
 ## What a host runs
 
@@ -86,7 +84,6 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 - The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).
 - `Gmux` in an entry forces the gmux, and `Tmux` names the command. Such a host runs that command with no `sh`.
 - ssh gets `Compression=no` only for a host with `Gmux` set.
->>>>>>> origin/master
 
 ## gmux on both ends
 
