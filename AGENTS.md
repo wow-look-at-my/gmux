@@ -49,7 +49,9 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
 - Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
-- The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
+- The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A session that shows a session of a host has the host row between the group row and the window row (`Client.top`, `ui/hostrow.go`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `Client.top` before it reaches a pane.
+- The sessions that show a session of one host share one cell of the group row, at the place of the first. The host row has a tab for each of them. The cell shows the one this client showed last.
+- A right click on the empty group row, or on the cell that makes a session, opens the menu of the row (`Client.rowMenu`). This covers a new session, and a line to connect to each host. A right click on the cell of another session opens that session's menu (`Client.groupMenu`).
 - The bars never give a click to a pane's program. The menu of the group row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
 - A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
 - A line that opens a submenu ends in no `…`. A line that asks for more in a prompt or a form ends in `…`.

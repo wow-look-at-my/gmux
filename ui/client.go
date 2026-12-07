@@ -18,7 +18,8 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// The bars: the window row over the window area, and the information row under it.
+// The bars of a session of this machine: the group row and the window row
+// over the window area, and the information row under it.
 const (
 	topRows    = 2
 	bottomRows = 1
@@ -106,6 +107,8 @@ type Client struct {
 	anchored         bool
 	// menu is the open menu and the submenus open from it, or nil.
 	menu *tml.Cascade
+	// lastOn is the session of each host that this client showed last, by its id.
+	lastOn map[string]int
 	// remote is the sessions of each host that is up, as the host last listed them.
 	remote map[string][]string
 	// remoteMenu is the open menu that lists the sessions of other hosts, and reopen opens it again with fresh lines.
@@ -271,13 +274,19 @@ func (c *Client) show(s *mux.Session) {
 	c.session = s
 	c.paceMu.Unlock()
 	c.mux.Detach(old, c.id)
+	if host := c.shownHost(); host != "" {
+		if c.lastOn == nil {
+			c.lastOn = map[string]int{}
+		}
+		c.lastOn[host] = s.ID
+	}
 	c.attach()
 }
 
 // attach tells the session how much room this client has for its windows.
 func (c *Client) attach() {
-	if c.width > 0 && c.height > barRows {
-		c.mux.Attach(c.session, c.id, c.width, c.height-barRows)
+	if c.width > 0 && c.height > c.bars() {
+		c.mux.Attach(c.session, c.id, c.width, c.height-c.bars())
 	}
 }
 

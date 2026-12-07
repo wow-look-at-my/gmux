@@ -84,7 +84,8 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 	}
 	if cfg.auto() {
 		out, failed := once(cfg, sessionsWait, autoSessions())
-		if failed != nil {
+		// A tmux with no server has no sessions, and the gmux there listed its own before it.
+		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
 		}
 		return autoNames(out, cfg.session()), nil
@@ -215,7 +216,12 @@ func unanchor(cfg Host, id string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
-	_, failed := look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	var failed *link.OnceError
+	if cfg.auto() {
+		_, failed = once(cfg, wait, autoUnanchor(target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
+	} else {
+		_, failed = look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	}
 	if failed != nil && !noServer(failed.Stderr) {
 		return lookError(cfg.Name, failed)
 	}

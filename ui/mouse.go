@@ -94,7 +94,7 @@ func (c *Client) mouse(p *tml.Program, event tml.Mouse) bool {
 	// The pane under the pointer is set again below, by the event that is over one.
 	c.pointed = nil
 	if c.drag.kind != dragNone && event.Action != input.Press {
-		return c.dragging(p, inWindow(event))
+		return c.dragging(p, c.inWindow(event))
 	}
 	c.drag = drag{}
 	if c.overlay() != "" {
@@ -103,7 +103,7 @@ func (c *Client) mouse(p *tml.Program, event tml.Mouse) bool {
 	if c.statsOpen && c.hit(event.X, event.Y) == statsID {
 		return c.statsMouse(p, event)
 	}
-	if event.Y < topRows || event.Y >= c.height-bottomRows {
+	if event.Y < c.top() || event.Y >= c.height-bottomRows {
 		return c.barMouse(p, event)
 	}
 	if over := c.hit(event.X, event.Y); onPaneBar(over) {
@@ -114,13 +114,13 @@ func (c *Client) mouse(p *tml.Program, event tml.Mouse) bool {
 		p.Unchanged()
 	}
 	c.hover = ""
-	c.windowMouse(p, inWindow(event))
+	c.windowMouse(p, c.inWindow(event))
 	return true
 }
 
 // inWindow is a pointer event with its row counted from the top of the window area, as the panes are.
-func inWindow(event tml.Mouse) tml.Mouse {
-	event.Y -= topRows
+func (c *Client) inWindow(event tml.Mouse) tml.Mouse {
+	event.Y -= c.top()
 	return event
 }
 
@@ -167,7 +167,7 @@ func (c *Client) barMouse(p *tml.Program, event tml.Mouse) bool {
 				c.renameSession(s)
 				return true
 			}
-			c.drag = drag{kind: dragGroup, index: s.ID, startX: event.X}
+			c.drag = drag{kind: dragGroup, index: c.lead(s).ID, startX: event.X}
 			return false
 		}
 	}
@@ -227,7 +227,7 @@ func (c *Client) dragging(p *tml.Program, event tml.Mouse) bool {
 	case dragFloat:
 		// A floating pane let go on the tab of another window moves to that window.
 		if release && event.Y < 0 {
-			if index, ok := tabIndex(c.hit(event.X, event.Y+topRows)); ok && index != c.activeWindow() {
+			if index, ok := tabIndex(c.hit(event.X, event.Y+c.top())); ok && index != c.activeWindow() {
 				c.report(p, c.mux.MovePane(d.pane, c.session, index))
 				break
 			}
@@ -314,7 +314,7 @@ func (c *Client) movingTab(p *tml.Program, event tml.Mouse) bool {
 			c.report(p, c.mux.NestWindow(c.session, from, to.target, to.place, to.index))
 		}
 	case event.Y < -1:
-		if s := c.groupAt(event.X, event.Y+topRows); s != nil {
+		if s := c.groupAt(event.X, event.Y+c.top()); s != nil {
 			c.report(p, c.mux.SendWindow(c.session, from, s))
 		}
 	default:
@@ -406,7 +406,7 @@ func (c *Client) floatMouse(p *tml.Program, view mux.WindowView, event tml.Mouse
 			}
 			c.drag = drag{kind: kind, pane: f.Pane, rect: r, startX: event.X, startY: event.Y, wide: wide, tall: tall}
 		case input.ButtonRight:
-			c.paneMenu(under(event.X, event.Y+topRows))
+			c.paneMenu(under(event.X, event.Y+c.top()))
 		}
 		return true
 	}
@@ -509,6 +509,6 @@ func (c *Client) press(p *tml.Program, pane *mux.Pane, rect layout.Rect, event t
 			c.paste(pane, c.clip)
 		}
 	case input.ButtonRight:
-		c.paneMenu(under(event.X, event.Y+topRows))
+		c.paneMenu(under(event.X, event.Y+c.top()))
 	}
 }

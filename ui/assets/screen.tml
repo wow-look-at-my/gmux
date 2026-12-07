@@ -4,6 +4,8 @@
 
 	<Property name="groups" type="record[]" default=""/>
 	<Property name="tabs" type="record[]" default=""/>
+	<Property name="hostTabs" type="record[]" default=""/>
+	<Property name="screenRows" type="string" default="1,0,1,*,1"/>
 	<Property name="actions" type="record[]" default=""/>
 	<Property name="paneBars" type="record[]" default=""/>
 
@@ -154,7 +156,7 @@
 
 	<Template>
 		<Canvas>
-			<Grid id="screen" columns="*" rows="1,1,*,1">
+			<Grid id="screen" columns="*" rows="{screenRows}">
 				<!-- The group row is the first: the menu, a cell for each session, and what the client itself does.
 				     The window row under it has a tab for each window of the session on screen. A click on
 				     either never goes to the program in a pane. -->
@@ -169,15 +171,20 @@
 						<Stack orientation="horizontal" itemsSource="{actions}" itemTemplate="Chip"/>
 					</Stack>
 				</Hit>
-				<Hit id="bar-windows" Grid.row="1" style="bar.tabs">
+				<!-- The row of a host: a tab for each session of the host whose session is on screen. It has no height for
+				     a session of this machine. -->
+				<Hit id="bar-host" Grid.row="1" style="bar.tabs">
+					<Stack orientation="horizontal" itemsSource="{hostTabs}" itemTemplate="Chip"/>
+				</Hit>
+				<Hit id="bar-windows" Grid.row="2" style="bar.tabs">
 					<Stack orientation="horizontal" itemsSource="{tabs}" itemTemplate="Chip"/>
 				</Hit>
 
-				<Panes id="panes" Grid.row="2"/>
+				<Panes id="panes" Grid.row="3"/>
 
 				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
 				     the clock and the host longest. The directory's column is cut to the room there is. -->
-				<Grid id="bar-info" Grid.row="3" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
+				<Grid id="bar-info" Grid.row="4" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>
