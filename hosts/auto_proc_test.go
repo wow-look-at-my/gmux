@@ -52,6 +52,9 @@ func line(t *testing.T, path, tmpdir string, argv []string) string {
 // PATH cannot. program is in the command of the anchor window.
 func served(t *testing.T, dir, program string, tmux func(args ...string) (string, error)) {
 	t.Helper()
+	if _, err := os.Stat("/proc/net/unix"); err != nil {
+		t.Skip("only Linux names the program of a socket, and this machine has no /proc/net/unix")
+	}
 	path, _ := farPath(t, map[string]string{"tmux": notTmux})
 	m := autoManager(t, path)
 	t.Setenv("TMUX_TMPDIR", dir)
