@@ -18,8 +18,8 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// The bars of a session of this machine: the group row and the window row over the window area, and the information
-// row under it. A session that shows a session of a host has one row more (Client.top).
+// The bars of a session of this machine: the group row and the window row
+// over the window area, and the information row under it.
 const (
 	topRows    = 2
 	bottomRows = 1
