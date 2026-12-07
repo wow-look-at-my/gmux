@@ -147,7 +147,8 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillWindow(s, index)
 	case "move-session":
-		c.stepSession(number(arg))
+		step, id, _ := strings.Cut(arg, ":")
+		c.stepSession(c.named(id), number(step))
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))
@@ -251,20 +252,24 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.show(next)
 		}
 	case "new-session":
-		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-barRows), Like: c.session})
+		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-c.bars()), Like: c.session})
 		if c.report(p, err) {
 			c.show(next)
 		}
 	case "pane-menu":
 		c.paneMenu(where)
 	case "kill-session":
-		c.mux.KillSession(c.session)
+		if ending := c.named(arg); ending != nil {
+			c.mux.KillSession(ending)
+		}
 	case "stop-server":
 		if c.stopServer != nil {
 			c.stopServer(arg == "keep")
 		}
 	case "rename-session":
-		c.renameSession(c.session)
+		if renamed := c.named(arg); renamed != nil {
+			c.renameSession(renamed)
+		}
 	case "detach":
 		c.quit(p, Detached)
 	case "fit-session":

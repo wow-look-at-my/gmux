@@ -269,6 +269,7 @@ func (c *Client) Props() tml.Props {
 		props["gpu"] = sema.StringValue(bar.GPU)
 		c.statsProps(props)
 	}
+	c.hostRowProps(props)
 	c.overlayProps(props)
 	return props
 }
