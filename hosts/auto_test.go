@@ -17,7 +17,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 	t.Helper()
 	dir = t.TempDir()
 	said = filepath.Join(dir, "said")
-	for _, tool := range []string{"sh", "sed", "grep"} {
+	for _, tool := range []string{"sh", "sed", "grep", "id", "awk", "ls", "readlink"} {
 		path, err := exec.LookPath(tool)
 		require.NoError(t, err)
 		require.NoError(t, os.Symlink(path, filepath.Join(dir, tool)))
@@ -39,6 +39,8 @@ const (
 func autoManager(t *testing.T, path string) *Manager {
 	t.Helper()
 	t.Setenv("PATH", path)
+	// The default socket of tmux is in a directory with no server.
+	t.Setenv("TMUX_TMPDIR", t.TempDir())
 	return New(Options{
 		Registry: func() (Registry, error) { return Registry{Hosts: []Host{{Name: "far", Kind: "local"}}}, nil },
 		Owner:    "one", Logf: t.Logf,
@@ -76,7 +78,7 @@ func runs(t *testing.T, path, said string, argv []string) []string {
 	t.Helper()
 	require.NoError(t, os.RemoveAll(said))
 	cmd := exec.Command(filepath.Join(path, argv[0]), argv[1:]...)
-	cmd.Env = []string{"PATH=" + path}
+	cmd.Env = []string{"PATH=" + path, "TMUX_TMPDIR=" + t.TempDir()}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	data, err := os.ReadFile(said)
@@ -105,6 +107,38 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 	onlyTmux, said := farPath(t, map[string]string{"tmux": farTmux})
 	assert.Equal(t, []string{"tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor"}, runs(t, onlyTmux, said, keeper))
 	assert.Equal(t, []string{"tmux -u -C attach-session -t =logs"}, runs(t, onlyTmux, said, mirror("logs")))
+}
+
+func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
+	lines := map[string][]string{
+		"keeper": autoKeeper("gmux"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe(),
+		"windows": autoWindows("gmux"), "unanchor": autoUnanchor("=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
+	}
+	for name, argv := range lines {
+		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)
+		assert.NotContains(t, argv[2], "\n", "%s: a login shell that is csh ends the command at a line break", name)
+		assert.NotContains(t, argv[2], "!", "%s: a login shell that is csh reads its history at an exclamation mark", name)
+	}
+}
+
+func TestATmuxThatFailsIsAnErrorAndATmuxWithNoServerHasNoSessions(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	broken := `case "$1" in list-sessions) echo "server exited unexpectedly" >&2; exit 1;; esac`
+	idle := `case "$1" in list-sessions) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`
+
+	path, _ := farPath(t, map[string]string{"gmux": farGmux, "tmux": broken})
+	_, err := autoManager(t, path).Sessions("far")
+	require.ErrorContains(t, err, "server exited unexpectedly", "a tmux that fails is not a tmux with no sessions")
+
+	path, _ = farPath(t, map[string]string{"tmux": idle})
+	names, err := autoManager(t, path).Sessions("far")
+	require.NoError(t, err)
+	assert.Empty(t, names)
+
+	path, _ = farPath(t, map[string]string{"gmux": farGmux, "tmux": idle})
+	names, err = autoManager(t, path).Sessions("far")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work", "both"}, names, "the gmux there still lists its own")
 }
 
 func TestAHostWithACommandOfItsOwnRunsThatCommand(t *testing.T) {
