@@ -72,8 +72,7 @@ func autoSessions() []string {
 		`test -n "$found" || { echo "the host has no gmux and no tmux on its PATH" >&2; exit 127; }`)
 }
 
-// autoProbe prints gmux on a host with a gmux, else the version of its tmux. An older tmux says the name it was
-// started by before its version, so the line says tmux there.
+// autoProbe prints gmux on a host with a gmux, else the version of its tmux.
 func autoProbe() []string {
 	return sh("if " + hasGmux + "; then echo gmux; else " + tmuxBin + needTmux + `v=$("$t" -V) || exit $?; echo "tmux ${v#* }"; fi`)
 }
