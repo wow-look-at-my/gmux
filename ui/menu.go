@@ -126,6 +126,9 @@ func (c *Client) mainItems() []menuItem {
 		submenu("Tab", c.tabItems()),
 		submenu("Session", c.sessionItems()),
 	}
+	if rang := c.alertItems(); len(rang) > 0 {
+		items = append(items, submenu("Rang for you", rang))
+	}
 	if c.hosts != nil {
 		items = append(items, submenu("Hosts", c.hostsItems()))
 	}
@@ -231,6 +234,9 @@ func (c *Client) sessionItems() []menuItem {
 	for _, info := range c.mux.List() {
 		label, _ := sessionLabel(info)
 		label += "  " + strconv.Itoa(len(info.Windows)) + " win"
+		if mark := sessionNeed(info).mark(); mark != "" {
+			label += " " + mark
+		}
 		if info.ID == c.session.ID {
 			label = "● " + label
 		} else {

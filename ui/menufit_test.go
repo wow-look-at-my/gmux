@@ -33,11 +33,15 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	r.mux.FocusPane(r.session, pane)
 	r.mux.SetTyping(pane, true)
 	r.client.clip = "copied"
+	rang := r.ringer("build")
+	r.eventually(func() bool { info, _ := r.mux.Info(rang); return sessionNeed(info) == needAlert }, "the session never rang")
 
 	r.clickOn(idMainMenu)
-	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Hosts", "Keyboard shortcuts", "Stop gmux"}, r.menuLabels())
+	assert.Equal(t, []string{
+		"Window", "Pane", "Tab", "Session", "Rang for you", "Hosts", "Keyboard shortcuts", "Stop gmux",
+	}, r.menuLabels())
 	r.whole("main menu")
-	for _, line := range []string{"Window", "Tab", "Session", "Hosts", "Stop gmux"} {
+	for _, line := range []string{"Window", "Tab", "Session", "Rang for you", "Hosts", "Stop gmux"} {
 		r.pick(line)
 		r.whole("submenu of " + line)
 	}

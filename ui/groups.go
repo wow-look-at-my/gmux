@@ -45,7 +45,7 @@ func (c *Client) groups(room int) []chip {
 		label, tip := sessionLabel(info)
 		on := info.ID == c.session.ID
 		// The sessions of a host have one cell, at the place of the first. The row under this has a tab for each.
-		to := info.ID
+		to, asks := info.ID, sessionNeed(info)
 		if info.Host != "" {
 			if hosts.Contains(info.Host) {
 				continue
@@ -53,7 +53,12 @@ func (c *Client) groups(room int) []chip {
 			hosts.Add(info.Host)
 			label, on = info.Host, info.Host == shown
 			tip = "The sessions of " + info.Host + ". Click for the list of sessions"
-			to = c.lastShown(info.Host, c.onHostOf(info.Host))
+			of := c.onHostOf(info.Host)
+			to = c.lastShown(info.Host, of)
+			// The cell of a host asks for the most that a session of the host asks for.
+			for _, other := range of {
+				asks = max(asks, sessionNeed(other))
+			}
 		}
 		cell := chip{id: idSession, action: "sessions", label: label, look: "chip.session", tip: tip}
 		if !on {
@@ -69,6 +74,9 @@ func (c *Client) groups(room int) []chip {
 				cell.look = "chip.group.target"
 			}
 			cell.tip = "The session " + label + ". Click to show it. Drop a tab here to move it to this session. Drag the cell along the row to move the session"
+			if cell.look == c.look(cell.id, "chip.group") {
+				cell = asking(cell, asks)
+			}
 		} else {
 			here = len(all)
 			cell.tip += ". Drag the cell along the row to move the session"

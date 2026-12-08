@@ -64,7 +64,7 @@ const (
 	Clipboard
 	// ClipboardAsk is a program in a pane asking what the clipboard holds.
 	ClipboardAsk
-	// Bell is a program in a pane ringing the bell.
+	// Bell is a program in a pane ringing the bell. Pane is the pane.
 	Bell
 	// Notify is a program in a pane asking for a notification. Title and Text carry it, and Pane is the pane.
 	Notify

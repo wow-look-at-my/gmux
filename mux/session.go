@@ -41,6 +41,8 @@ type Session struct {
 	mirror *mirror
 	// kept is set on a session a gmux on another host keeps a program in.
 	kept bool
+	// watched is set while a client shows the session. Output and bells that no client sees mark their windows.
+	watched atomic.Bool
 }
 
 // Window is one screenful of panes.
@@ -213,9 +215,8 @@ func (m *Mux) show(s *Session, index int) {
 	for i, w := range s.windows {
 		w.setVisible(i == index)
 	}
+	// arrange takes the marks off the window when a client shows the session.
 	w := s.windows[index]
-	w.activity.Store(false)
-	w.bell.Store(false)
 	w.arrange()
 	// A pane that other windows show too fits the places now on screen.
 	for _, other := range s.windows {

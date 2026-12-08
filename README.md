@@ -60,6 +60,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
+- A bell or a notification you did not see marks its tab red with `!`, and new output marks it orange with `#`. The mark goes up to the session's cell, the cell of its host, and any `+N …` cell that hides it. `! N` on the first row counts the windows that rang. Click it or press `ctrl+b a` to go to the next one. "Rang for you" in the menu lists them.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -83,7 +84,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 gmux works with the terminal that shows it. [Ghostty](https://ghostty.org) (MIT) does all of this, and each part works alone on a terminal that does less.
 
 - The window takes the name of the pane in focus, and learns its directory, so a new tab of the terminal opens there.
-- A notification or a progress report from a program in a pane goes out to the terminal. So does the bell.
+- A notification or a progress report from a program in a pane goes out to the terminal. So does the bell, from any session.
 - A program that asks for the kitty keyboard protocol gets it: `shift+enter`, a distinct escape, keys that come up.
 - A pane hears when the terminal window gains or loses the focus.
 - The bars follow the terminal's light or dark scheme. `GMUX_THEME=light` or `GMUX_THEME=dark` fixes them.

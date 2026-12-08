@@ -129,7 +129,14 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			label += " [" + strconv.Itoa(tab.Panes) + "]"
 			tip = "A tab that holds several panes. Click to show it. Drag it to another pane, or to the bars for a window of its own"
 		}
-		style, mark := "tab", ""
+		style, mark, asks := "tab", "", needNone
+		switch {
+		case tab.Shown:
+		case tab.Bell:
+			asks = needAlert
+		case tab.Activity:
+			asks = needBusy
+		}
 		switch {
 		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.tab == tab.ID:
 			style = "tab.drag"
@@ -153,7 +160,7 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			closeTip = "Close this tab and end the program of each of its panes"
 		}
 		all = append(all, chip{
-			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip,
+			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip, need: asks,
 			close: closer{id: closeID, action: actKillTab + n, look: c.look(closeID, "close"), tip: closeTip},
 		})
 	}
@@ -451,7 +458,14 @@ func fitChips(all []chip, keep, room int, more func(hidden int) chip) []chip {
 	}
 	shown := append([]chip(nil), all[first:last+1]...)
 	if hidden := len(all) - len(shown); hidden > 0 {
-		shown = append(shown, more(hidden))
+		// The cell asks for the most that a cell behind it asks for, so nothing that rang hides.
+		most := needNone
+		for i, tab := range all {
+			if i < first || i > last {
+				most = max(most, tab.need)
+			}
+		}
+		shown = append(shown, asking(more(hidden), most))
 	}
 	return shown
 }
