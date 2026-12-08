@@ -39,7 +39,7 @@ func (w *panes) Measure(maxW, maxH int) (int, int) { return max(0, maxW), max(0,
 // paneStyles are the styles the window's own marks are drawn in. The theme holds their colours.
 type paneStyles struct {
 	border, active, fill, note cell.Style
-	// down is the note on a pane whose host is out of reach, and ask the note on one whose host waits for the user.
+	// down is the note on a pane whose host is down, and ask the note on one whose connection asks the user.
 	down, ask cell.Style
 	// typing is the mark on a pane that takes the keys typed into the others of its set.
 	typing, shared cell.Style
@@ -290,12 +290,12 @@ func (w *panes) cursor(c cell.Canvas, cursor vt.Cursor, active bool, top int) {
 	})
 }
 
-// linkNote says which host a pane's program is on, and how long it has been out of reach.
+// linkNote says which host a pane's program is on, how long it has been down, and why.
 func (w *panes) linkNote(link mux.LinkInfo) string {
 	if link.State == mux.LinkStarting {
 		return " " + link.Host + " · connecting "
 	}
-	note := " " + link.Host + " · out of reach " + elapsed(w.client.now().Sub(link.Since))
+	note := " " + link.Host + " · down " + elapsed(w.client.now().Sub(link.Since))
 	if link.Message != "" {
 		note += " · " + link.Message
 	}

@@ -41,7 +41,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 ## The link
 
 - The transport's stdin and stdout carry the protocol. Its stderr and its controlling terminal are a pty: the console. ssh's prompts show there. The pane draws the console while the link waits for the user.
-- A network failure retries forever at one fixed interval. Auth, Missing, Protocol and Unknown wait for the user: enter in the pane connects again.
+- Every failure retries forever at one fixed interval: Network, Auth, Missing, Protocol and Unknown. The pane shows the host as down, with the last failure's line, until an try knows more. Only a prompt on the console and a link the user disconnected wait for the user. Enter in the pane connects a disconnected link again.
 - Input while the link is down is dropped. Input before a new program starts waits for it.
 - The link learns that the transport exited from `waitid`, which leaves the leader unreaped while its group can still get a signal. A host that fails that call ends the try as Unknown: the link kills the group and names the error.
 

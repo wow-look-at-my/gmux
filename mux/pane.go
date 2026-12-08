@@ -516,6 +516,8 @@ type PaneInfo struct {
 	Link    LinkState
 	Since   time.Time
 	Message string
+	// Prompt is set while the connection asks the user something.
+	Prompt bool
 }
 
 // Info describes the pane from what the last Refresh read.
@@ -525,7 +527,7 @@ func (p *Pane) Info() PaneInfo {
 	info := PaneInfo{
 		ID: p.ID, Command: p.process.Name, Dir: p.process.Dir, Title: p.screen.Title(),
 		Cols: p.cols, Rows: p.rows, Offset: p.offset, History: p.screen.HistoryLen(),
-		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message,
+		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message, Prompt: p.link.Prompt,
 	}
 	info.Exit, info.Exited = p.screen.Exit()
 	info.Keyboard = p.screen.Modes().Keyboard

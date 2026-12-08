@@ -1,8 +1,8 @@
 // link.go holds the link: one connection to one host, kept alive.
 
 // Package link keeps one connection from this machine to one other host alive. A link runs a transport process,
-// hands its pipes to a protocol driver, shows its terminal as a console. It starts it again after a network
-// failure. It never repeats a sign-in by itself.
+// hands its pipes to a protocol driver, shows its terminal as a console. It starts it again after any failure, at
+// one fixed interval, until the user stops it.
 package link
 
 import (
@@ -27,8 +27,7 @@ const (
 	Idle       Phase = iota // not started, or stopped by the user
 	Connecting              // the transport runs and the other side has not answered.
 	Up
-	Retrying // a network failure; the link starts again by itself
-	Waiting  // the link waits for the user
+	Retrying // the last attempt failed; the link starts again by itself
 )
 
 // Failure is why a connection ended.
@@ -45,7 +44,8 @@ const (
 
 // State is what a link reports.
 type State struct {
-	Phase   Phase
+	Phase Phase
+	// Since is when the link came up, or went down. Attempts that fail one after another keep it.
 	Since   time.Time
 	Failure Failure
 	// Message is one short line for the user: the last line the transport wrote, or what the link did.
@@ -65,7 +65,7 @@ type Options struct {
 	Notify func(State)
 	// Wake is called when the console drew something. It must not block.
 	Wake func()
-	// Retry is the fixed time between starts after a network failure. Zero is DefaultRetry.
+	// Retry is the fixed time between starts after a failure. Zero is DefaultRetry.
 	Retry time.Duration
 	// Patience is how long a transport that wrote nothing may run before the other side answers. Zero is DefaultPatience.
 	Patience time.Duration
@@ -112,7 +112,7 @@ func New(o Options) *Link {
 	return l
 }
 
-// Connect starts the link, or starts it again at once when it waits or retries.
+// Connect starts the link, or starts it again at once when it retries.
 func (l *Link) Connect() {
 	l.mu.Lock()
 	defer l.unlock()
@@ -120,7 +120,7 @@ func (l *Link) Connect() {
 		return
 	}
 	switch l.state.Phase {
-	case Idle, Retrying, Waiting:
+	case Idle, Retrying:
 		l.startLocked()
 	}
 }
@@ -191,16 +191,21 @@ func (l *Link) unlock() {
 	l.mu.Unlock()
 }
 
-// startLocked starts a new attempt. The caller holds the lock.
+// startLocked starts a new attempt. An attempt after a failure keeps the failure's message and time. The caller
+// holds the lock.
 func (l *Link) startLocked() {
 	l.stopRetryLocked()
+	s := State{Phase: Connecting, Message: "connecting", EverUp: l.state.EverUp}
+	if l.state.Phase == Retrying {
+		s.Failure, s.Message, s.Since = l.state.Failure, l.state.Message, l.state.Since
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{
 		link: l, prev: l.last, ctx: ctx, cancel: cancel,
 		finished: make(chan struct{}), inSignal: make(chan struct{}, 1),
 	}
 	l.cur, l.last = a, a
-	l.setLocked(State{Phase: Connecting, Failure: l.state.Failure, Message: "connecting", EverUp: l.state.EverUp})
+	l.setLocked(s)
 	l.attempts.Add(1)
 	go a.run()
 }
@@ -223,7 +228,8 @@ func (l *Link) stopRetryLocked() {
 	l.retryGen++
 }
 
-// finish reports how an attempt ended, unless the link has moved on from it. A network failure arms the retry.
+// finish reports how an attempt ended, unless the link has moved on from it, and arms the retry. Every failure
+// class retries. Only Disconnect stops a link, and a prompt of the next attempt waits for the user.
 func (l *Link) finish(a *attempt, failure Failure, message string) {
 	l.mu.Lock()
 	defer l.unlock()
@@ -231,13 +237,14 @@ func (l *Link) finish(a *attempt, failure Failure, message string) {
 		return
 	}
 	l.cur = nil
-	s := State{Phase: Waiting, Failure: failure, Message: message, EverUp: l.state.EverUp}
-	if failure == Network {
-		s.Phase = Retrying
-		l.stopRetryLocked()
-		gen := l.retryGen
-		l.retry = time.AfterFunc(l.o.Retry, func() { l.retryFired(gen) })
+	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
+	if !a.up {
+		// The link was down before this attempt too.
+		s.Since = l.state.Since
 	}
+	l.stopRetryLocked()
+	gen := l.retryGen
+	l.retry = time.AfterFunc(l.o.Retry, func() { l.retryFired(gen) })
 	l.setLocked(s)
 }
 
@@ -299,8 +306,8 @@ func (l *Link) isUp(a *attempt) bool {
 	return a.up
 }
 
-// input types into the running transport's terminal. On a link that waits or is stopped, a carriage return or a
-// line feed connects again.
+// input types into the running transport's terminal. On a stopped link, a carriage return or a line feed connects
+// again.
 func (l *Link) input(b []byte) {
 	l.mu.Lock()
 	if l.closed {
@@ -312,10 +319,10 @@ func (l *Link) input(b []byte) {
 		l.mu.Unlock()
 		return
 	}
-	waiting := l.state.Phase == Waiting || l.state.Phase == Idle
+	stopped := l.state.Phase == Idle
 	l.mu.Unlock()
 	for _, c := range b {
-		if waiting && (c == '\r' || c == '\n') {
+		if stopped && (c == '\r' || c == '\n') {
 			l.Connect()
 			return
 		}
