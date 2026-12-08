@@ -43,6 +43,13 @@ func TestAControlSessionMirrorsASessionOfTheServer(t *testing.T) {
 	number, ok := tmuxctl.PaneID(pane)
 	require.True(t, ok)
 
+	// The heartbeat of the far side reads the program of each pane, which names the pane's tab there.
+	require.Eventually(t, func() bool {
+		r := ask(t, c, tmuxctl.Cmd{"list-panes", "-s", "-F", "#{pane_id}\t#{pane_current_command}\t#{pane_current_path}"})
+		fields := strings.Split(r[0].Lines[0], "\t")
+		return len(fields) == 3 && fields[0] == pane && fields[1] == "cat" && fields[2] != ""
+	}, wait, tick, "list-panes names no program for the mirrored pane")
+
 	// Keys and output, both ways.
 	for _, cmd := range tmuxctl.Keys(pane, []byte("from-far\r")) {
 		ask(t, c, cmd)
