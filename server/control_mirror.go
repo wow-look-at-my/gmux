@@ -109,6 +109,10 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		return lines, nil
 	case "list-panes":
 		st, _ := c.s.mux.Structure(s)
+		panes := map[int]*mux.Pane{}
+		for _, p := range c.s.mux.Panes(s) {
+			panes[p.ID] = p
+		}
 		var lines []string
 		for _, w := range st.Windows {
 			ids := leaves(w.Layout)
@@ -135,8 +139,15 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 				ids = append(ids, n)
 			}
 			for _, id := range ids {
+				// The far side names a pane's tab after its program, as for a pane it keeps.
+				var info mux.PaneInfo
+				if p := panes[id]; p != nil {
+					info = p.Info()
+				}
 				lines = append(lines, expand(flags["F"], map[string]string{
 					"pane_id": "%" + strconv.Itoa(id), "pane_active": flag(id == w.Active), "window_id": w.Key,
+					"pane_current_command": info.Command, "pane_current_path": info.Dir,
+					"pane_dead": "0", "pane_dead_status": "0",
 				}))
 			}
 		}
