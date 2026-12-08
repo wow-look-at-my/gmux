@@ -106,14 +106,17 @@ func TestTheHostKeyQuestionIsAnsweredInThePane(t *testing.T) {
 	assert.Contains(t, string(known), "127.0.0.1", "ssh kept the host key it was told to trust")
 }
 
-func TestARefusedKeyWaitsForTheUser(t *testing.T) {
+func TestARefusedKeyIsADownHostThatTriesAgain(t *testing.T) {
 	sshd := sshtest.Start(t)
 	config := sshd.Config("IdentityFile "+sshd.Stranger(), "BatchMode yes")
 	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, nil)
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "exec cat")
-	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkWaiting }, wait, tick)
-	assert.Contains(t, p.Info().Message, "Permission denied")
+	require.Eventually(t, func() bool {
+		info := p.Info()
+		return info.Link == mux.LinkStale && strings.Contains(info.Message, "Permission denied")
+	}, wait, tick)
+	require.Never(t, func() bool { return p.Info().Link == mux.LinkWaiting }, time.Second, tick, "a refused key waited for the user")
 	status := manager.Status()
 	require.Len(t, status, 1)
 	assert.Contains(t, status[0].Message, "Permission denied")

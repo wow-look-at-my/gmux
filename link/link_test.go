@@ -248,26 +248,38 @@ func TestThePromptTakesWhatTheUserTypes(t *testing.T) {
 	assert.Equal(t, 1, r.count(func(s State) bool { return s.Prompt }), "the prompt was reported more than once")
 }
 
-func TestAWrongPasswordWaitsForTheUser(t *testing.T) {
+func TestAWrongPasswordAsksAgain(t *testing.T) {
 	dir := t.TempDir()
 	r := newRig(t, script(t, "prompt.sh", dir), Options{})
 	r.link.Connect()
 	r.waitFor("prompting", prompting)
 	r.link.Console().Input([]byte("wrong\r"))
-	r.waitFor("waiting", phase(Waiting))
-	s := r.link.State()
-	assert.Equal(t, Auth, s.Failure)
-	assert.Equal(t, "Permission denied (publickey,password).", s.Message)
-	assert.False(t, s.Prompt)
-
-	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link repeated a sign-in by itself")
-	assert.Equal(t, Waiting, r.link.State().Phase)
-
-	r.link.Console().Input([]byte("\r"))
-	r.waitFor("prompting again", prompting)
-	assert.Equal(t, 2, starts(dir))
-	require.Never(t, func() bool { return starts(dir) > 2 }, calm, tick, "one key started more than one attempt")
+	r.waitFor("prompting again", func(s State) bool { return prompting(s) && starts(dir) == 2 })
+	retrying, ok := r.first(phase(Retrying))
+	require.True(t, ok)
+	assert.Equal(t, Auth, retrying.Failure)
+	assert.Equal(t, "Permission denied (publickey,password).", retrying.Message)
+	assert.False(t, retrying.Prompt)
 	assert.Contains(t, r.link.Console().Text(), "Permission denied")
+
+	// The next prompt waits for the user, and starts nothing more by itself.
+	require.Never(t, func() bool { return starts(dir) > 2 }, calm, tick, "the link answered a prompt by itself")
+	r.link.Console().Input([]byte("secret\r"))
+	r.waitFor("up", phase(Up))
+}
+
+func TestEveryFailureRetriesAndKeepsItsReasonAndTime(t *testing.T) {
+	r := newRig(t, script(t, "missing.sh"), Options{})
+	r.link.Connect()
+	require.Eventually(t, func() bool { return r.count(phase(Retrying)) >= 3 }, wait, tick, "the link stopped starting")
+	states := r.reported()
+	failed := slices.IndexFunc(states, phase(Retrying))
+	require.Positive(t, failed)
+	for _, s := range states[failed:] {
+		assert.Equal(t, Missing, s.Failure)
+		assert.Equal(t, "sh: 1: tmux: not found", s.Message, "an attempt after a failure shows the failure until it knows more")
+		assert.Equal(t, states[0].Since, s.Since, "the link has been down since the first attempt")
+	}
 }
 
 func TestARefusedConnectionRetriesForever(t *testing.T) {
@@ -277,8 +289,6 @@ func TestARefusedConnectionRetriesForever(t *testing.T) {
 	require.Eventually(t, func() bool { return starts(dir) >= 4 }, wait, tick, "the link stopped starting")
 
 	assert.Contains(t, []Phase{Retrying, Connecting}, r.link.State().Phase)
-	_, waited := r.first(phase(Waiting))
-	assert.False(t, waited, "a network failure waited for the user")
 	retrying, ok := r.first(phase(Retrying))
 	require.True(t, ok)
 	assert.Equal(t, Network, retrying.Failure)
@@ -317,13 +327,14 @@ func TestASilentTransportIsNoAnswer(t *testing.T) {
 	assert.Equal(t, "no answer", retrying.Message)
 }
 
-func TestAMissingCommandWaitsForTheUser(t *testing.T) {
+func TestAMissingCommandRetries(t *testing.T) {
 	r := newRig(t, script(t, "missing.sh"), Options{})
 	r.link.Connect()
-	r.waitFor("waiting", phase(Waiting))
+	r.waitFor("retrying", phase(Retrying))
 	s := r.link.State()
 	assert.Equal(t, Missing, s.Failure)
 	assert.Equal(t, "sh: 1: tmux: not found", s.Message)
+	require.Eventually(t, func() bool { return r.count(phase(Connecting)) >= 2 }, wait, tick, "the link never retried")
 }
 
 // deafDriver never hears the other side, and says why once its output ends.
@@ -343,14 +354,15 @@ func TestATransportThatExitsWithNoWordShowsWhatTheDriverRead(t *testing.T) {
 	r := newRig(t, nil, Options{})
 	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}, err: errors.New("tmux exited:\tlost server")}
 	r.link.Connect()
-	r.waitFor("waiting", phase(Waiting))
+	r.waitFor("retrying", phase(Retrying))
 	s := r.link.State()
 	assert.Equal(t, Unknown, s.Failure)
 	assert.Equal(t, "tmux exited: lost server", s.Message)
 
+	r.link.Disconnect()
 	r.link.o.Driver = deafDriver{argv: []string{"sh", "-c", "exit 1"}}
 	r.link.Connect()
-	r.waitFor("waiting again", func(s State) bool { return s.Phase == Waiting && s.Message != "tmux exited: lost server" })
+	r.waitFor("retrying again", func(s State) bool { return s.Phase == Retrying && s.Message != "tmux exited: lost server" })
 	assert.Equal(t, "the transport exited with status 1", r.link.State().Message)
 }
 
@@ -362,8 +374,10 @@ func TestAHostThatCannotWaitForTheTransportEndsTheAttempt(t *testing.T) {
 		return syscall.ENOSYS
 	}
 	r.link.Connect()
-	r.waitFor("waiting", phase(Waiting))
-	s := r.link.State()
+	r.waitFor("retrying", phase(Retrying))
+	r.link.Disconnect()
+	s, ok := r.first(phase(Retrying))
+	require.True(t, ok)
 	assert.Equal(t, Unknown, s.Failure)
 	assert.Equal(t, "wait for the transport: function not implemented", s.Message)
 	require.Eventually(t, r.link.settled, wait, tick, "the attempt never ended")

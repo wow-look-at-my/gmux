@@ -250,7 +250,7 @@ func TestAPaneOutOfReachKeepsItsScreenUnderANote(t *testing.T) {
 	r, _, remote := remoteRig(t)
 	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkStale, Since: r.now.Add(-42 * time.Second), Message: "retrying"})
 	window := strings.Join(r.window(), "\n")
-	assert.Contains(t, window, "web · out of reach 0:42 · retrying")
+	assert.Contains(t, window, "web · down 0:42 · retrying")
 	assert.Contains(t, window, "remote$", "the last screen stays")
 	_, info := r.bars()
 	assert.Contains(t, info, "@web down 0:42")
@@ -258,7 +258,7 @@ func TestAPaneOutOfReachKeepsItsScreenUnderANote(t *testing.T) {
 	assert.True(t, r.frame().At(0, topRows).Style.Has(cell.Faint), "the program's screen draws faint")
 
 	r.now = r.now.Add(time.Hour)
-	assert.Contains(t, strings.Join(r.window(), "\n"), "out of reach 1:00:42")
+	assert.Contains(t, strings.Join(r.window(), "\n"), "down 1:00:42")
 }
 
 func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
@@ -271,17 +271,28 @@ func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
 	assert.Contains(t, window, "what you type goes to the connection")
 	assert.NotContains(t, window, "remote$", "the console takes the pane's place")
 	_, info := r.bars()
-	assert.Contains(t, info, "@web waits for you")
+	assert.Contains(t, info, "@web sign in")
+	assert.NotContains(t, info, "waits for you")
 
 	r.keys("h", "u", "n", "t", "e", "r", "2", "enter")
 	assert.Equal(t, "hunter2\r", console.received())
 	assert.Empty(t, remote.received(), "keys for the console never reach the program")
 
-	// A failed sign-in waits for enter.
-	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkWaiting, Since: r.now, Console: console, Message: "Permission denied"})
+	// A failed sign-in is a host that is down: the link tries again by itself.
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkStale, Since: r.now, Console: console, Message: "Permission denied"})
 	window = strings.Join(r.window(), "\n")
-	assert.Contains(t, window, "web · Permission denied")
+	assert.Contains(t, window, "web · down 0:00 · Permission denied")
+	_, info = r.bars()
+	assert.Contains(t, info, "@web down 0:00")
+	assert.NotContains(t, info, "waits for you")
+
+	// A link the user stopped waits for enter.
+	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkWaiting, Since: r.now, Console: console, Message: "disconnected"})
+	window = strings.Join(r.window(), "\n")
+	assert.Contains(t, window, "web · disconnected")
 	assert.Contains(t, window, "enter connects again")
+	_, info = r.bars()
+	assert.Contains(t, info, "@web disconnected")
 
 	remote.sink.Link(mux.LinkInfo{Host: "web", State: mux.LinkUp, Since: r.now})
 	r.keys("x")
