@@ -112,14 +112,13 @@ func TestARefusedKeyIsADownHostThatTriesAgain(t *testing.T) {
 	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, nil)
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "exec cat")
+	// The pane and the host list say why. sshd can then penalize the tries and reset them, so the reason is read once.
 	require.Eventually(t, func() bool {
-		info := p.Info()
-		return info.Link == mux.LinkStale && strings.Contains(info.Message, "Permission denied")
+		info, status := p.Info(), manager.Status()
+		return info.Link == mux.LinkStale && strings.Contains(info.Message, "Permission denied") &&
+			len(status) == 1 && strings.Contains(status[0].Message, "Permission denied")
 	}, wait, tick)
-	require.Never(t, func() bool { return p.Info().Link == mux.LinkWaiting }, time.Second, tick, "a refused key waited for the user")
-	status := manager.Status()
-	require.Len(t, status, 1)
-	assert.Contains(t, status[0].Message, "Permission denied")
+	require.Never(t, func() bool { return p.Info().Link != mux.LinkStale }, time.Second, tick, "a refused key stopped trying")
 }
 
 func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
