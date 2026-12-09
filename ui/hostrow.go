@@ -95,6 +95,7 @@ func (c *Client) hostTabs(host string, room int) []chip {
 		} else {
 			cell.look = c.look(cell.id, "tab")
 			cell.tip = "The session " + cell.label + " of " + host + ". Click to show it"
+			cell = asking(cell, sessionNeed(info))
 		}
 		all = append(all, cell)
 	}

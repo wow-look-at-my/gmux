@@ -283,6 +283,7 @@ func TestKillSessionEndsItsPrograms(t *testing.T) {
 func TestOutputOutOfSightMarksItsWindow(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{})
+	m.Attach(s, 1, 80, 24)
 	quiet := m.ActivePane(s)
 	require.NoError(t, m.NewWindow(s, Spawn{}))
 	quiet.Input([]byte("printf 'hidden\\a\\n'\n"))
@@ -294,6 +295,61 @@ func TestOutputOutOfSightMarksItsWindow(t *testing.T) {
 	info, _ := m.Info(s)
 	assert.False(t, info.Windows[0].Activity)
 	assert.False(t, info.Windows[0].Bell)
+}
+
+// A session that no client shows is out of sight as a whole. Its window on screen takes marks too, so they reach
+// the session's cell. The marks go when a client shows the session.
+func TestASessionNoClientShowsMarksItsWindowOnScreen(t *testing.T) {
+	m := newMux(t)
+	s := newSession(t, m, SessionOptions{})
+	m.Attach(s, 1, 80, 24)
+	m.ActivePane(s).Input([]byte("printf 'seen\\a\\n'\n"))
+	time.Sleep(100 * time.Millisecond)
+	info, _ := m.Info(s)
+	require.False(t, info.Windows[0].Bell, "a client shows the window, so the bell marks nothing")
+
+	m.Detach(s, 1)
+	m.ActivePane(s).Input([]byte("printf 'away\\a\\n'\n"))
+	require.Eventually(t, func() bool {
+		info, _ := m.Info(s)
+		return info.Windows[0].Activity && info.Windows[0].Bell
+	}, wait, 5*time.Millisecond, "the window on screen of a session no client shows never took the marks")
+	m.SelectWindow(s, 0)
+	info, _ = m.Info(s)
+	assert.True(t, info.Windows[0].Bell, "a selection with no client to see it keeps the marks")
+
+	m.Attach(s, 2, 80, 24)
+	info, _ = m.Info(s)
+	assert.False(t, info.Windows[0].Activity)
+	assert.False(t, info.Windows[0].Bell, "the client that shows the session sees what marked it")
+}
+
+// A bell comes to the watchers one time, even from a pane that several sessions show.
+func TestABellComesOneTime(t *testing.T) {
+	m := newMux(t)
+	s := newSession(t, m, SessionOptions{})
+	other := newSession(t, m, SessionOptions{})
+	pane := m.ActivePane(s)
+	require.NoError(t, m.SharePane(pane, other, -1))
+	var mu sync.Mutex
+	var bells []*Pane
+	m.Watch(func(event Event) {
+		if event.Kind == Bell {
+			mu.Lock()
+			bells = append(bells, event.Pane)
+			mu.Unlock()
+		}
+	})
+	pane.Input([]byte("printf '\\a'; sleep 0.2; printf 'done\\n'\n"))
+	require.Eventually(t, func() bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return len(bells) > 0
+	}, wait, 5*time.Millisecond)
+	time.Sleep(300 * time.Millisecond)
+	mu.Lock()
+	defer mu.Unlock()
+	assert.Equal(t, []*Pane{pane}, bells)
 }
 
 func TestClientsSizeTheSession(t *testing.T) {

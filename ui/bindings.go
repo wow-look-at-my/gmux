@@ -44,6 +44,7 @@ var bindings = []binding{
 	{key: "N", action: "step-tab:1", help: "next tab inside this pane", repeat: true},
 	{key: "P", action: "step-tab:-1", help: "previous tab inside this pane", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
+	{key: "a", action: actAlerts, help: "the next window that rang, in any session", repeat: true},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
 	{key: "&", action: "kill-window", help: "close window"},
@@ -137,6 +138,15 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.StepWindow(s, number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
+	case actAlerts:
+		if !c.nextAlert() {
+			c.say(p, "No window asks for you")
+		}
+	case actShowWindow:
+		id, index, _ := strings.Cut(arg, ":")
+		if to := c.sessionByID(number(id)); to != nil {
+			c.showWindow(to, number(index))
+		}
 	case "kill-window", "really-kill-window":
 		index := c.activeWindow()
 		if arg != "" {

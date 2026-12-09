@@ -199,7 +199,7 @@ type (
 	disarmMsg struct{}
 	// closeMsg is the server ending the client, and why.
 	closeMsg struct{ why Outcome }
-	// bellMsg is a program in a pane of the session on screen ringing the bell.
+	// bellMsg is a program in a pane of any session ringing the bell.
 	bellMsg struct{}
 	// notifyMsg is a program in a pane asking for a notification.
 	notifyMsg struct {
@@ -230,9 +230,8 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 				p.Send(clipAskMsg{pane: event.Pane})
 			}
 		case mux.Bell:
-			if event.Session == c.shown() {
-				p.Send(bellMsg{})
-			}
+			// A bell in any session rings the terminal. The bars show where it rang.
+			p.Send(bellMsg{})
 		case mux.Notify:
 			// A notification is for whoever is not looking, so the session it came from does not matter.
 			p.Send(notifyMsg{pane: event.Pane, title: event.Title, body: event.Text})

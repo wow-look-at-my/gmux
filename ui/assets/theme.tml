@@ -6,9 +6,9 @@
 	<Color name="accent" for="the tab of the window on screen, the marked item of a menu, and the CPU graph" light="#1e66f5" dark="#7aa2f7"/>
 	<Color name="accentText" for="text on a surface filled with the accent, the session chip or the mode chip" light="#eff1f5" dark="#15161e"/>
 	<Color name="hover" for="the bar element under the pointer" light="#ccd0da" dark="#3b4261"/>
-	<Color name="alert" for="a window that rang its bell, a close button under the pointer, and a command that failed" light="#d20f39" dark="#f7768e"/>
+	<Color name="alert" for="a window, a session or a host that rang for the user, the cell that counts them, a close button under the pointer, and a command that failed" light="#d20f39" dark="#f7768e"/>
 	<Color name="good" for="the cell of each session on the group row, a note that something worked, and a command that did" light="#40a02b" dark="#9ece6a"/>
-	<Color name="warm" for="a window with new output, a tab that is dragged, and the mode chip" light="#df8e1d" dark="#e0af68"/>
+	<Color name="warm" for="a window, a session or a host with new output, a tab that is dragged, and the mode chip" light="#df8e1d" dark="#e0af68"/>
 	<Color name="menu" for="the surface of a menu, the prompt, the help and the window row" light="#dce0e8" dark="#292e42"/>
 	<Color name="paneLine" for="the line between a pair of panes, and the scrollbar of a pane out of focus" value="8"/>
 	<Color name="paneLineActive" for="the lines around the pane in focus, and its scrollbar" value="12"/>
@@ -46,6 +46,12 @@
 	<Style name="chip.session" extends="chip" bg="{theme.good}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.group" extends="chip" fg="{theme.good}" bold="true"/>
 	<Style name="chip.group.hover" extends="chip.group" bg="{theme.hover}"/>
+	<!-- A session or a host that rang for the user, and one with new output. -->
+	<Style name="chip.group.alert" extends="chip" fg="{theme.alert}" bold="true"/>
+	<Style name="chip.group.busy" extends="chip" fg="{theme.warm}" bold="true"/>
+	<!-- The cell that counts the windows that rang. -->
+	<Style name="chip.alert" extends="chip" bg="{theme.alert}" fg="{theme.accentText}" bold="true"/>
+	<Style name="chip.alert.hover" extends="chip.alert" fg="{theme.bar}"/>
 	<!-- A session a held tab can go to, and the one the tab is over. -->
 	<Style name="chip.group.target" extends="chip.group" bg="{theme.hover}"/>
 	<Style name="chip.group.drop" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>

@@ -72,6 +72,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A gmux host from before `session list --names` is asked for its plain listing (`hosts.gmuxNames`).
 - A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row always shows a tab for each window. The cell that adds one.- A tab moves with `Mux.MoveTab`: among the tabs of a place. Otherwise, the cell moves to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
+- Output and a bell that no client sees mark their pane and window (`Pane.looked`). A session that no client shows is out of sight as a whole (`Session.watched`). A mark goes up to every cell that holds it: a session's cell, a host's cell, a `+N …` cell (`ui/attention.go`). A bell rings every client's terminal one time.
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
 - The menus do everything a command does to a session, a window, a pane, a host or the server. `cli/menus_test.go` lists each command with its menu item, and fails on a command with no line.

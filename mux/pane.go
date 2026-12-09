@@ -158,7 +158,7 @@ func (p *Pane) bind(screen *vt.Screen) {
 	screen.OnProgress(func(vt.Progress) { p.tell(Event{Kind: Changed}) })
 	screen.OnNotify(func(title, body string) {
 		p.mark()
-		p.tell(Event{Kind: Notify, Pane: p, Title: title, Text: body})
+		p.once(Event{Kind: Notify, Pane: p, Title: title, Text: body})
 	})
 	p.mux.describe(screen)
 	screen.OnReply(nil)
@@ -250,6 +250,8 @@ func (p *Pane) holdsFrame() bool {
 func (m *Mux) output(p *Pane) {
 	if p.visible.Load() {
 		p.tell(Event{Kind: Dirty})
+	}
+	if p.looked() {
 		return
 	}
 	// The first output marks the pane's tab, and its window.
@@ -261,20 +263,37 @@ func (m *Mux) output(p *Pane) {
 	}
 }
 
-// bell rings the terminals that show the session, and marks the pane's window when it rings out of sight.
+// bell rings the terminal of every client, and marks the pane's window when it rings out of sight.
 func (p *Pane) bell() {
-	p.tell(Event{Kind: Bell})
 	p.mark()
+	p.once(Event{Kind: Bell, Pane: p})
+}
+
+// once sends an event about the pane one time, for the session of its own
+// window.
+func (p *Pane) once(event Event) {
+	if ws := p.shownIn(); len(ws) > 0 {
+		event.Session = ws[0].session
+		p.mux.emit(event)
+	}
 }
 
 // mark marks the window of a pane that wants attention while nobody looks at it.
 func (p *Pane) mark() {
-	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() {
+	if ws := p.shownIn(); len(ws) > 0 && !p.looked() {
 		tab, window := !p.belled.Swap(true), !ws[0].bell.Swap(true)
 		if tab || window {
 			p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
 		}
 	}
+}
+
+// looked reports whether the pane is on screen in its session, and a client shows a session that has it.
+func (p *Pane) looked() bool {
+	if !p.visible.Load() {
+		return false
+	}
+	return slices.ContainsFunc(p.shownIn(), func(w *Window) bool { return w.session.watched.Load() })
 }
 
 // setWindows records the windows that show the pane, its own first. The caller holds the multiplexer's lock.
