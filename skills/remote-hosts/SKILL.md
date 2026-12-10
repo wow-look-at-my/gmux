@@ -48,7 +48,10 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 ## ssh
 
 - gmux runs `ssh -T DEST --` with no option of its own to a tmux host. To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A master the user opened keeps its own setting. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
-- A connection that goes silent runs `ssh -O stop DEST` before the next try. The master takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
+- A connection that goes silent first opens one channel with no sign-in of its own (`link.Transport.Knock`): `ssh -o ControlMaster=no -o PubkeyAuthentication=no -o BatchMode=yes DEST true`. Only a master carries that channel, and it asks the user for nothing.
+- A master that opens the channel stays, and the next try rides it. A channel refused at once means no master is there. Only no answer within `Options.MasterWait` runs `ssh -O stop DEST`. The master then takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
+- A stop costs a sign-in for every later connection to the host, of gmux and of the user. With a security key each is a touch.
+- The links to one ssh destination share a `link.Gate` (`Manager.gate`). One of them signs in at a time, and it holds the gate until its host answers or its transport is gone. A keeper and a mirror that start together then make one connection where ssh keeps a master.
 - A host with `OwnMaster` set gets a master gmux owns. Its socket is `masterSocket` under `DefaultControlDir`: a short hash of the host's name. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
 
 ## Save and restore

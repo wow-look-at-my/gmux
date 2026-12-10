@@ -7,17 +7,23 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"github.com/wow-look-at-my/go-tmux/link"
 )
 
 // stopWait bounds the time `ssh -O stop` may take: a master that does not answer is no reason to stop retrying.
 const stopWait = 5 * time.Second
 
-// stopMaster tells the control master of an ssh host to take no new channel. The next try then opens a connection
-// of its own. The master keeps the channels it has, and goes when they end, so a master of the user's keeps their
-// other sessions. A host with no master hears nothing it acts on.
+// masterWait is the default of Options.MasterWait.
+const masterWait = 10 * time.Second
+
+// stopMaster tells the control master of an ssh host to take no new channel, when that master hangs. The next try
+// then opens a connection of its own. The master keeps the channels it has, and goes when they end, so a master of
+// the user's keeps their other sessions. A host with no master hears nothing it acts on.
 func (h *host) stopMaster() {
-	argv := h.cfg.Transport().StopMaster()
-	if argv == nil {
+	t := h.cfg.Transport()
+	argv := t.StopMaster()
+	if argv == nil || !h.masterHangs(t) {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
@@ -29,4 +35,22 @@ func (h *host) stopMaster() {
 		return
 	}
 	h.logf("%s: the control master takes no new channel: %s", h.cfg.Name, said)
+}
+
+// masterHangs reports whether a new channel to the host got no answer in time. A master that opens the channel
+// stays: each try after a stop signs in again. A sign-in can ask the user for a touch. A channel that is
+// refused at once is no hang either: no master is there, or the master is not at fault.
+func (h *host) masterHangs(t link.Transport) bool {
+	ctx, cancel := context.WithTimeout(context.Background(), h.m.o.MasterWait)
+	defer cancel()
+	err := t.Knock(ctx)
+	switch {
+	case err == nil:
+		h.logf("%s: a new channel opens with no sign-in, so the control master stays", h.cfg.Name)
+		return false
+	case ctx.Err() != nil:
+		return true
+	}
+	h.logf("%s: no control master hangs: a channel with no sign-in was refused at once: %v", h.cfg.Name, err)
+	return false
 }

@@ -75,6 +75,13 @@ func (a *attempt) connect() (Failure, string) {
 	if len(argv) == 0 {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
+	leave := func() {}
+	if l.o.Gate != nil {
+		if leave = l.o.Gate.enter(a.ctx); leave == nil {
+			return None, ""
+		}
+		defer leave()
+	}
 	l.console.separate()
 	p, err := start(argv, l.awaitExit)
 	if err != nil {
@@ -97,7 +104,12 @@ func (a *attempt) connect() (Failure, string) {
 	dctx, dcancel := context.WithCancel(a.ctx)
 	defer dcancel()
 	runDone := make(chan error, 1)
-	go func() { runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() { l.up(a) }) }()
+	go func() {
+		runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() {
+			l.up(a)
+			leave()
+		})
+	}()
 
 	patience := time.NewTimer(l.o.Patience)
 	defer patience.Stop()

@@ -42,6 +42,8 @@ type Options struct {
 	ControlDir string
 	// BeatLimit is how long a host may stay silent before its connection counts as dead. Zero is a default.
 	BeatLimit time.Duration
+	// MasterWait is how long an ssh control master may take to open a channel before it counts as hung. Zero is a default.
+	MasterWait time.Duration
 	// PauseAfter is how old the output tmux holds for this server may get before tmux pauses the pane. tmux counts whole seconds.
 	PauseAfter time.Duration
 }
@@ -74,6 +76,10 @@ type Manager struct {
 
 	// editMu makes one change of the user's hosts at a time.
 	editMu sync.Mutex
+
+	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
+	gateMu sync.Mutex
+	gates  map[string]*link.Gate
 }
 
 // New makes a manager. It reaches no host until a program asks for one.
@@ -93,10 +99,29 @@ func New(o Options) *Manager {
 	if o.BeatLimit <= 0 {
 		o.BeatLimit = beatLimit
 	}
+	if o.MasterWait <= 0 {
+		o.MasterWait = masterWait
+	}
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
-	return &Manager{o: o, hosts: map[string]*host{}}
+	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}}
+}
+
+// gate is the gate the links to one ssh destination share, so that one of them signs in at a time. A keeper and a
+// mirror that start together then make one connection when ssh keeps a control master. Other transports have none.
+func (m *Manager) gate(cfg Host) *link.Gate {
+	t := cfg.Transport()
+	if t.Kind != "ssh" {
+		return nil
+	}
+	key := strings.Join(append(append([]string(nil), t.SSH...), t.Dest), "\x00")
+	m.gateMu.Lock()
+	defer m.gateMu.Unlock()
+	if m.gates[key] == nil {
+		m.gates[key] = link.NewGate()
+	}
+	return m.gates[key]
 }
 
 // Owner names a server by the machine it runs on and its socket.

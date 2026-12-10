@@ -29,6 +29,17 @@ type OnceError struct {
 
 func (e *OnceError) Error() string { return e.Message }
 
+// Knock opens one channel to the host of an "ssh" transport and signs in with
+// no key and no question. It asks the user for nothing. A control master that
+// works carries the channel, and Knock returns nil.
+func (t Transport) Knock(ctx context.Context) error {
+	knock := t
+	// ssh keeps the first value of an option, so these go before the options gmux adds.
+	knock.Options = append([]string{"-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no"}, t.Options...)
+	_, err := knock.Once(ctx, []string{"true"}, "")
+	return err
+}
+
 // Once runs one command on the host and returns what it wrote on its standard output. input goes to its standard
 // input. It never waits for a person. The command has no controlling terminal, and ssh runs in batch mode, so a
 // password or a host key question fails at once. A command that does not end before ctx is done is killed.

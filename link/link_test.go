@@ -422,6 +422,44 @@ func TestDisconnectStopsTheRetries(t *testing.T) {
 	require.Eventually(t, func() bool { return starts(dir) > stopped }, wait, tick, "Connect did not start the link")
 }
 
+func TestLinksThatShareAGateSignInOneAtATime(t *testing.T) {
+	gate := NewGate()
+	dir := t.TempDir()
+	first := newRig(t, script(t, "prompt.sh", dir), Options{Gate: gate})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	first.link.Connect()
+	first.waitFor("prompting", prompting)
+	second.link.Connect()
+	require.Never(t, func() bool { return second.link.pid() != 0 }, calm, tick, "the second link started while the first signed in")
+	assert.Equal(t, Connecting, second.link.State().Phase)
+
+	first.link.Console().Input([]byte("secret\r"))
+	first.waitFor("up", phase(Up))
+	second.waitFor("up", phase(Up))
+}
+
+func TestAFailedSignInGivesTheGateToTheNextLink(t *testing.T) {
+	gate := NewGate()
+	first := newRig(t, script(t, "refused.sh", t.TempDir()), Options{Gate: gate})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	first.link.Connect()
+	first.waitFor("retrying", phase(Retrying))
+	second.link.Connect()
+	second.waitFor("up", phase(Up))
+}
+
+func TestALinkThatWaitsAtTheGateStopsAtOnce(t *testing.T) {
+	gate := NewGate()
+	first := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{Gate: gate})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	first.link.Connect()
+	first.waitFor("prompting", prompting)
+	second.link.Connect()
+	second.link.Disconnect()
+	require.Eventually(t, second.link.settled, wait, tick, "the attempt at the gate never ended")
+	assert.Equal(t, Idle, second.link.State().Phase)
+}
+
 func TestTheConsoleDrawsTheTransportsTerminal(t *testing.T) {
 	r := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{})
 	r.link.Connect()
