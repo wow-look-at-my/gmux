@@ -112,7 +112,7 @@ func New(o Options) *Manager {
 // mirror that start together then make one connection when ssh keeps a control master. Other transports have none.
 func (m *Manager) gate(cfg Host) *link.Gate {
 	t := cfg.Transport()
-	if t.Kind != "ssh" {
+	if t.Kind != "" {
 		return nil
 	}
 	key := strings.Join(append(append([]string(nil), t.SSH...), t.Dest), "\x00")
