@@ -77,11 +77,10 @@ type host struct {
 }
 
 func newHost(m *Manager, cfg Host) *host {
-	_ = m.gate(cfg)
 	h := &host{m: m, cfg: cfg, byPane: map[int]*remote{}, wake: make(chan struct{}, 1), stop: make(chan struct{})}
 	h.link = link.New(link.Options{
 		Name: cfg.Name, Transport: cfg.Transport(), Driver: h, Notify: h.changed, Wake: h.drew,
-		Retry: m.o.Retry, Patience: m.o.Patience,
+		Retry: m.o.Retry, Patience: m.o.Patience, Gate: m.gate(cfg),
 	})
 	h.state = h.link.State()
 	go h.tell()
