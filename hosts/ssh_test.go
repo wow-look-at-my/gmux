@@ -4,8 +4,10 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -127,7 +129,7 @@ func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
 		// %C makes a path too long for a Mac under its temporary directory, and the port tells this master apart.
 		config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
 		manager, l := sshManager(t, tmuxtest.NewServer(t, bin), config, func(_ *Host, o *Options) {
-			o.BeatLimit = time.Second
+			o.BeatLimit, o.MasterWait = time.Second, time.Second
 		})
 		m := newMux(t, manager)
 		_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
@@ -145,6 +147,83 @@ func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
 		p.Input([]byte("back\r"))
 		shows(t, p, "back")
 	})
+}
+
+// silence stops the test's tmux server, so that tmux gives no answer while ssh still works. It returns the function
+// that lets tmux run again.
+func silence(t *testing.T, srv *tmuxtest.Server) func() {
+	t.Helper()
+	pid, err := strconv.Atoi(strings.TrimSpace(srv.Must("display-message", "-p", "#{pid}")))
+	require.NoError(t, err)
+	require.NoError(t, syscall.Kill(pid, syscall.SIGSTOP))
+	wake := func() { _ = syscall.Kill(pid, syscall.SIGCONT) }
+	t.Cleanup(wake)
+	return wake
+}
+
+func TestAMasterThatStillOpensAChannelIsKept(t *testing.T) {
+	sshd := sshtest.Start(t)
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager, l := sshManager(t, srv, config, func(_ *Host, o *Options) { o.BeatLimit = time.Second })
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	before := p.Info().Since
+	// The key is gone, as a security key nobody touches is: only the master reaches the host.
+	require.NoError(t, os.Remove(sshd.Key))
+
+	wake := silence(t, srv)
+	require.Eventually(t, func() bool { return l.said("the control master stays") }, wait, tick,
+		"gmux never found that the master still works")
+	wake()
+	require.Eventually(t, func() bool {
+		info := p.Info()
+		return info.Link == mux.LinkUp && info.Since.After(before)
+	}, wait, tick, "the link never came back through the master: %s", p.Info().Message)
+	assert.False(t, l.said("takes no new channel"), "gmux stopped a master that works")
+	assert.Equal(t, 1, sshd.Logins(), "the link signed in again")
+	p.Input([]byte("back\r"))
+	shows(t, p, "back")
+}
+
+func TestAHostWithNoMasterHasNothingToStop(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager, l := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) { o.BeatLimit = time.Second })
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	before := p.Info().Since
+
+	wake := silence(t, srv)
+	require.Eventually(t, func() bool { return l.said("refused at once") }, wait, tick,
+		"the channel with no sign-in was never refused")
+	assert.Equal(t, 1, sshd.Logins(), "the channel with no sign-in signed in")
+	wake()
+	require.Eventually(t, func() bool {
+		info := p.Info()
+		return info.Link == mux.LinkUp && info.Since.After(before)
+	}, wait, tick, "the link never came back")
+	assert.False(t, l.said("takes no new channel"))
+}
+
+func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
+	sshd := sshtest.Start(t)
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	manager, _ := sshManager(t, srv, config, nil)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo kept; exec cat")
+	s, err := manager.Mirror(m, "t", "work")
+	require.NoError(t, err)
+	shows(t, p, "kept")
+	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never showed its panes")
+	shows(t, m.View(s).Panes[0].Pane, "left-pane")
+	assert.Equal(t, 1, sshd.Logins(), "each link signed in on its own")
 }
 
 func TestTheLinkRidesAMasterTheUserOpened(t *testing.T) {

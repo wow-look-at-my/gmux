@@ -69,6 +69,8 @@ type Options struct {
 	Retry time.Duration
 	// Patience is how long a transport that wrote nothing may run before the other side answers. Zero is DefaultPatience.
 	Patience time.Duration
+	// Gate, when set, lets one link at a time sign in to the host.
+	Gate *Gate
 }
 
 // DefaultRetry is the time between starts when Options.Retry is zero.

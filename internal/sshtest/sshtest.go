@@ -97,6 +97,9 @@ func (s *Server) log() string {
 	return string(out)
 }
 
+// Logins counts the sign-ins the server took.
+func (s *Server) Logins() int { return strings.Count(s.log(), "Accepted ") }
+
 // Config writes an ssh config file that reaches the server as host t, and returns its path. A line given here takes
 // the place of the default for its option. That matters for IdentityFile, which ssh collects rather than replaces.
 func (s *Server) Config(lines ...string) string {
