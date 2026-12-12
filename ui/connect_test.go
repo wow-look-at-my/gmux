@@ -55,5 +55,6 @@ func TestTheSessionMenuClosesAMirrorAndSaysItsProgramsKeepRunning(t *testing.T) 
 	assert.NotContains(t, r.menuLabels(), "End this session")
 	r.pick("Close here, keep it running on web")
 	assert.Len(t, r.mux.List(), 2, "the mirror is gone from here")
+	r.send(endedMsg{session: made[0]})
 	assert.NotSame(t, made[0], r.client.Session())
 }
