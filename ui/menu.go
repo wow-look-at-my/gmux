@@ -262,8 +262,8 @@ func (c *Client) sessionItems() []menuItem {
 // endItem is the line that closes a session. The programs of a local session end with it, so that line is a step
 // away. A mirror ends nothing: its programs keep running on the host.
 func (c *Client) endItem(s *mux.Session, action string) menuItem {
-	if info, ok := c.mux.Info(s); ok && c.mux.Mirrored(s) {
-		return item("Close here, keep it running on "+info.Host, action)
+	if c.mux.Mirrored(s) {
+		return item("Disconnect", action)
 	}
 	return submenu("End this session", []menuItem{item("End the session and its programs", action)})
 }
