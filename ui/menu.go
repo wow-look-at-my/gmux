@@ -254,10 +254,18 @@ func (c *Client) sessionItems() []menuItem {
 		item("Rename this session…", "rename-session"),
 		submenu("Move this session", []menuItem{item("Left", "move-session:-1"), item("Right", "move-session:1")}),
 		item("Size to this terminal", "fit-session"),
-		// The programs of a session end with it, so the line that ends one is a step away.
-		submenu("End this session", []menuItem{item("End the session and its programs", "kill-session")}),
+		c.endItem(c.session, "kill-session"),
 		item("Detach", "detach"),
 	)
+}
+
+// endItem is the line that closes a session. The programs of a local session end with it, so that line is a step
+// away. A mirror ends nothing: its programs keep running on the host.
+func (c *Client) endItem(s *mux.Session, action string) menuItem {
+	if info, ok := c.mux.Info(s); ok && c.mux.Mirrored(s) {
+		return item("Close here, keep it running on "+info.Host, action)
+	}
+	return submenu("End this session", []menuItem{item("End the session and its programs", action)})
 }
 
 // stopItems end the server. Every session ends with it, so the lines are a step away from the main menu.
