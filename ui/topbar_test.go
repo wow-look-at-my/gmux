@@ -322,11 +322,11 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 
 	// A tooltip of the window row shows under the row. It has no border and no title, so it is not a menu.
 	tip, lines := r.tooltip(idNewWindow)
-	assert.Contains(t, lines[topRows], " "+tip+" ")
+	assert.Contains(t, lines[r.client.top()], " "+tip+" ")
 	assert.NotContains(t, strings.Join(lines, "\n"), "╭", "a tooltip has no box around it")
 	x, _ := r.at(idNewWindow)
 	theme := r.client.View().Theme()
-	drawn := r.frame().At(x+1, topRows).Style
+	drawn := r.frame().At(x+1, r.client.top()).Style
 	assert.Equal(t, theme["tooltip"], drawn.Bg)
 	assert.Equal(t, theme["tooltipText"], drawn.Fg)
 	assert.NotEqual(t, theme["menu"], theme["tooltip"], "a tooltip does not take the surface of a menu")
