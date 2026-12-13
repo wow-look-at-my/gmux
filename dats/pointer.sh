@@ -6,7 +6,7 @@
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer "≡  demo " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null
+	shows outer "≡  local " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -149,7 +149,7 @@ tab_drags_to_a_side() {
 
 # The group row is the first row of what gmux draws, the window row the second, and the information row the last.
 bars_at_both_ends() {
-	row "$groups_row" | grep -c "≡  demo " | sed 's/^/top: /'
+	row "$groups_row" | grep -c "≡  local " | sed 's/^/top: /'
 	row "$windows_row" | grep -c "^ 1:sh ×  +" | sed 's/^/windows: /'
 	row "$info_row" | grep -c "MEM " | sed 's/^/bottom: /'
 }
