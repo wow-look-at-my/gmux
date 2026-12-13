@@ -449,6 +449,20 @@ tests:
 		stdout:
 			- "logs\nproj\nagain\nshown 2\n"
 
+	- desc: a host this server has a link to shows a session it gets later, with nobody asking
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && tmux -S "$work/t.tmux" new-session -d -s late && i=0 && until gmux session list | grep -q "^late" || [ "$i" -gt 200 ]; do i=$((i + 1)); sleep 0.1; done && echo "shown $(gmux session list | grep -c "^late")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "shown 1\n"
+
+	- desc: an ssh command in a pane shows the sessions of its host, with nobody asking
+	  cmd: dats/with-socket.sh 'tmuxhost 600 && tmux -S "$work/600.tmux" new-session -d -s proj && printf "Host 600\n\tProxyCommand sleep 600\n" >"$work/ssh.conf" && gmux session new -d -s here && echo "before $(gmux session list | grep -c "^proj")" && gmux pane send -t here -l "ssh -F $work/ssh.conf 600" && gmux pane send -t here Enter && i=0 && until gmux session list | grep -q "^proj" || [ "$i" -gt 200 ]; do i=$((i + 1)); sleep 0.1; done && echo "shown $(gmux session list | grep -c "^proj")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "before 0\nshown 1\n"
+
 	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
 	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && until far pane capture -t work | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host mirror far && echo again'
 	  exit: 0

@@ -65,6 +65,9 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 `session attach --host H -t S` shows the tmux session `S` with tmux's own structure, over a control client of its own (`attach-session -t =S`).
 
 - `Manager.MirrorAll` reaches a host and mirrors each tmux session no mirror shows yet. `gmux host mirror H` and "Connect to a host…" in the menus call it. A tmux session made on the host later shows after the next call.
+- The server calls `Manager.Follow` for each followed host at a fixed interval (`server/follow.go`). A followed host has a link that is up, or is the host of an ssh command in the foreground of a local pane. Each look is one `Manager.Sessions`: ssh in batch mode, which asks the user nothing. A host that needs a password and has no master gives no answer, and shows nothing.
+- `hosts.FromSSH` reads the host from the arguments of the user's ssh command. It keeps the options that say how the host is reached: the port, the user, the key, the config file, the jump host and `-o`. `Manager.Note` keeps that host for this server only. A registered host of the same name stands over it.
+- `Manager.Follow` shows a session one time. A session the user closed with "Disconnect" comes back only after the host was not followed for a time. Otherwise, the session comes when the user asks for it.
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.

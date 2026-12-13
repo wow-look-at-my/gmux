@@ -51,7 +51,7 @@ func TestARightClickOnTheEmptyGroupRowConnectsToAHost(t *testing.T) {
 
 	// The host is one group. Its row has a tab for each of its sessions, and the window row is under that.
 	lines := r.lines()
-	assert.Contains(t, lines[0], " main ")
+	assert.Contains(t, lines[0], " local ")
 	assert.Equal(t, 1, strings.Count(lines[0], "web"), "the sessions of a host have one cell: %q", lines[0])
 	assert.NotContains(t, lines[0], "work")
 	assert.Equal(t, " work  logs", strings.TrimRight(lines[1], " "))
@@ -93,7 +93,7 @@ func TestARightClickOnAnotherSessionOpensItsMenu(t *testing.T) {
 	info, _ := r.mux.Info(other)
 	id := strconv.Itoa(info.ID)
 
-	x, y := r.at(groupPrefix + id)
+	x, y := r.at(hostTabPrefix + id)
 	r.rightClick(x, y)
 	require.Equal(t, "menu", r.client.overlay())
 	assert.Equal(t, []string{"Show", "Rename…", "Move left", "Move right", "End this session"}, r.menuLabels())
@@ -102,14 +102,14 @@ func TestARightClickOnAnotherSessionOpensItsMenu(t *testing.T) {
 	r.pick("Move left")
 	assert.Equal(t, "other", r.mux.List()[0].Name)
 
-	x, y = r.at(groupPrefix + id)
+	x, y = r.at(hostTabPrefix + id)
 	r.rightClick(x, y)
 	r.pick("Rename…")
 	require.Equal(t, "prompt", r.client.overlay())
 	r.keys("2", "enter")
 	assert.Equal(t, "other2", r.mux.List()[0].Name)
 
-	x, y = r.at(groupPrefix + id)
+	x, y = r.at(hostTabPrefix + id)
 	r.rightClick(x, y)
 	r.pick("Show")
 	assert.Same(t, other, r.client.Session())

@@ -81,7 +81,7 @@ func TestAttachDrawsTheSessionOnTheTerminalAndDetachGivesItBack(t *testing.T) {
 	srv, socket := serve(t)
 	term := ttytest.Open(t, 100, 24)
 	done := attach(socket, server.Request{Create: true, Name: "e2e", Env: env()}, term)
-	term.Shows(" e2e ")
+	term.Shows(" local ")
 	term.Shows("sh ×")
 	term.Shows("99×21")
 
@@ -212,7 +212,7 @@ func TestAttachTalksToTheTerminal(t *testing.T) {
 	_, socket := serve(t)
 	term := ttytest.Open(t, 100, 24)
 	done := attach(socket, server.Request{Create: true, Name: "talk", Env: env()}, term)
-	term.Shows(" talk ")
+	term.Shows(" local ")
 	require.Eventually(t, func() bool {
 		modes := term.Modes()
 		return modes.Keyboard == vt.KeysDisambiguate && modes.FocusEvents && modes.SchemeEvents

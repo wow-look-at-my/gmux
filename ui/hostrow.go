@@ -19,16 +19,27 @@ const (
 	idHostRow     = "bar-host"
 )
 
+// hostName is what the bars call a host. This machine has no name of its own in the multiplexer.
+func hostName(host string) string {
+	if host == "" {
+		return mux.LocalHost
+	}
+	return host
+}
+
 // shownHost is the host whose session the session on screen shows, or nothing for a session of this machine.
 func (c *Client) shownHost() string {
 	info, _ := c.mux.Info(c.session)
 	return info.Host
 }
 
+// sessionRow reports whether the session row shows: the host on screen has more than one session.
+func (c *Client) sessionRow() bool { return len(c.onHostOf(c.shownHost())) > 1 }
+
 // top is the rows of bars over the window area: the group row, the row of a
 // host's sessions.
 func (c *Client) top() int {
-	if c.shownHost() != "" {
+	if c.sessionRow() {
 		return topRows + 1
 	}
 	return topRows
@@ -41,7 +52,7 @@ func (c *Client) bars() int { return c.top() + bottomRows }
 func (c *Client) onHostOf(host string) []mux.SessionInfo {
 	var on []mux.SessionInfo
 	for _, info := range c.mux.List() {
-		if host != "" && info.Host == host {
+		if info.Host == host {
 			on = append(on, info)
 		}
 	}
@@ -52,7 +63,7 @@ func (c *Client) onHostOf(host string) []mux.SessionInfo {
 // of its host, or the session itself on this machine.
 func (c *Client) lead(s *mux.Session) *mux.Session {
 	info, ok := c.mux.Info(s)
-	if !ok || info.Host == "" {
+	if !ok {
 		return s
 	}
 	if first := c.sessionByID(c.onHostOf(info.Host)[0].ID); first != nil {
@@ -84,6 +95,12 @@ func hostLabel(info mux.SessionInfo) string {
 // session on screen always shows.
 func (c *Client) hostTabs(host string, room int) []chip {
 	var all []chip
+	name := hostName(host)
+	held, target := c.holdsTab(), c.dropGroup()
+	// No tab leaves a session that keeps its panes.
+	if info, ok := c.mux.Info(c.session); ok && info.Held {
+		held = false
+	}
 	here := 0
 	for i, info := range c.onHostOf(host) {
 		n := strconv.Itoa(info.ID)
@@ -91,18 +108,26 @@ func (c *Client) hostTabs(host string, room int) []chip {
 		if info.ID == c.session.ID {
 			here = i
 			cell.look = "tab.active"
-			cell.tip = "The session " + cell.label + " of " + host + ", which is on screen"
+			cell.tip = "The session " + cell.label + " of " + name + ", which is on screen"
 		} else {
 			cell.look = c.look(cell.id, "tab")
-			cell.tip = "The session " + cell.label + " of " + host + ". Click to show it"
+			cell.tip = "The session " + cell.label + " of " + name + ". Click to show it"
 			cell = asking(cell, sessionNeed(info))
+			// A held tab can go to a session that takes one, and the tab it is over says so louder.
+			switch {
+			case !held || info.Held:
+			case target != nil && target.ID == info.ID:
+				cell.look = "chip.group.drop"
+			default:
+				cell.look = "chip.group.target"
+			}
 		}
 		all = append(all, cell)
 	}
 	return fitChips(all, here, room, func(hidden int) chip {
 		return chip{
 			id: idHostMore, action: "sessions", label: "+" + strconv.Itoa(hidden) + " …", look: c.look(idHostMore, "tab"),
-			tip: "The sessions of " + host + " with no room on the row. Click for the list",
+			tip: "The sessions of " + name + " with no room on the row. Click for the list",
 		}
 	})
 }
@@ -147,6 +172,24 @@ func (c *Client) groupMenu(s *mux.Session, where spot) {
 	})
 }
 
+// cellMenu is what can be done to a host that is not on screen, opened from its cell. s is a session of the host.
+func (c *Client) cellMenu(s *mux.Session, where spot) {
+	info, ok := c.mux.Info(s)
+	if !ok {
+		return
+	}
+	n := strconv.Itoa(info.ID)
+	items := []menuItem{
+		item("Show", "switch-session:"+strconv.Itoa(c.lastShown(info.Host, c.onHostOf(info.Host)))),
+		item("Move left", "move-host:-1:"+n),
+		item("Move right", "move-host:1:"+n),
+	}
+	if info.Host != "" {
+		items = append(items, submenu("Host", c.hostItems(info.Host)))
+	}
+	c.openMenu(hostName(info.Host), where, items)
+}
+
 // named is the session an action names by its id, or the session on screen for an action that names none.
 func (c *Client) named(id string) *mux.Session {
 	if id == "" {
@@ -157,11 +200,10 @@ func (c *Client) named(id string) *mux.Session {
 
 // hostRowProps adds what the host row draws from. A session of this machine has no such row.
 func (c *Client) hostRowProps(props tml.Props) {
-	host := c.shownHost()
 	rows := "1,0,1,*,1"
-	if host != "" {
+	if c.sessionRow() {
 		rows = "1,1,1,*,1"
-		props["hostTabs"] = records(c.hostTabs(host, c.width))
+		props["hostTabs"] = records(c.hostTabs(c.shownHost(), c.width))
 	}
 	props["screenRows"] = sema.StringValue(rows)
 }

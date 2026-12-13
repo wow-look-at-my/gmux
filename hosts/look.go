@@ -18,11 +18,10 @@ import (
 
 // lookHost is the host of a name, ready for a one-shot command.
 func (m *Manager) lookHost(name string) (Host, error) {
-	reg, err := m.o.Registry()
+	cfg, err := m.find(name)
 	if err != nil {
 		return Host{}, err
 	}
-	cfg := reg.Find(name)
 	if err := cfg.Check(); err != nil {
 		return Host{}, err
 	}

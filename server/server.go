@@ -44,6 +44,8 @@ type Options struct {
 	Version string
 	// StateFile is where the server keeps the sessions that hold programs on other hosts. Empty keeps none.
 	StateFile string
+	// FollowEvery is how often the server looks for new sessions on the hosts the user has a connection to.
+	FollowEvery time.Duration
 	// Logf receives what the server has to say. Nil discards it.
 	Logf func(format string, args ...any)
 }
@@ -196,6 +198,7 @@ func (s *Server) Serve() error {
 	})
 	defer stopWatch()
 	go s.tick()
+	go s.follow(s.opts.FollowEvery)
 	for {
 		conn, err := s.ln.AcceptUnix()
 		if errors.Is(err, net.ErrClosed) {
