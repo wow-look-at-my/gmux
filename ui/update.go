@@ -313,7 +313,7 @@ func (c *Client) contextMenu(p *tml.Program, event tml.Event) {
 	case event.ID == idMoreGroup, event.ID == idHostMore:
 		c.sessionMenu(p, where)
 	case c.groupCell(event.ID) != nil:
-		c.groupMenu(c.groupCell(event.ID), where)
+		c.cellMenu(c.groupCell(event.ID), where)
 	case c.hostTab(event.ID) != nil:
 		if s := c.hostTab(event.ID); s == c.session {
 			c.sessionMenu(p, where)

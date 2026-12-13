@@ -273,12 +273,10 @@ func (c *Client) show(s *mux.Session) {
 	c.session = s
 	c.paceMu.Unlock()
 	c.mux.Detach(old, c.id)
-	if host := c.shownHost(); host != "" {
-		if c.lastOn == nil {
-			c.lastOn = map[string]int{}
-		}
-		c.lastOn[host] = s.ID
+	if c.lastOn == nil {
+		c.lastOn = map[string]int{}
 	}
+	c.lastOn[c.shownHost()] = s.ID
 	c.attach()
 }
 

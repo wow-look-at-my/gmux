@@ -80,6 +80,9 @@ type Manager struct {
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
+
+	// follow is the hosts whose sessions show with nobody asking.
+	follow follower
 }
 
 // New makes a manager. It reaches no host until a program asks for one.

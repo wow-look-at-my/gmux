@@ -159,6 +159,11 @@ func (c *Client) act(p *tml.Program, action string) {
 	case "move-session":
 		step, id, _ := strings.Cut(arg, ":")
 		c.stepSession(c.named(id), number(step))
+	case "move-host":
+		step, id, _ := strings.Cut(arg, ":")
+		if moved := c.named(id); moved != nil {
+			c.stepHost(moved, number(step))
+		}
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))

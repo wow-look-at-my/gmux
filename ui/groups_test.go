@@ -22,8 +22,17 @@ func (r *rig) otherSession(name string) *mux.Session {
 	return s
 }
 
-// groupID is the id of the cell of a session on the group row, for a session that is not on screen.
-func groupID(s *mux.Session) string { return groupPrefix + strconv.Itoa(s.ID) }
+// groupID is the id of the tab of a session on the session row.
+func groupID(s *mux.Session) string { return hostTabPrefix + strconv.Itoa(s.ID) }
+
+// cells is the cells of the group row and of the session row.
+func (r *rig) cells() []chip {
+	all := r.client.groups(r.client.width)
+	if r.client.sessionRow() {
+		all = append(all, r.client.hostTabs(r.client.shownHost(), r.client.width)...)
+	}
+	return all
+}
 
 func TestTheGroupRowHasACellForEachSession(t *testing.T) {
 	r := newRig(t, 100, 12)
@@ -144,7 +153,7 @@ func TestAWindowsTabDroppedOnASessionMovesTheWindow(t *testing.T) {
 // groupLook is the style of the cell of a session on the group row.
 func (r *rig) groupLook(s *mux.Session) string {
 	r.t.Helper()
-	for _, cell := range r.client.groups(r.client.width) {
+	for _, cell := range r.cells() {
 		if cell.id == groupID(s) {
 			return cell.look
 		}
@@ -165,7 +174,7 @@ func (r *rig) order() []string {
 // lookOf is the style of a cell of the group row by its id.
 func (r *rig) lookOf(id string) string {
 	r.t.Helper()
-	for _, cell := range r.client.groups(r.client.width) {
+	for _, cell := range r.cells() {
 		if cell.id == id {
 			return cell.look
 		}

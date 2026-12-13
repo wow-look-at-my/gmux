@@ -47,11 +47,10 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	if target == "" {
 		return nil, errors.New("name the session to show")
 	}
-	reg, err := m.o.Registry()
+	cfg, err := m.find(name)
 	if err != nil {
 		return nil, err
 	}
-	cfg := reg.Find(name)
 	if err := cfg.Check(); err != nil {
 		return nil, err
 	}
