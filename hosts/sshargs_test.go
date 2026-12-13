@@ -11,7 +11,7 @@ func TestAnSSHCommandNamesItsHostAndHowItIsReached(t *testing.T) {
 		argv []string
 		want Host
 	}{
-		"plain":            {[]string{"ssh", "box"}, Host{Name: "box", Dest: "box"}},
+		"plain":             {[]string{"ssh", "box"}, Host{Name: "box", Dest: "box"}},
 		"a path and a user": {[]string{"/usr/bin/ssh", "me@box"}, Host{Name: "me@box", Dest: "me@box"}},
 		"a port names another host": {
 			[]string{"ssh", "-p", "2222", "box"}, Host{Name: "box:2222", Dest: "box", SSH: []string{"ssh", "-p", "2222"}},

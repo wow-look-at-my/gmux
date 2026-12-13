@@ -11,7 +11,8 @@ import (
 func TestJobsAreWhatTheLocalPanesRunInTheirForegrounds(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{})
-	shows(t, m, s, "$ ")
+	typeLine(m, s, "echo up-$((6*7))")
+	shows(t, m, s, "up-42")
 	assert.Empty(t, m.Jobs(), "a shell at its prompt runs no job")
 
 	typeLine(m, s, "sleep 600")

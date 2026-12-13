@@ -4,8 +4,9 @@ A design canvas for how the bars show sessions, windows and pane tabs. It was ma
 
 ## The model that was picked
 
-- The first row has a cell for each session, here or on another host.
-- The second row has the tabs of the session on screen. A tab is a window.
+- The first row has a cell for each host. This machine is the host `local`.
+- A host with more than one session has a row of its sessions under the first row.
+- The next row has the tabs of the session on screen. A tab is a window.
 - A pane has no tabs of its own by default. A tab dropped on the middle of a pane is nested there. The pane then has a row for its tabs. A tab dropped on an edge splits the pane.
 - A nested tab dropped back on the tab row is a window again. A tab dropped on a session moves there.
 - A window nests whole, with its splits and its own tabs. Tabs nest in tabs to any depth.
