@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"github.com/wow-look-at-my/go-containers/set"
 	"path/filepath"
 	"strings"
 )
@@ -18,10 +19,8 @@ const sshNoHost = "OQVW"
 
 // sshOwn are the -o options that belong to the connection the user made, and
 // not to a second one.
-var sshOwn = []string{
-	"remotecommand", "requesttty", "localforward", "remoteforward", "dynamicforward", "controlmaster", "controlpath",
-	"controlpersist", "forkafterauthentication", "sessiontype", "stdinnull", "batchmode",
-}
+var sshOwn = set.Of[string]("remotecommand", "requesttty", "localforward", "remoteforward", "dynamicforward", "controlmaster", "controlpath",
+	"controlpersist", "forkafterauthentication", "sessiontype", "stdinnull", "batchmode")
 
 // FromSSH reads the host an ssh command reaches. The arguments are those of the process: the program first. The
 // host has the options of the command that say how it is reached, such as the port and the key. ok is false for a
@@ -91,7 +90,7 @@ func FromSSH(argv []string) (h Host, ok bool) {
 func ownOption(value string) bool {
 	key, _, _ := strings.Cut(strings.ReplaceAll(value, "=", " "), " ")
 	key = strings.ToLower(strings.TrimSpace(key))
-	for _, own := range sshOwn {
+	for own := range sshOwn.All() {
 		if key == own {
 			return true
 		}
