@@ -34,24 +34,25 @@ func (r *rig) cells() []chip {
 	return all
 }
 
-func TestTheGroupRowHasACellForEachSession(t *testing.T) {
+func TestTheGroupRowHasACellForEachHostAndTheSessionRowATabForEachSession(t *testing.T) {
 	r := newRig(t, 100, 12)
+	assert.True(t, strings.HasPrefix(r.groupRow(), " ≡  local  + "), "this machine is a host on the group row: %q", r.groupRow())
+	assert.Equal(t, 2, r.client.top(), "a host with one session has no session row")
+
 	other := r.otherSession("other")
-	groups := r.groupRow()
-	assert.Contains(t, groups, " main ")
-	assert.Contains(t, groups, " other ")
-	assert.True(t, r.onScreen(idSession), "the session on screen has the session cell")
-	assert.True(t, r.onScreen(groupID(other)))
+	assert.True(t, strings.HasPrefix(r.groupRow(), " ≡  local  + "), "two sessions of one host have one cell: %q", r.groupRow())
+	assert.Equal(t, 3, r.client.top(), "a host with several sessions has the session row")
+	assert.Equal(t, " main  other", strings.TrimRight(r.lines()[1], " "))
+	assert.True(t, r.onScreen(idSession), "the host on screen has the session cell")
 	windows, _ := r.bars()
 	assert.NotContains(t, windows, "main", "the window row names no session")
 	assert.NotContains(t, windows, "other")
 
-	// A click on the cell of another session shows it, and the cells change places.
+	// A click on the tab of another session shows it.
 	r.clickOn(groupID(other))
 	assert.Same(t, other, r.client.Session())
-	assert.True(t, r.onScreen(groupID(r.session)), "the session that was on screen has a cell of its own")
-	assert.False(t, r.onScreen(groupID(other)), "the session on screen has the session cell, not a group cell")
-	assert.Contains(t, r.groupRow(), " main ")
+	assert.Equal(t, "tab.active", r.lookOf(groupID(other)))
+	assert.Equal(t, " main  other", strings.TrimRight(r.lines()[1], " "), "the tabs keep their places")
 }
 
 func TestThePlusOnTheGroupRowMakesASession(t *testing.T) {
@@ -183,56 +184,60 @@ func (r *rig) lookOf(id string) string {
 	return ""
 }
 
-func TestADraggedSessionCellMovesAlongTheGroupRow(t *testing.T) {
-	r := newRig(t, 100, 12)
+func TestADraggedHostCellMovesAlongTheGroupRow(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 12, mux.Config{Hosts: fake}, fake)
 	first := r.session
-	second, third := r.otherSession("second"), r.otherSession("third")
+	made, err := fake.MirrorAll(r.mux, "web")
+	require.NoError(t, err)
+	r.frame()
 	firstName := r.order()[0]
-	require.Equal(t, []string{firstName, "second", "third"}, r.order())
+	require.Equal(t, []string{firstName, "work", "logs"}, r.order())
+	web := groupPrefix + strconv.Itoa(made[0].ID)
 
-	// The cell of another session dragged onto the first cell takes the first place.
-	x, y := r.at(groupID(third))
+	// The cell of another host dragged onto the first cell takes the first place, with all its sessions.
+	x, y := r.at(web)
 	fx, fy := r.at(idSession)
 	r.mouse(input.Press, input.ButtonLeft, x, y)
 	r.mouse(input.Motion, input.ButtonLeft, (x+fx)/2, y)
-	assert.Equal(t, "chip.group.held", r.lookOf(groupID(third)), "the held cell lights")
+	assert.Equal(t, "chip.group.held", r.lookOf(web), "the held cell lights")
 	_, info := r.bars()
 	assert.Contains(t, info, "MOVE")
 	r.mouse(input.Motion, input.ButtonLeft, fx, fy)
 	assert.Equal(t, "chip.group.target", r.lookOf(idSession), "and so does the place it takes")
-	assert.Equal(t, "chip.group", r.lookOf(groupID(second)))
 	r.mouse(input.Release, input.ButtonLeft, fx, fy)
-	assert.Equal(t, []string{"third", firstName, "second"}, r.order())
+	assert.Equal(t, []string{"work", "logs", firstName}, r.order())
 	assert.Same(t, first, r.client.Session(), "a drag shows no other session")
-	assert.Equal(t, "chip.group.hover", r.lookOf(groupID(third)), "once let go the cell is lit only as the one under the pointer")
+	assert.Equal(t, "chip.group.hover", r.lookOf(web), "once let go the cell is lit only as the one under the pointer")
 	assert.Equal(t, "chip.session", r.lookOf(idSession), "and the place it took is lit no more")
-	assert.True(t, strings.Index(r.groupRow(), "third") < strings.Index(r.groupRow(), "second"), r.groupRow())
+	assert.True(t, strings.Index(r.groupRow(), "web") < strings.Index(r.groupRow(), "local"), r.groupRow())
 
-	// The cell of the session on screen moves too, and a release past the end takes the last place.
+	// The cell of the host on screen moves too.
 	r.now = r.now.Add(time.Hour)
 	x, y = r.at(idSession)
+	wx, wy := r.at(web)
 	r.mouse(input.Press, input.ButtonLeft, x, y)
-	r.mouse(input.Motion, input.ButtonLeft, r.width-12, y)
-	r.mouse(input.Release, input.ButtonLeft, r.width-12, y)
-	assert.Equal(t, []string{"third", "second", firstName}, r.order())
+	r.mouse(input.Motion, input.ButtonLeft, (x+wx)/2, y)
+	r.mouse(input.Motion, input.ButtonLeft, wx, wy)
+	r.mouse(input.Release, input.ButtonLeft, wx, wy)
+	assert.Equal(t, []string{firstName, "work", "logs"}, r.order())
 	assert.Equal(t, "", r.client.overlay(), "a drag opens no menu")
 
-	// A press and a release with no move is still a click: it shows that session.
+	// A press and a release with no move is still a click: it shows the host.
 	r.now = r.now.Add(time.Hour)
-	r.clickOn(groupID(second))
-	assert.Same(t, second, r.client.Session())
-	assert.Equal(t, []string{"third", "second", firstName}, r.order())
+	r.clickOn(web)
+	assert.Same(t, made[0], r.client.Session())
+	assert.Equal(t, []string{firstName, "work", "logs"}, r.order())
 }
 
-func TestASecondClickOnASessionCellRenamesTheSession(t *testing.T) {
+func TestASecondClickOnASessionTabRenamesTheSession(t *testing.T) {
 	r := newRig(t, 100, 12)
 	first := r.session
 	other := r.otherSession("other")
 
-	// The cell of the session on screen: the first click opens the list of sessions, and the second renames.
-	x, y := r.at(idSession)
+	// The tab of the session on screen: a second click renames it.
+	x, y := r.at(groupID(first))
 	r.click(input.ButtonLeft, x, y)
-	require.Equal(t, "menu", r.client.overlay())
 	r.mouse(input.Press, input.ButtonLeft, x, y)
 	require.Equal(t, "prompt", r.client.overlay())
 	assert.Contains(t, strings.Join(r.lines(), "\n"), "rename session")
@@ -242,7 +247,7 @@ func TestASecondClickOnASessionCellRenamesTheSession(t *testing.T) {
 	info, _ := r.mux.Info(first)
 	assert.True(t, strings.HasSuffix(info.Name, "2"), info.Name)
 
-	// The cell of another session: the first click shows it, and the second renames it.
+	// The tab of another session: the first click shows it, and the second renames it.
 	r.now = r.now.Add(time.Hour)
 	x, y = r.at(groupID(other))
 	r.click(input.ButtonLeft, x, y)
@@ -255,11 +260,19 @@ func TestASecondClickOnASessionCellRenamesTheSession(t *testing.T) {
 
 	// Clicks too far apart in time are single clicks.
 	r.now = r.now.Add(time.Hour)
-	x, y = r.at(idSession)
+	x, y = r.at(groupID(other))
 	r.click(input.ButtonLeft, x, y)
 	r.now = r.now.Add(time.Second)
 	r.mouse(input.Press, input.ButtonLeft, x, y)
-	assert.Equal(t, "", r.client.overlay(), "the second press closed the list and opened nothing")
+	assert.Equal(t, "", r.client.overlay(), "two clicks far apart open nothing")
+
+	// The cell of a host opens the list of sessions, and a second click only closes it.
+	r.now = r.now.Add(time.Hour)
+	x, y = r.at(idSession)
+	r.click(input.ButtonLeft, x, y)
+	require.Equal(t, "menu", r.client.overlay())
+	r.mouse(input.Press, input.ButtonLeft, x, y)
+	assert.Equal(t, "", r.client.overlay())
 }
 
 func TestTheSessionMenuMovesTheSessionOnScreen(t *testing.T) {
@@ -280,13 +293,13 @@ func TestAHeldTabLightsTheSessionsItCanGoTo(t *testing.T) {
 	r := newTabbedRig(t, 100, 24)
 	r.withQuietWindows("logs")
 	near, far := r.otherSession("near"), r.otherSession("far")
-	assert.Equal(t, "chip.group", r.groupLook(near), "with no tab held, the cell of a session is plain")
+	assert.Equal(t, "tab", r.groupLook(near), "with no tab held, the tab of a session is plain")
 
 	// A window's tab is held: every other session shows that it takes the tab, and the one under it says so louder.
 	x, y := r.at(tabPrefix + "1")
 	nx, ny := r.at(groupID(near))
 	r.mouse(input.Press, input.ButtonLeft, x, y)
-	assert.Equal(t, "chip.group", r.groupLook(near), "a press that has not moved holds nothing yet")
+	assert.Equal(t, "tab", r.groupLook(near), "a press that has not moved holds nothing yet")
 	r.mouse(input.Motion, input.ButtonLeft, x+10, y)
 	assert.Equal(t, "chip.group.target", r.groupLook(near))
 	assert.Equal(t, "chip.group.target", r.groupLook(far))
@@ -298,7 +311,7 @@ func TestAHeldTabLightsTheSessionsItCanGoTo(t *testing.T) {
 	_, info = r.bars()
 	assert.Contains(t, info, "MOVE TO near", "the information row names the session the tab goes to")
 	r.mouse(input.Release, input.ButtonLeft, nx, ny)
-	assert.Equal(t, "chip.group", r.groupLook(near), "the tab went, and nothing is lit")
+	assert.Equal(t, "tab", r.groupLook(near), "the tab went, and nothing is lit")
 	moved, _ := r.mux.Info(near)
 	assert.Len(t, moved.Windows, 2)
 
@@ -309,7 +322,7 @@ func TestAHeldTabLightsTheSessionsItCanGoTo(t *testing.T) {
 	x, y = r.at(tabID(second))
 	fx, fy := r.at(groupID(far))
 	r.mouse(input.Press, input.ButtonLeft, x, y)
-	r.mouse(input.Motion, input.ButtonLeft, x, 1)
+	r.mouse(input.Motion, input.ButtonLeft, x, r.client.top()-1)
 	assert.Equal(t, "chip.group.target", r.groupLook(far))
 	_, info = r.bars()
 	assert.Contains(t, info, "MOVE TO A NEW WINDOW")

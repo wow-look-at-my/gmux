@@ -24,7 +24,7 @@ func (r *rig) ringer(name string) *mux.Session {
 func TestABellInAnotherSessionShowsOnTheGroupRow(t *testing.T) {
 	r := newRig(t, 100, 12)
 	other := r.ringer("build")
-	r.eventually(func() bool { return r.lookOf(groupID(other)) == "chip.group.alert" },
+	r.eventually(func() bool { return r.lookOf(groupID(other)) == "tab.alert" },
 		"the cell of the session that rang never took the alert look")
 	r.frame()
 	assert.True(t, r.onScreen(idAlerts), "the cell that counts what rang is on the group row")
@@ -41,7 +41,7 @@ func TestABellInAnotherSessionShowsOnTheGroupRow(t *testing.T) {
 	info, _ := r.mux.Info(other)
 	assert.Equal(t, needNone, sessionNeed(info), "the session on screen lost its marks")
 	assert.False(t, r.onScreen(idAlerts), "nothing else rang, so the cell that counts is gone")
-	assert.NotEqual(t, "chip.group.alert", r.lookOf(groupID(r.session)))
+	assert.NotEqual(t, "tab.alert", r.lookOf(groupID(r.session)))
 }
 
 // A cell that stands for cells with no room takes the most that they ask for, so a bell never hides.

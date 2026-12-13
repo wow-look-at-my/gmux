@@ -21,7 +21,7 @@ func TestTheWindowRowIsOverTheWindowAndTheInformationRowUnderIt(t *testing.T) {
 		"the first row of the window is not the row under the window row")
 	lines := r.lines()
 
-	assert.True(t, strings.HasPrefix(lines[0], " ≡  main  + "), "the first row is the group row: %q", lines[0])
+	assert.True(t, strings.HasPrefix(lines[0], " ≡  local  + "), "the first row is the group row: %q", lines[0])
 	assert.NotContains(t, lines[0], "1:sh", "the group row has no window")
 	assert.True(t, strings.HasPrefix(lines[1], " 1:sh ×  + "), "the second row is the window row: %q", lines[1])
 	assert.NotContains(t, lines[1], "main", "the window row has no session")
@@ -304,7 +304,7 @@ func TestTheBarsSayWhatTheirCellsDo(t *testing.T) {
 	want := map[string]string{
 		idMainMenu:                           "Menu: split the window",
 		"session":                            "Click for the list of sessions",
-		groupPrefix + strconv.Itoa(other.ID): "The session other. Click to show it",
+		hostTabPrefix + strconv.Itoa(other.ID): "The session other of local. Click to show it",
 		idNewGroup:                           "New session",
 		tabPrefix + "0":                      "Window 1. Click to show it",
 		closePrefix + "1":                    "Close window 2",
