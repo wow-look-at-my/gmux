@@ -457,7 +457,7 @@ tests:
 			- "shown 1\n"
 
 	- desc: an ssh command in a pane shows the sessions of its host, with nobody asking
-	  cmd: dats/with-socket.sh 'tmuxhost 600 && tmux -S "$work/600.tmux" new-session -d -s proj && mkdir -p "$work/bin" && ln -s "$(command -v sleep)" "$work/bin/ssh" && gmux session new -d -s here && echo "before $(gmux session list | grep -c "^proj")" && gmux pane send -t here -l "$work/bin/ssh 600" && gmux pane send -t here Enter && i=0 && until gmux session list | grep -q "^proj" || [ "$i" -gt 200 ]; do i=$((i + 1)); sleep 0.1; done && echo "shown $(gmux session list | grep -c "^proj")"'
+	  cmd: dats/with-socket.sh 'tmuxhost 600 && tmux -S "$work/600.tmux" new-session -d -s proj && printf "Host 600\n\tProxyCommand sleep 600\n" >"$work/ssh.conf" && gmux session new -d -s here && echo "before $(gmux session list | grep -c "^proj")" && gmux pane send -t here -l "ssh -F $work/ssh.conf 600" && gmux pane send -t here Enter && i=0 && until gmux session list | grep -q "^proj" || [ "$i" -gt 200 ]; do i=$((i + 1)); sleep 0.1; done && echo "shown $(gmux session list | grep -c "^proj")"'
 	  exit: 0
 	  outputs:
 		stdout:
