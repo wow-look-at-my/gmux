@@ -64,7 +64,6 @@ func TestATargetNamesASessionAWindowOrAPane(t *testing.T) {
 	assert.EqualError(t, err, `no session named "ghost"`)
 }
 
-
 func TestCaptureHistoryAddsTheTextAboveTheScreen(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 40, Rows: 5})
