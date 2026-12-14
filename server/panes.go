@@ -46,7 +46,7 @@ func (s *Server) panes(target string) (Response, error) {
 		name = session.Name
 	}
 	var resp Response
-	for _, p := range s.mux.Panes() {
+	for _, p := range s.mux.PaneList() {
 		if name != "" && p.Session != name {
 			continue
 		}

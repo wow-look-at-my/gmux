@@ -14,11 +14,11 @@ import (
 func TestPanesListsEveryPaneWithItsWindowAndItsProgram(t *testing.T) {
 	m := newMux(t)
 	a := newSession(t, m, SessionOptions{Name: "a"})
-	require.NoError(t, m.Split(a, layout.Horizontal, Spawn{}))
+	require.NoError(t, m.Split(a, layout.Columns, Spawn{}))
 	require.NoError(t, m.NewWindow(a, Spawn{}))
 	newSession(t, m, SessionOptions{Name: "b"})
 
-	lines := m.Panes()
+	lines := m.PaneList()
 	require.Len(t, lines, 4)
 	var at []string
 	active := 0
@@ -39,7 +39,7 @@ func TestATargetNamesASessionAWindowOrAPane(t *testing.T) {
 	m := newMux(t)
 	a := newSession(t, m, SessionOptions{Name: "a"})
 	first := m.ActivePane(a)
-	require.NoError(t, m.Split(a, layout.Horizontal, Spawn{}))
+	require.NoError(t, m.Split(a, layout.Columns, Spawn{}))
 	second := m.ActivePane(a)
 	require.NoError(t, m.NewWindow(a, Spawn{}))
 	third := m.ActivePane(a)
@@ -85,9 +85,9 @@ func TestCaptureHistoryAddsTheTextAboveTheScreen(t *testing.T) {
 func TestPanesCountsTheBellsOfAProgram(t *testing.T) {
 	m := newMux(t)
 	s := newSession(t, m, SessionOptions{})
-	assert.Zero(t, m.Panes()[0].Bells)
+	assert.Zero(t, m.PaneList()[0].Bells)
 	typeLine(m, s, `printf '\a\a'; echo rang`)
 	shows(t, m, s, "rang")
-	require.Eventually(t, func() bool { return m.Panes()[0].Bells == 2 }, wait, 5*time.Millisecond)
-	assert.True(t, m.Panes()[0].Bell, "nobody looked at the pane")
+	require.Eventually(t, func() bool { return m.PaneList()[0].Bells == 2 }, wait, 5*time.Millisecond)
+	assert.True(t, m.PaneList()[0].Bell, "nobody looked at the pane")
 }

@@ -27,9 +27,9 @@ type PaneLine struct {
 	Bell, Activity bool
 }
 
-// Panes lists every pane, a session at a time and a window at a time. A pane that several windows show has a line
+// PaneList lists every pane, a session at a time and a window at a time. A pane that several windows show has a line
 // for each.
-func (m *Mux) Panes() []PaneLine {
+func (m *Mux) PaneList() []PaneLine {
 	type found struct {
 		line PaneLine
 		pane *Pane

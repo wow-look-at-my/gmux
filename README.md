@@ -123,6 +123,12 @@ A close that ends something asks first. Closing a tab or a pane whose program is
 gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
+gmux session new -d -s wide -x 160 -y 48   # a detached session at a size of your own
+gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size
+gmux pane list --json               # the same for a script, as session list --json
+gmux pane capture -t build:2        # the pane in focus of window 2
+gmux pane capture -t %7 --all       # pane 7, with all the text above its screen
+gmux pane wait --timeout 5m build   # until a program of build rings the bell or sends a notification
 gmux pane float -t build -- htop    # htop in a pane over the window
 gmux pane move -t build --to work   # move the pane in focus to a new window of work
 gmux pane share -t build --to work  # show it in a new window of work as well
