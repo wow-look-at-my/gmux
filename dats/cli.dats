@@ -535,3 +535,61 @@ tests:
 	  outputs:
 		stdout:
 			- "before 1\nafter 0\n"
+
+	- desc: pane list names each pane, and the id of a pane that is not active is a target for send and capture
+	  cmd: dats/with-socket.sh 'gmux session new -d -s f -- sh -c "stty -echo; echo tiled; exec cat" && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && until gmux pane list | grep -c " cat " | grep -q 2; do sleep 0.1; done && gmux pane list -t f | cut -d" " -f1-4 && gmux pane send -t %1 -l to-the-tiled && gmux pane send -t %1 Enter && until gmux pane capture -t %1 | grep -q "^to-the-tiled"; do sleep 0.1; done && echo "tiled $(gmux pane capture -t %1 | grep -c "^to-the-tiled")" && echo "window $(gmux pane capture -t f:0 | grep -c "^to-the-tiled")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "f:0 %1 - cat\nf:0 %2 * cat\n"
+			- "tiled 1\nwindow 0\n"
+
+	- desc: a target names no window and no pane that the server has
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane capture -t t:4; gmux pane send -t %77 x'
+	  exit: 1
+	  outputs:
+		stderr:
+			- 'session "t" has no window 4'
+			- "no pane %77"
+
+	- desc: a detached session starts at the size -x and -y give
+	  cmd: dats/with-socket.sh 'gmux session new -d -s big -x 160 -y 48 && gmux session list && gmux pane list | grep -c "\[160x48\]"; gmux session new -d -s half -x 100'
+	  exit: 1
+	  outputs:
+		stdout:
+			- "[160x48]"
+			- "\n1\n"
+		stderr:
+			- "cols rows"
+
+	- desc: pane capture adds the text above the screen when it is asked to
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 200 -y 5 && gmux pane send -t t "i=0; while [ \$i -lt 30 ]; do i=\$((i+1)); echo row-\$i; done; echo done-\$((6*7))" Enter && shows t done-42 >/dev/null && echo "screen $(gmux pane capture -t t | grep -c "^row-1\$")" && echo "all $(gmux pane capture -t t --all | grep -c "^row-1\$")" && echo "three $(($(gmux pane capture -t t --history 3 | grep -c "^row-") - $(gmux pane capture -t t | grep -c "^row-")))"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "screen 0\nall 1\nthree 3\n"
+
+	- desc: the session list and the pane list print JSON for a script
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 100 -y 30 && gmux session list --json | tr -d " \t\n" && echo && gmux pane list --json | tr -d " \t\n"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- '[{"name":"t","windows":1,"attached":0,'
+			- '"cols":100,"rows":30}]'
+			- '[{"id":1,"session":"t","window":0,'
+			- '"active":true,'
+			- '"bells":0,"bell":false,'
+
+	- desc: pane wait ends when a program of the session rings the bell, and says which pane rang
+	  cmd: dats/with-socket.sh 'gmux session new -d -s quiet && gmux session new -d -s t && { gmux pane wait --timeout 60s t >"$work/out" & } && pid=$! && while kill -0 "$pid" 2>/dev/null; do gmux pane send -t t -l "printf \"\\\\a\"" && gmux pane send -t t Enter; sleep 0.2; done; cat "$work/out" && gmux pane list -t t --json | grep -c "\"bells\": [1-9]"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t %2 bell\n1\n"
+
+	- desc: pane wait fails when nothing rings before its timeout
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane wait --timeout 200ms t'
+	  exit: 1
+	  outputs:
+		stderr:
+			- "no bell in 200ms"

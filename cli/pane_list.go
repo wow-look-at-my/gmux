@@ -21,7 +21,7 @@ var paneListCmd = &cobra.Command{
 	Use:     "list",
 	Aliases: []string{"ls"},
 	Short:   "List the panes of every session, or of one",
-	Long: "A line is SESSION:WINDOW %PANE, a * on the active pane, then the program, its directory and its size.\n" +
+	Long: "A line is SESSION:WINDOW %PANE, * on the active pane and - on any other, then the program, its directory and its size.\n" +
 		"%PANE and SESSION:WINDOW are targets for pane send and pane capture.",
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
@@ -41,7 +41,7 @@ var paneListCmd = &cobra.Command{
 
 // paneLine is one pane as a person reads it.
 func paneLine(p server.PaneLine) string {
-	mark := " "
+	mark := "-"
 	if p.Active {
 		mark = "*"
 	}

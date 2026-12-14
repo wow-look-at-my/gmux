@@ -39,6 +39,9 @@ var listCmd = &cobra.Command{
 			return err
 		}
 		if listJSON {
+			if resp.Output != "" {
+				fmt.Fprintln(cmd.ErrOrStderr(), resp.Output)
+			}
 			return printJSON(cmd.OutOrStdout(), resp.Sessions, []server.SessionLine{})
 		}
 		for _, s := range resp.Sessions {
