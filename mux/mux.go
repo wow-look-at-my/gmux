@@ -272,6 +272,11 @@ func (m *Mux) find(name string) *Session {
 func (m *Mux) Find(target string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.resolve(target)
+}
+
+// resolve is the session a target names. The caller holds the lock.
+func (m *Mux) resolve(target string) (*Session, error) {
 	if len(m.sessions) == 0 {
 		return nil, fmt.Errorf("no sessions")
 	}

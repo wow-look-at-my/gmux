@@ -38,6 +38,9 @@ var listCmd = &cobra.Command{
 		if err != nil {
 			return err
 		}
+		if listJSON {
+			return printJSON(cmd.OutOrStdout(), resp.Sessions, []server.SessionLine{})
+		}
 		for _, s := range resp.Sessions {
 			if s.Remote {
 				fmt.Fprintf(cmd.OutOrStdout(), "%s @%s (not attached here)\n", s.Name, s.Host)
@@ -83,11 +86,13 @@ var (
 	listHost  string
 	listAll   bool
 	listNames bool
+	listJSON  bool
 )
 
 func init() {
 	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the sessions of this host instead")
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "add the sessions of every host that is up")
 	listCmd.Flags().BoolVar(&listNames, "names", false, "print only the names of the sessions a user made here, and nothing when no server runs")
+	listCmd.Flags().BoolVar(&listJSON, "json", false, "print the sessions as JSON")
 	sessionCmd.AddCommand(listCmd)
 }

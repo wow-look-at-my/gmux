@@ -11,12 +11,21 @@ import (
 
 var captureTarget string
 
+var captureFlags struct {
+	history int
+	all     bool
+}
+
 var captureCmd = &cobra.Command{
 	Use:   "capture",
-	Short: "Print the text on the active pane of a session",
+	Short: "Print the text on a pane",
 	Args:  cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		resp, err := server.Ask(socket(), server.Request{Op: server.OpCapture, Target: captureTarget})
+		history := captureFlags.history
+		if captureFlags.all {
+			history = -1
+		}
+		resp, err := server.Ask(socket(), server.Request{Op: server.OpCapture, Target: captureTarget, History: max(history, -1)})
 		if err != nil {
 			return err
 		}
@@ -26,7 +35,9 @@ var captureCmd = &cobra.Command{
 }
 
 func init() {
-	captureCmd.Flags().StringVarP(&captureTarget, "target", "t", "", "session to read (default: the one used last)")
+	captureCmd.Flags().StringVarP(&captureTarget, "target", "t", "", "pane to read: SESSION, SESSION:WINDOW or %PANE (default: the session used last)")
+	captureCmd.Flags().IntVar(&captureFlags.history, "history", 0, "add this many lines of the text above the screen")
+	captureCmd.Flags().BoolVar(&captureFlags.all, "all", false, "add all the text above the screen")
 	// tmux prints with -p and fills a buffer without it. This command always prints.
 	captureCmd.Flags().BoolP("print", "p", true, "print the text (always on)")
 	paneCmd.AddCommand(captureCmd)

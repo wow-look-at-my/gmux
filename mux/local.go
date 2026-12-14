@@ -223,6 +223,9 @@ func (b *localBackend) Process() Process {
 	return Process{Name: described.Name, Dir: described.Dir, Job: pgrp != b.pty.Pid()}
 }
 
+// Pid is the process the pane started.
+func (b *localBackend) Pid() int { return b.pty.Pid() }
+
 func (b *localBackend) Host() string { return "" }
 
 func (b *localBackend) Key() string { return "" }
