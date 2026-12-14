@@ -9,6 +9,9 @@ import (
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
+// everyLine is more lines than a pane keeps, so a capture of that many is the whole history.
+const everyLine = 1 << 20
+
 var captureTarget string
 
 var captureFlags struct {
@@ -23,9 +26,10 @@ var captureCmd = &cobra.Command{
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		history := captureFlags.history
 		if captureFlags.all {
-			history = -1
+			// A count past the history is all of it, which the pane clamps to what it holds.
+			history = everyLine
 		}
-		resp, err := server.Ask(socket(), server.Request{Op: server.OpCapture, Target: captureTarget, History: max(history, -1)})
+		resp, err := server.Ask(socket(), server.Request{Op: server.OpCapture, Target: captureTarget, History: max(history, 0)})
 		if err != nil {
 			return err
 		}

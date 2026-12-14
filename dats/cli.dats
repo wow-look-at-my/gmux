@@ -563,7 +563,7 @@ tests:
 			- "cols rows"
 
 	- desc: pane capture adds the text above the screen when it is asked to
-	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 200 -y 5 && gmux pane send -t t "i=0; while [ \$i -lt 30 ]; do i=\$((i+1)); echo row-\$i; done; echo done-\$((6*7))" Enter && shows t done-42 >/dev/null && echo "screen $(gmux pane capture -t t | grep -c "^row-1\$")" && echo "all $(gmux pane capture -t t --all | grep -c "^row-1\$")" && echo "three $(($(gmux pane capture -t t --history 3 | grep -c "^row-") - $(gmux pane capture -t t | grep -c "^row-")))"'
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 200 -y 5 && gmux pane send -t t "i=0; while [ \$i -lt 30 ]; do i=\$((i+1)); echo row-\$i; done; echo done-\$((6*7))" Enter && shows t done-42 >/dev/null && echo "screen $(gmux pane capture -t t | grep -c "^row-1\$")" && echo "all $(gmux pane capture -t t --all | grep -c "^row-1\$")" && echo "three $(($(gmux pane capture -t t --history 3 | grep -c "^row-") - $(gmux pane capture -t t | grep -c "^row-")))" && { err=$(gmux pane capture -t t --all 2>&1 >/dev/null); [ -z "$err" ] || echo "all said: $err"; }'
 	  exit: 0
 	  outputs:
 		stdout:
