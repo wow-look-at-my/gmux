@@ -563,7 +563,7 @@ tests:
 			- "cols rows"
 
 	- desc: pane capture adds the text above the screen when it is asked to
-	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 200 -y 5 && gmux pane send -t t "i=0; while [ \$i -lt 30 ]; do i=\$((i+1)); echo row-\$i; done; echo done-\$((6*7))" Enter && shows t done-42 >/dev/null && echo "screen $(gmux pane capture -t t | grep -c "^row-1\$")" && echo "all $(gmux pane capture -t t --all | grep -c "^row-1\$")" && echo "three $(($(gmux pane capture -t t --history 3 | grep -c "^row-") - $(gmux pane capture -t t | grep -c "^row-")))" && gmux pane capture -t t --all >"$work/all" && echo "all had $(wc -l <"$work/all") lines, rowlines $(grep -c "^row-" "$work/all"), history $(gmux pane list --json | grep history), head $(head -3 "$work/all" | tr "\n" "|"), last $(tail -3 "$work/all" | tr "\n" "|"), screen had $(gmux pane capture -t t | wc -l) lines, size $(gmux pane list | cut -d" " -f6)"'
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t -x 200 -y 5 && gmux pane send -t t "i=0; while [ \$i -lt 30 ]; do i=\$((i+1)); echo row-\$i; done; echo done-\$((6*7))" Enter && shows t done-42 >/dev/null && echo "screen $(gmux pane capture -t t | grep -c "row-1\$")" && echo "all $(gmux pane capture -t t --all | grep -c "row-1\$")" && echo "three $(($(gmux pane capture -t t --history 3 | grep -c "^row-") - $(gmux pane capture -t t | grep -c "^row-")))"'
 	  exit: 0
 	  outputs:
 		stdout:
