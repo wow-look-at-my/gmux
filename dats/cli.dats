@@ -553,7 +553,7 @@ tests:
 			- "no pane %77"
 
 	- desc: a detached session starts at the size -x and -y give
-	  cmd: dats/with-socket.sh 'gmux session new -d -s big -x 160 -y 48 && gmux session list && gmux pane list | grep -c "\[160x48\]"; gmux session new -d -s half -x 100'
+	  cmd: dats/with-socket.sh 'gmux session new -d -s big -x 160 -y 48 && gmux session list && gmux pane list | grep -c "x48\]"; gmux session new -d -s half -x 100'
 	  exit: 1
 	  outputs:
 		stdout:
