@@ -21,6 +21,17 @@ func TestAConnectToAHostWithNoSessionStartsOneThere(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, []string{"web"}, info.Windows[0].Hosts, "the session's program runs on the host")
 	assert.NotContains(t, r.lines()[r.height-1], "already", "a connect that worked has nothing to say")
+	// The host has a cell of its own on the group row. Its session is no second session of this machine.
+	assert.Equal(t, "web", info.On)
+	assert.Contains(t, r.groupRow(), " local ")
+	assert.Contains(t, r.groupRow(), " web ")
+	assert.Equal(t, 2, r.client.top(), "one session of the host makes no session row")
+
+	// A program on this machine makes it a session of this machine again.
+	require.NoError(t, r.mux.NewWindow(there, mux.Spawn{Host: mux.LocalHost}))
+	info, _ = r.mux.Info(there)
+	assert.Empty(t, info.On)
+	r.mux.KillWindow(there, 1)
 
 	// A second connect goes to the session that is on the host, and starts no other.
 	r.client.show(here)

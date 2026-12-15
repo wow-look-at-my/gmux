@@ -30,7 +30,7 @@ func hostName(host string) string {
 // shownHost is the host whose session the session on screen shows, or nothing for a session of this machine.
 func (c *Client) shownHost() string {
 	info, _ := c.mux.Info(c.session)
-	return info.Host
+	return info.On
 }
 
 // sessionRow reports whether the session row shows: the host on screen has more than one session.
@@ -52,7 +52,7 @@ func (c *Client) bars() int { return c.top() + bottomRows }
 func (c *Client) onHostOf(host string) []mux.SessionInfo {
 	var on []mux.SessionInfo
 	for _, info := range c.mux.List() {
-		if info.Host == host {
+		if info.On == host {
 			on = append(on, info)
 		}
 	}
@@ -66,7 +66,7 @@ func (c *Client) lead(s *mux.Session) *mux.Session {
 	if !ok {
 		return s
 	}
-	if first := c.sessionByID(c.onHostOf(info.Host)[0].ID); first != nil {
+	if first := c.sessionByID(c.onHostOf(info.On)[0].ID); first != nil {
 		return first
 	}
 	return s
@@ -180,14 +180,14 @@ func (c *Client) cellMenu(s *mux.Session, where spot) {
 	}
 	n := strconv.Itoa(info.ID)
 	items := []menuItem{
-		item("Show", "switch-session:"+strconv.Itoa(c.lastShown(info.Host, c.onHostOf(info.Host)))),
+		item("Show", "switch-session:"+strconv.Itoa(c.lastShown(info.On, c.onHostOf(info.On)))),
 		item("Move left", "move-host:-1:"+n),
 		item("Move right", "move-host:1:"+n),
 	}
-	if info.Host != "" {
-		items = append(items, submenu("Host", c.hostItems(info.Host)))
+	if info.On != "" {
+		items = append(items, submenu("Host", c.hostItems(info.On)))
 	}
-	c.openMenu(hostName(info.Host), where, items)
+	c.openMenu(hostName(info.On), where, items)
 }
 
 // named is the session an action names by its id, or the session on screen for an action that names none.
