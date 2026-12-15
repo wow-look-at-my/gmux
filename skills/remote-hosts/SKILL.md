@@ -88,7 +88,7 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 | `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
 | `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
 
-- The gmux of such a host is found on `PATH`, from the listening gmux server socket in `/proc` on Linux, or in common user/Homebrew bin directories (`~/.local/bin`, `~/bin`, `~/go/bin`, `/opt/homebrew/bin`, `/usr/local/bin`) (`gmuxBin`). When `XDG_RUNTIME_DIR` or `TMPDIR` differs in a non-interactive ssh session, `gmuxsock` checks `/run/user/$UID/gmux/default.sock`, `$TMPDIR/gmux-$UID/default.sock`, `/tmp/gmux-$UID/default.sock`, and `/proc/net/unix` and exports `GMUX_SOCKET` so gmux reaches the running server.
+- The gmux of such a host is found on `PATH`. That gmux is from the listening gmux server socket in `/proc` on Linux, or in common user/Homebrew bin directories (`gmuxBin`).
 - The tmux of such a host is the program of the tmux server that listens on the default socket, when one runs (`tmuxBin`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`, or in common user/Homebrew bin directories. `unanchor` uses the same program (`autoUnanchor`).
 - `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`).
 - The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).

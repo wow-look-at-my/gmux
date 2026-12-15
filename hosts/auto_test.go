@@ -37,10 +37,20 @@ const (
 	farTmux = `case "$1" in list-sessions) echo gmux; echo both; echo logs;; has-session) exit 1;; -V) echo tmux 3.4;; esac`
 )
 
+// outsideBinDirs keeps the machine-wide directories a line searches for a
+// program out of the host of a test.
+func outsideBinDirs(t *testing.T, dirs ...string) {
+	t.Helper()
+	restore := binDirs
+	binDirs = dirs
+	t.Cleanup(func() { binDirs = restore })
+}
+
 // autoManager is a manager whose host far is this machine, with nothing said about what runs there.
 func autoManager(t *testing.T, path string) *Manager {
 	t.Helper()
 	t.Setenv("PATH", path)
+	outsideBinDirs(t)
 	// The default directories of tmux and gmux hold no server or binary of the host running the test.
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
@@ -82,6 +92,7 @@ func TestAHostNobodyDescribedListsTheSessionsOfItsGmuxAndOfItsTmux(t *testing.T)
 // runs is what the programs of a host were started with when a host's command ran there.
 func runs(t *testing.T, path, said string, argv []string) []string {
 	t.Helper()
+	outsideBinDirs(t)
 	require.NoError(t, os.RemoveAll(said))
 	cmd := exec.Command(filepath.Join(path, argv[0]), argv[1:]...)
 	cmd.Env = []string{
@@ -192,6 +203,21 @@ func TestAHostFindsGmuxOutsideItsNonInteractivePath(t *testing.T) {
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
 	assert.Equal(t, "gmux server control --attach work", lines[len(lines)-1])
+}
+
+func TestAHostFindsGmuxInACommonBinDirectoryOutsideItsPath(t *testing.T) {
+	t.Serial("the test sets the PATH of the process and the bin directories a line of it searches")
+	path, _ := farPath(t, nil)
+	bin := t.TempDir()
+	script := "#!/bin/sh\n" + farGmux + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gmux"), []byte(script), 0o700))
+
+	m := autoManager(t, path)
+	outsideBinDirs(t, bin)
+	names, err := m.Sessions("far")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work", "both"}, names, "a gmux in a common bin directory is found even when ssh leaves it off PATH")
+	require.NoError(t, m.Connect("far"), "the host has no tmux and needs none")
 }
 
 func TestAHostFindsARunningGmuxSocketWhenXDGIsUnset(t *testing.T) {
