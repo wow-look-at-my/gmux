@@ -163,6 +163,8 @@ gmux pane share -t build --to work  # show it in a new window of work as well
 
 A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. The gmux on the host keeps the program alive in between, or its tmux when the host has no gmux. You do not say which: the host is asked. The host needs a gmux or tmux 3.0 or later on its `PATH` and nothing else: gmux installs and uploads nothing there.
 
+On a host with tmux, gmux keeps its programs in a tmux server of its own. A `tmux` you type in a pane there is your own tmux, with your own sessions.
+
 Everything about hosts is in the menus. "Hosts" in the main menu, or `ctrl+b H`, lists every host with the state of its link. A list longer than the screen scrolls with the arrow keys and the wheel. The submenu of a host starts a session or a pane there, shows its sessions, connects again, and forgets the host. "Add a host…" and "Settings of…" open a form for how the host is reached. "Stop gmux" in the main menu ends the server, and can leave the remote programs running.
 
 The same from a shell:

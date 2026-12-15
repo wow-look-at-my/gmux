@@ -21,7 +21,7 @@ A pane's program can run on another host. The gmux or the tmux on that host keep
 One control client per host carries every program of this server there.
 
 ```
-ssh -T DEST -- tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor
+ssh -T DEST -- tmux -L gmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor
 ```
 
 - A keeper runs only while this server keeps something on the host: a program, an end of a program to deliver. Otherwise, the keeper runs a window of its own that no pane holds yet. `Manager.keep` adds such a thing to a host in the same step that finds or starts its keeper.
@@ -88,7 +88,8 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 | `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
 | `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
 
-- The tmux of such a host is the program of the tmux server that listens on the default socket, when one runs (`tmuxBin`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`. `unanchor` uses the same program (`autoUnanchor`).
+- gmux keeps its session on the tmux socket `gmux` (`keeperSocket`). The default socket stays the user's. A session that an earlier keeper left on the default socket stays there (`keeperBin`). A mirror and the list of sessions read the default socket.
+- The tmux of a socket is the program of the tmux server that listens on it, when one runs (`tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`. `unanchor` uses the same program (`autoUnanchor`).
 - `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`).
 - The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).
 - `Gmux` in an entry forces the gmux, and `Tmux` names the command. Such a host runs that command with no `sh`.
@@ -124,6 +125,7 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 - `-t =name` fails for `set-option`: use the session id `$N`.
 - `capture-pane -a` returns the saved primary screen while the alternate screen is on.
 - `resize-window` sets `window-size manual` on that window.
+- A program starts with an empty `TMUX`, from a `-e` of `new-window`. A tmux it runs is then a server of its own, on the default socket. tmux sets `TMUX_PANE`. This holds after the `-e` entries, so that one stays.
 - tmux puts `TERM_PROGRAM=tmux` in a new window's environment. A `-e` of `new-window` stands over it, which is how a remote program reads the name of the terminal around gmux.
 - `#{set-clipboard}` in a format is the server's option. While it is `external`, its default, tmux gives a program's OSC 52 question no answer, and the pane takes the question to the clients' terminals. While it is `on`, tmux answers from its own buffer. The pane stays out of it (`remote.AnswersClipboard`).
 - `#{window_layout}` is the unzoomed layout, and `#{window_zoomed_flag}` says the window is zoomed.

@@ -2,6 +2,8 @@ package hosts
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -95,6 +97,24 @@ func TestARemotePaneRunsItsProgramUnderTmux(t *testing.T) {
 		shows(t, p, "typed")
 		assert.Contains(t, tagged(srv), "one/")
 		assert.Contains(t, tagged(srv), "60x20", "the window has the pane's size")
+	})
+}
+
+func TestARemoteProgramRunsATmuxOfItsOwn(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		m := newMux(t, newManager(t, srv, "one", 0))
+		// A socket path has a small limit, so the directory is short.
+		dir, err := os.MkdirTemp("", "tm")
+		require.NoError(t, err)
+		inner := tmuxtest.On(t, bin, filepath.Join(dir, "s"))
+		t.Cleanup(func() {
+			_, _ = inner.Run("kill-server")
+			os.RemoveAll(dir)
+		})
+		// The shell of the pane writes its TMUX into the command of the inner session, whose screen stays.
+		_, p := remoteSession(t, m, "exec "+strings.Join(inner.Tmux(), " ")+` new-session -s mine "echo in-tmux:${TMUX:-no}:inner-up; exec cat"`)
+		shows(t, p, "in-tmux:no:inner-up")
 	})
 }
 
