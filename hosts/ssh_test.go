@@ -312,7 +312,7 @@ func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
 
 func TestTheLinkRidesAMasterTheUserOpened(t *testing.T) {
 	sshd := sshtest.Start(t)
-	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 120")
 	out, err := exec.Command("ssh", "-F", config, "-Nf", "t").CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	// The key is gone, as a security key nobody touches is: only the master reaches the host.

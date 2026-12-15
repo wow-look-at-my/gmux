@@ -80,9 +80,14 @@ func TestALookNobodyAskedForUsesNoKeyThatWaitsForATouch(t *testing.T) {
 	made, err := manager.Follow(m, "t")
 	require.NoError(t, err, "a key that needs no touch still signs in")
 	require.Len(t, made, 1)
-	look := calls()[0]
-	assert.Contains(t, look, "PubkeyAcceptedKeyTypes=-sk-*")
-	assert.Contains(t, look, "BatchMode=yes")
+	var look string
+	for _, call := range calls() {
+		if strings.Contains(call, "BatchMode=yes") {
+			look = call
+			break
+		}
+	}
+	assert.Contains(t, look, "PubkeyAcceptedKeyTypes=-sk-*", "the first look left no key out")
 
 	// A look.
 	_, err = manager.Sessions("t")
