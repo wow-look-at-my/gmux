@@ -622,6 +622,13 @@ tests:
 		stdout:
 			- "t %2 bell\n1\n"
 
+	- desc: pane wait ends when a program says that it asks its user, and the listing shows the status
+	  cmd: dats/with-socket.sh 'gmux session new -d -s quiet -- cat && gmux session new -d -s t -- cat && { gmux pane wait --timeout 60s t >"$work/out" & } && pid=$! && while kill -0 "$pid" 2>/dev/null; do gmux pane state -t t working && gmux pane state -t t asking --note "Run make?"; sleep 0.2; done; cat "$work/out" && gmux pane list -t t | grep -c "(asking)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "t %2 asking Run make?\n1\n"
+
 	- desc: pane wait fails when nothing rings before its timeout
 	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane wait --timeout 200ms t'
 	  exit: 1

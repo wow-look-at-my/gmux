@@ -139,6 +139,7 @@ func (m *Mux) Say(p *Pane, r Report) {
 	}
 	st.stamp = max(st.stamp, r.Stamp)
 	changed := st.now != r.Status || st.note != r.Note
+	arrived := st.now != r.Status && r.Status.Waits()
 	if st.now != r.Status {
 		st.since = now
 	}
@@ -150,6 +151,9 @@ func (m *Mux) Say(p *Pane, r Report) {
 	p.statusMu.Unlock()
 	if changed {
 		p.tell(Event{Kind: Changed})
+	}
+	if arrived {
+		p.once(Event{Kind: Waits, Pane: p, Title: r.Status.String(), Text: r.Note})
 	}
 }
 

@@ -27,7 +27,7 @@ const (
 	OpRename      = "rename"
 	// OpPanes lists every pane, or the panes of the session Target names.
 	OpPanes = "panes"
-	// OpWait answers when a program rings the bell or asks for a notification, in one of the sessions Targets name.
+	// OpWait answers when a program rings the bell, asks for a notification or comes to wait for its user.
 	OpWait = "wait"
 	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
 	OpFloat = "float"
@@ -126,7 +126,7 @@ type Response struct {
 	Session  string        `json:"session,omitempty"`
 	Sessions []SessionLine `json:"sessions,omitempty"`
 	Panes    []PaneLine    `json:"panes,omitempty"`
-	// Event is what ended a wait: bell or notify. Pane is the id of its pane.
+	// Event is what ended a wait: bell, notify, waiting or asking. Pane is the id of its pane.
 	Event string `json:"event,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
 	// Exit says why an attach ended: detached, exited, or closed.

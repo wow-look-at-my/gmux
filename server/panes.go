@@ -63,8 +63,8 @@ func (s *Server) panes(target string) (Response, error) {
 	return resp, nil
 }
 
-// wait answers with the first bell or notification after the request, from a session the request names. gone is
-// closed when the client goes away.
+// wait answers with the first bell, notification or program that comes to wait after the request, from a session
+// the request names. gone is closed when the client goes away.
 func (s *Server) wait(req Request, gone <-chan struct{}) (Response, error) {
 	var sessions []*mux.Session
 	for _, target := range req.Targets {
@@ -77,7 +77,7 @@ func (s *Server) wait(req Request, gone <-chan struct{}) (Response, error) {
 	// A watcher must not block. One event is enough, so the rest are dropped.
 	events := make(chan mux.Event, 1)
 	stop := s.mux.Watch(func(event mux.Event) {
-		if event.Kind != mux.Bell && event.Kind != mux.Notify {
+		if event.Kind != mux.Bell && event.Kind != mux.Notify && event.Kind != mux.Waits {
 			return
 		}
 		if len(sessions) > 0 && !contains(sessions, event.Session) {
@@ -99,6 +99,10 @@ func (s *Server) wait(req Request, gone <-chan struct{}) (Response, error) {
 	select {
 	case event := <-events:
 		resp := Response{Event: "bell", Pane: event.Pane.ID}
+		if event.Kind == mux.Waits {
+			// The event is the status the program came to: waiting or asking.
+			resp.Event, resp.Output = event.Title, event.Text
+		}
 		if event.Kind == mux.Notify {
 			resp.Event, resp.Output = "notify", event.Text
 			if event.Title != "" {

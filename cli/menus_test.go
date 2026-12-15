@@ -36,7 +36,7 @@ var menuFor = map[string]string{
 	// A script types into a pane and reads one. A person does both on the screen.
 	"pane send":    shellOnly,
 	"pane capture": shellOnly,
-	// A script lists the panes and waits for a bell. The bars show both to a person.
+	// A script lists the panes, and waits for a bell or for a program that waits. The bars show both to a person.
 	"pane list": shellOnly,
 	"pane wait": shellOnly,
 	// A server runs before any screen shows.
