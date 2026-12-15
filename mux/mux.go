@@ -64,7 +64,7 @@ const (
 	Clipboard
 	// ClipboardAsk is a program in a pane asking what the clipboard holds.
 	ClipboardAsk
-	// Bell is a program in a pane ringing the bell.
+	// Bell is a program in a pane ringing the bell. Pane is the pane.
 	Bell
 	// Notify is a program in a pane asking for a notification. Title and Text carry it, and Pane is the pane.
 	Notify
@@ -272,6 +272,11 @@ func (m *Mux) find(name string) *Session {
 func (m *Mux) Find(target string) (*Session, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	return m.resolve(target)
+}
+
+// resolve is the session a target names. The caller holds the lock.
+func (m *Mux) resolve(target string) (*Session, error) {
 	if len(m.sessions) == 0 {
 		return nil, fmt.Errorf("no sessions")
 	}

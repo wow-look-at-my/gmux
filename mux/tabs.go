@@ -102,7 +102,7 @@ func (w *Window) dropTab(id layout.ID) bool {
 }
 
 // syncTabs sizes the panes behind the tabs to their places, and says which panes show. A pane that comes to the
-// front loses its marks. The caller holds the lock.
+// front of a session that a client shows loses its marks. The caller holds the lock.
 func (w *Window) syncTabs() {
 	for _, placed := range w.frame.Behind {
 		if p := w.panes[placed.ID]; p != nil && !placed.Rect.Empty() {
@@ -114,9 +114,13 @@ func (w *Window) syncTabs() {
 	for _, p := range w.panes {
 		p.visible.Store(p.seen())
 	}
-	if w.session.window() != w {
-		return
+	if w.session.window() == w && w.session.watched.Load() {
+		w.unmark()
 	}
+}
+
+// unmark takes the marks off the window, and off each of its panes that shows. The caller holds the lock.
+func (w *Window) unmark() {
 	w.activity.Store(false)
 	w.bell.Store(false)
 	for id, p := range w.panes {

@@ -75,13 +75,13 @@ type LinkState uint8
 const (
 	// LinkNone is a program on this machine.
 	LinkNone LinkState = iota
-	// LinkStarting is a host that has not answered yet.
+	// LinkStarting is a host that has not answered yet, and whose first try has not failed.
 	LinkStarting
 	// LinkUp is a host that answers.
 	LinkUp
-	// LinkStale is a host that answered once and is out of reach now. The link tries again by itself.
+	// LinkStale is a host that went down, or whose last try failed. The link tries again by itself.
 	LinkStale
-	// LinkWaiting is a link that waits for the user.
+	// LinkWaiting is a link only the user can move on: the user stopped it, or the connection asks a question.
 	LinkWaiting
 )
 

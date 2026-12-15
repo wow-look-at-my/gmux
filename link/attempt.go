@@ -75,6 +75,13 @@ func (a *attempt) connect() (Failure, string) {
 	if len(argv) == 0 {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
+	leave := func() {}
+	if l.o.Gate != nil {
+		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
+			return None, ""
+		}
+		defer leave()
+	}
 	l.console.separate()
 	p, err := start(argv, l.awaitExit)
 	if err != nil {
@@ -97,7 +104,12 @@ func (a *attempt) connect() (Failure, string) {
 	dctx, dcancel := context.WithCancel(a.ctx)
 	defer dcancel()
 	runDone := make(chan error, 1)
-	go func() { runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() { l.up(a) }) }()
+	go func() {
+		runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() {
+			l.up(a)
+			leave()
+		})
+	}()
 
 	patience := time.NewTimer(l.o.Patience)
 	defer patience.Stop()
@@ -117,8 +129,9 @@ wait:
 		case <-a.ctx.Done():
 			break wait
 		case <-patience.C:
-			// A transport that wrote something may be waiting for the user, who has all the time they need.
-			if l.quiet(a) {
+			// A transport that wrote something may be waiting for the user, who has
+			// all the time they need.
+			if l.quiet(a) && !l.signsIn(a) {
 				noAnswer = true
 				break wait
 			}
@@ -189,6 +202,43 @@ wait:
 	}
 	failure := Classify(p.status, string(tail)+"\n"+said)
 	return failure, or(line, or(said, failureText(failure, p.status)))
+}
+
+// masterCheckWait bounds the question to a control master of whether it runs.
+const masterCheckWait = 5 * time.Second
+
+const (
+	// signInNotice is what the console says of an ssh that signs in and writes nothing.
+	signInNotice = "gmux: ssh has not answered yet. It may wait for the host,\r\n" +
+		"or for a touch of a security key. Ctrl-C starts it again."
+	// signInMessage is the state's line for the same.
+	signInMessage = "ssh has not answered: it may wait for a security key"
+)
+
+// signsIn reports whether the silent transport of an attempt is an ssh that makes a connection of its own. No
+// control master carries it, so ssh signs in. The console then says that ssh may wait for the user, and the link
+// waits with it. An ssh that is ended here leaves the question of its key agent open, and the next try waits
+// behind that question.
+func (l *Link) signsIn(a *attempt) bool {
+	t := l.o.Transport
+	if t.Kind != "ssh" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, masterCheckWait)
+	defer cancel()
+	if t.MasterRuns(ctx) {
+		return false
+	}
+	l.console.separate()
+	l.console.write([]byte(signInNotice + "\r\n"))
+	l.mu.Lock()
+	defer l.unlock()
+	if l.cur == a && l.state.Phase == Connecting && !l.state.Prompt {
+		s := l.state
+		s.Prompt, s.Message = true, signInMessage
+		l.setLocked(s)
+	}
+	return true
 }
 
 // failureText is the message of a failure the transport wrote nothing about.

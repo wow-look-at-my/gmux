@@ -14,6 +14,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strconv"
+	"strings"
+	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
 )
@@ -40,6 +42,10 @@ type Host struct {
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
+	// unasked is set for a look nobody asked for. Such a look signs in with no key that waits for a touch.
+	unasked bool
+	// gate is the gate of the host's ssh destination, for a one-shot command. The manager sets it.
+	gate *link.Gate
 }
 
 // Transport is how a link reaches the host.
@@ -65,9 +71,18 @@ func (h Host) Transport() link.Transport {
 			dir = DefaultControlDir()
 		}
 		t.Options = append(t.Options,
-			"-o", "ControlMaster=auto", "-o", "ControlPath="+masterSocket(dir, h.Name), "-o", "ControlPersist=60")
+			"-o", "ControlMaster=auto", "-o", "ControlPath="+masterSocket(dir, h.masterKey()), "-o", "ControlPersist="+strconv.Itoa(int(masterPersist/time.Second)))
 	}
 	return t
+}
+
+// masterPersist is how long a master gmux owns outlives its last connection.
+const masterPersist = time.Minute
+
+// masterKey names the master gmux owns for the host: the host's name, and how
+// ssh reaches it.
+func (h Host) masterKey() string {
+	return strings.Join(append([]string{h.Name, h.Dest}, h.SSH...), "\x00")
 }
 
 // maxMasterSocket is the longest path gmux gives ssh for the socket of a master.

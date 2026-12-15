@@ -4,9 +4,11 @@
 package ui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
 	"github.com/wow-look-at-my/tml/input"
@@ -38,25 +40,41 @@ func (c *Client) groups(room int) []chip {
 		// No tab leaves a session that keeps its panes.
 		held = held && (info.ID != c.session.ID || !info.Held)
 	}
+	shown, hosts := c.shownHost(), set.New[string]()
 	for i, info := range sessions {
-		label, tip := sessionLabel(info)
+		// The sessions of a host have one cell, at the place of the first. This machine is a host like any other.
+		if hosts.Contains(info.Host) {
+			continue
+		}
+		hosts.Add(info.Host)
+		label, on := hostName(info.Host), info.Host == shown
+		tip := "The sessions of " + label + ". Click for the list of sessions"
+		of := c.onHostOf(info.Host)
+		to, asks := c.lastShown(info.Host, of), needNone
+		// The cell of a host asks for the most that a session of the host asks for.
+		for _, other := range of {
+			asks = max(asks, sessionNeed(other))
+		}
 		cell := chip{id: idSession, action: "sessions", label: label, look: "chip.session", tip: tip}
-		if info.ID != c.session.ID {
+		if !on {
 			id := strconv.Itoa(info.ID)
-			cell.id, cell.action = groupPrefix+id, "switch-session:"+id
+			cell.id, cell.action = groupPrefix+id, "switch-session:"+strconv.Itoa(to)
 			cell.look = c.look(cell.id, "chip.group")
 			// A held tab can go to any other session. Its cell says so, and the one the tab is over says it louder.
 			switch {
 			case !held || info.Held:
-			case target != nil && target.ID == info.ID:
+			case target != nil && target.ID == to:
 				cell.look = "chip.group.drop"
 			default:
 				cell.look = "chip.group.target"
 			}
-			cell.tip = "The session " + label + ". Click to show it. Drop a tab here to move it to this session. Drag the cell along the row to move the session"
+			cell.tip = "The sessions of " + label + ". Click to show them. Drop a tab here to move it there. Drag the cell along the row to move it"
+			if cell.look == c.look(cell.id, "chip.group") {
+				cell = asking(cell, asks)
+			}
 		} else {
-			here = i
-			cell.tip += ". Drag the cell along the row to move the session"
+			here = len(all)
+			cell.tip += ". Drag the cell along the row to move it"
 		}
 		switch {
 		case moving == 0:
@@ -89,7 +107,7 @@ func (c *Client) dropGroup() *mux.Session {
 	if !c.holdsTab() || c.drag.y >= 0 {
 		return nil
 	}
-	to := c.groupAt(c.drag.x, c.drag.y+topRows)
+	to := c.groupAt(c.drag.x, c.drag.y+c.top())
 	if to == nil {
 		return nil
 	}
@@ -140,8 +158,10 @@ func (c *Client) groupSlot(x int) (int, bool) {
 		if found && gap >= bestGap {
 			continue
 		}
+		// The cell of a host stands at the place of the host's first session.
+		lead := c.lead(s).ID
 		for i, info := range c.mux.List() {
-			if info.ID == s.ID {
+			if info.ID == lead {
 				best, bestGap, found = i, gap, true
 			}
 		}
@@ -150,11 +170,11 @@ func (c *Client) groupSlot(x int) (int, bool) {
 }
 
 // movingGroup moves a held session cell along the group row. The event's row counts from the top of the window
-// area, so the group row is -topRows. The cell the held one would take is lit while it is held.
+// area, so the group row is -c.top(). The cell the held one would take is lit while it is held.
 func (c *Client) movingGroup(p *tml.Program, event tml.Mouse) bool {
 	d := &c.drag
 	d.x, d.y = event.X, event.Y
-	if event.X-d.startX >= tabDragStart || d.startX-event.X >= tabDragStart || event.Y != -topRows {
+	if event.X-d.startX >= tabDragStart || d.startX-event.X >= tabDragStart || event.Y != -c.top() {
 		d.moved = true
 	}
 	if event.Action != input.Release {
@@ -171,29 +191,90 @@ func (c *Client) movingGroup(p *tml.Program, event tml.Mouse) bool {
 	}
 	s := c.sessionByID(id)
 	if to, ok := c.groupSlot(event.X); ok && s != nil {
-		c.mux.MoveSession(s, to)
+		c.moveGroup(s, to)
 	}
 	return true
 }
 
-// stepSession moves the session on screen some places along the group row. It stops at the ends.
-func (c *Client) stepSession(step int) {
-	all := c.mux.List()
-	for i, info := range all {
-		if info.ID == c.session.ID {
-			c.mux.MoveSession(c.session, max(0, min(len(all)-1, i+step)))
-			return
+// moveGroup moves the cell of a session to a place of the group row. The sessions of a host have one cell, so they
+// all go, in their order.
+func (c *Client) moveGroup(s *mux.Session, to int) {
+	info, ok := c.mux.Info(s)
+	if !ok {
+		c.mux.MoveSession(s, to)
+		return
+	}
+	for k, member := range c.onHostOf(info.Host) {
+		all := c.mux.List()
+		at := slices.IndexFunc(all, func(other mux.SessionInfo) bool { return other.ID == member.ID })
+		place := to
+		if at > to {
+			// A session that comes from the right goes after the ones that went before it.
+			place = min(to+k, len(all)-1)
+		}
+		if m := c.sessionByID(member.ID); m != nil {
+			c.mux.MoveSession(m, place)
 		}
 	}
 }
 
-// groupAt is the session whose cell on the group row is under a cell of the screen, or nil.
+// stepHost moves the cell of the host of a session some cells along the group row. It stops at the ends.
+func (c *Client) stepHost(s *mux.Session, step int) {
+	if s == nil {
+		return
+	}
+	lead := c.lead(s).ID
+	// cells is the place in the list of the session each cell of the row stands at.
+	var cells []int
+	at, hosts := -1, set.New[string]()
+	for i, info := range c.mux.List() {
+		if hosts.Contains(info.Host) {
+			continue
+		}
+		hosts.Add(info.Host)
+		if info.ID == lead {
+			at = len(cells)
+		}
+		cells = append(cells, i)
+	}
+	if at >= 0 {
+		c.moveGroup(s, cells[max(0, min(len(cells)-1, at+step))])
+	}
+}
+
+// stepSession moves a session some places among the sessions of its host, which is some tabs along the session
+// row. It stops at the ends.
+func (c *Client) stepSession(s *mux.Session, step int) {
+	info, ok := c.mux.Info(s)
+	if !ok {
+		return
+	}
+	on := c.onHostOf(info.Host)
+	at := slices.IndexFunc(on, func(other mux.SessionInfo) bool { return other.ID == info.ID })
+	to := max(0, min(len(on)-1, at+step))
+	if at < 0 || to == at {
+		return
+	}
+	place := slices.IndexFunc(c.mux.List(), func(other mux.SessionInfo) bool { return other.ID == on[to].ID })
+	c.mux.MoveSession(s, place)
+}
+
+// groupAt is the session a held tab goes to from a cell of the screen, or nil. A tab of the session row names its
+// session. The cell of a host names the session of the host that this client showed last.
 func (c *Client) groupAt(x, y int) *mux.Session {
-	rest, ok := strings.CutPrefix(c.hit(x, y), groupPrefix)
+	over := c.hit(x, y)
+	if s := c.hostTab(over); s != nil {
+		return s
+	}
+	rest, ok := strings.CutPrefix(over, groupPrefix)
 	if !ok {
 		return nil
 	}
-	return c.sessionByID(number(rest))
+	info, ok := c.mux.Info(c.sessionByID(number(rest)))
+	if !ok {
+		return nil
+	}
+	return c.sessionByID(c.lastShown(info.Host, c.onHostOf(info.Host)))
 }
 
 // onWindowRow reports whether an element is a cell of the window row that the wheel turns the windows over.
@@ -203,7 +284,8 @@ func onWindowRow(id string) bool {
 
 // onGroupRow reports whether an element is a cell of the group row that the wheel turns the sessions over.
 func onGroupRow(id string) bool {
-	return id == idSession || id == idMoreGroup || id == "bar-groups" || strings.HasPrefix(id, groupPrefix)
+	return id == idSession || id == idMoreGroup || id == "bar-groups" || strings.HasPrefix(id, groupPrefix) ||
+		id == idHostRow || id == idHostMore || strings.HasPrefix(id, hostTabPrefix)
 }
 
 // stepGroup shows the session step places along the group row. It goes round the ends.

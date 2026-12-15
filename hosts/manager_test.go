@@ -47,8 +47,10 @@ func TestATmuxThatExitsBeforeItAnswersShowsItsReason(t *testing.T) {
 			})
 			t.Cleanup(func() { manager.Shutdown(time.Second) })
 			_, p := remoteSession(t, newMux(t, manager), "exec cat")
-			require.Eventually(t, func() bool { return p.Info().Link == mux.LinkWaiting }, wait, tick, "the link kept trying")
-			assert.Equal(t, c.want, p.Info().Message)
+			require.Eventually(t, func() bool {
+				info := p.Info()
+				return info.Link == mux.LinkStale && info.Message == c.want
+			}, wait, tick, "the pane never showed why tmux exited")
 		})
 	}
 }
