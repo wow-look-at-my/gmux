@@ -70,12 +70,29 @@ func Start(c Command) (*Pty, error) {
 	return p, nil
 }
 
+// openTries is how many times Open asks for a terminal that the kernel refuses with ENXIO, and openPause is the
+// time between tries.
+const (
+	openTries = 20
+	openPause = 5 * time.Millisecond
+)
+
+// openMaster opens the controlling end of a new terminal. A test replaces it.
+var openMaster = func() (*os.File, error) {
+	return os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+}
+
 // Open opens a terminal of the given size with no program on it. master is the controlling end, and slave the end a
 // program uses as its terminal.
 func Open(cols, rows int) (master, slave *os.File, err error) {
-	master, err = os.OpenFile("/dev/ptmx", os.O_RDWR|syscall.O_NOCTTY, 0)
+	master, err = openMaster()
+	for try := 1; try < openTries && errors.Is(err, syscall.ENXIO); try++ {
+		// ENXIO can pass: a later try opens the terminal, unless the machine is at its limit.
+		time.Sleep(openPause)
+		master, err = openMaster()
+	}
 	if err != nil {
-		return nil, nil, fmt.Errorf("pty: open the terminal multiplexer device: %w", err)
+		return nil, nil, fmt.Errorf("pty: open the terminal multiplexer device: %w%s", err, inUse())
 	}
 	name, err := unlock(master)
 	if err != nil {
