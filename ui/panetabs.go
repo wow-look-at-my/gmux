@@ -129,7 +129,18 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			label += " [" + strconv.Itoa(tab.Panes) + "]"
 			tip = "A tab that holds several panes. Click to show it. Drag it to another pane, or to the bars for a window of its own"
 		}
+<<<<<<< HEAD
 		style, mark := "tab", statusMark(tab.Status, tab.Bell, tab.Activity)
+=======
+		style, mark, asks := "tab", "", needNone
+		switch {
+		case tab.Shown:
+		case tab.Bell:
+			asks = needAlert
+		case tab.Activity:
+			asks = needBusy
+		}
+>>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 		switch {
 		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.tab == tab.ID:
 			style = "tab.drag"
@@ -153,7 +164,7 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			closeTip = "Close this tab and end the program of each of its panes"
 		}
 		all = append(all, chip{
-			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip,
+			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip, need: asks,
 			close: closer{id: closeID, action: actKillTab + n, look: c.look(closeID, "close"), tip: closeTip},
 		})
 	}
@@ -175,14 +186,14 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 func (c *Client) paneBars(view mux.WindowView) sema.Value {
 	var bars []map[string]sema.Value
 	for _, bar := range view.Bars {
-		if bar.Rect.X >= c.width || bar.Rect.Y+topRows >= c.height-bottomRows {
+		if bar.Rect.X >= c.width || bar.Rect.Y+c.top() >= c.height-bottomRows {
 			continue
 		}
 		width := min(bar.Rect.W, c.width-bar.Rect.X)
 		bars = append(bars, map[string]sema.Value{
 			"id":      sema.StringValue(paneBarPrefix + tabKey(shownTab(bar))),
 			"x":       sema.StringValue(strconv.Itoa(bar.Rect.X)),
-			"y":       sema.StringValue(strconv.Itoa(bar.Rect.Y + topRows)),
+			"y":       sema.StringValue(strconv.Itoa(bar.Rect.Y + c.top())),
 			"columns": sema.StringValue(strconv.Itoa(width)),
 			"tabs":    records(c.paneTabs(bar, width)),
 		})
@@ -197,7 +208,7 @@ func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool
 	id, onTab := paneTabID(over, paneTabPrefix)
 	if event.Action == input.Wheel {
 		// The wheel goes through the tabs of the row under it.
-		if bar, ok := barAt(c.mux.View(c.session), event.X, event.Y-topRows); ok && len(bar.Tabs) > 1 {
+		if bar, ok := barAt(c.mux.View(c.session), event.X, event.Y-c.top()); ok && len(bar.Tabs) > 1 {
 			at := 0
 			for i, tab := range bar.Tabs {
 				if tab.Shown {
@@ -225,7 +236,7 @@ func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool
 		c.paneMenu(under(event.X, event.Y+1))
 		return true
 	case input.ButtonLeft:
-		c.drag = drag{kind: dragPaneTab, tab: id, startX: event.X, startY: event.Y - topRows}
+		c.drag = drag{kind: dragPaneTab, tab: id, startX: event.X, startY: event.Y - c.top()}
 	}
 	return false
 }
@@ -303,7 +314,7 @@ func (c *Client) movingPaneTab(p *tml.Program, event tml.Mouse) bool {
 	if event.Y < 0 {
 		// The tab left the window for the bars: it is a window of its own, here or in the session it was let go on.
 		to := c.session
-		if s := c.groupAt(event.X, event.Y+topRows); s != nil {
+		if s := c.groupAt(event.X, event.Y+c.top()); s != nil {
 			to = s
 		}
 		c.report(p, c.mux.Unnest(c.session, tab, to))
@@ -451,7 +462,14 @@ func fitChips(all []chip, keep, room int, more func(hidden int) chip) []chip {
 	}
 	shown := append([]chip(nil), all[first:last+1]...)
 	if hidden := len(all) - len(shown); hidden > 0 {
-		shown = append(shown, more(hidden))
+		// The cell asks for the most that a cell behind it asks for, so nothing that rang hides.
+		most := needNone
+		for i, tab := range all {
+			if i < first || i > last {
+				most = max(most, tab.need)
+			}
+		}
+		shown = append(shown, asking(more(hidden), most))
 	}
 	return shown
 }

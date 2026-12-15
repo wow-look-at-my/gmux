@@ -24,6 +24,13 @@ func (m *Mux) Attach(s *Session, client, cols, rows int) {
 		s.window().clearMarks()
 	}
 	s.used = now
+	if !s.watched.Swap(true) {
+		// The window on screen was out of sight until now. The client sees what marked it.
+		if w := s.window(); w != nil {
+			w.unmark()
+			m.emit(Event{Kind: Changed, Session: s})
+		}
+	}
 	m.fit(s)
 }
 
@@ -32,7 +39,11 @@ func (m *Mux) Detach(s *Session, client int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(s.sizes, client)
+<<<<<<< HEAD
 	s.clients.Store(int32(len(s.sizes)))
+=======
+	s.watched.Store(len(s.sizes) > 0)
+>>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 	m.fit(s)
 }
 

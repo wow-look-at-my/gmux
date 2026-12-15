@@ -20,6 +20,8 @@ type chip struct {
 	close closer
 	// mark is what a tab draws in the cell before its close cell, or nothing for a blank there.
 	mark string
+	// need is what the cell asks for the user. A "+N …" cell takes the most of the cells it stands for.
+	need need
 }
 
 // closer is the cell at the end of a tab that closes the tab's window.
@@ -84,8 +86,13 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
+<<<<<<< HEAD
 	if next, ok := c.autoNextChip(); ok {
 		cells = append(cells, next)
+=======
+	if alert, ok := c.alertChip(); ok {
+		cells = append(cells, alert)
+>>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 	}
 	if typing, ok := c.typingChip(); ok {
 		cells = append(cells, typing)
@@ -105,7 +112,11 @@ func (c *Client) buttons(info mux.SessionInfo) []chip {
 		tip: "Detach: leave gmux. The session and its programs keep running, and gmux session attach comes back to them",
 	})
 	for i := range cells {
-		cells[i].look = c.look(cells[i].id, "chip")
+		look := cells[i].look
+		if look == "" {
+			look = "chip"
+		}
+		cells[i].look = c.look(cells[i].id, look)
 	}
 	return cells
 }
@@ -117,7 +128,11 @@ func (c *Client) look(id, style string) string {
 		return style
 	}
 	switch style {
+<<<<<<< HEAD
 	case "tab", "chip", "close", "chip.group", "chip.group.waits":
+=======
+	case "tab", "chip", "close", "chip.group", "chip.alert":
+>>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 		return style + ".hover"
 	}
 	return style
@@ -130,7 +145,11 @@ func windowNumber(index int) int { return index + 1 }
 func numberedWindow(digit int) int { return (digit + 9) % 10 }
 
 // tabMark is the mark for what happened in a window nobody looks at.
+<<<<<<< HEAD
 func tabMark(w mux.WindowInfo) string { return statusMark(w.Status, w.Bell, w.Activity) }
+=======
+func tabMark(w mux.WindowInfo) string { return windowNeed(w).mark() }
+>>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 
 // tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
@@ -170,6 +189,7 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 			"session, or onto a pane: the middle makes it a tab there, an edge splits"
 		all = append(all, chip{
 			id: id, action: actSelect + n, label: tabLabel(w), mark: tabMark(w), look: c.look(id, style), tip: tip,
+			need: windowNeed(w),
 			close: closer{
 				id: closeID, action: kills, look: c.look(closeID, "close"),
 				tip: "Close window " + number + " and end its programs",
@@ -264,6 +284,7 @@ func (c *Client) Props() tml.Props {
 		props["gpu"] = sema.StringValue(bar.GPU)
 		c.statsProps(props)
 	}
+	c.hostRowProps(props)
 	c.overlayProps(props)
 	return props
 }
