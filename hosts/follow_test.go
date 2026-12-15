@@ -1,6 +1,10 @@
 package hosts
 
 import (
+	"context"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -51,6 +55,76 @@ func TestAFollowedHostShowsItsSessionsAsItGetsThem(t *testing.T) {
 		info, _ = m.Info(made[0])
 		assert.Equal(t, "work", info.Target)
 	})
+}
+
+// recorded makes an ssh that writes its arguments to a file, a line for each call. It returns the command and
+// the function that reads the calls back.
+func recorded(t *testing.T) ([]string, func() []string) {
+	dir := t.TempDir()
+	path, log := filepath.Join(dir, "ssh.sh"), filepath.Join(dir, "calls")
+	require.NoError(t, os.WriteFile(path, []byte("echo \"$*\" >> "+log+"\nexec ssh \"$@\"\n"), 0o700))
+	return []string{"sh", path}, func() []string {
+		data, _ := os.ReadFile(log)
+		return strings.Split(strings.TrimSpace(string(data)), "\n")
+	}
+}
+
+func TestALookNobodyAskedForUsesNoKeyThatWaitsForATouch(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	ssh, calls := recorded(t)
+	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, _ *Options) { h.SSH = append(ssh, h.SSH[1:]...) })
+	m := newMux(t, manager)
+
+	made, err := manager.Follow(m, "t")
+	require.NoError(t, err, "a key that needs no touch still signs in")
+	require.Len(t, made, 1)
+	look := calls()[0]
+	assert.Contains(t, look, "PubkeyAcceptedKeyTypes=-sk-*")
+	assert.Contains(t, look, "BatchMode=yes")
+
+	// A look.
+	_, err = manager.Sessions("t")
+	require.NoError(t, err)
+	all := calls()
+	assert.NotContains(t, all[len(all)-1], "PubkeyAcceptedKeyTypes")
+	for _, call := range all {
+		if !strings.Contains(call, "BatchMode=yes") {
+			assert.NotContains(t, call, "PubkeyAcceptedKeyTypes", "a link left a key out")
+		}
+	}
+}
+
+func TestALookNobodyAskedForGivesWayToASignIn(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	m := newMux(t, manager)
+	cfg, err := manager.find("t")
+	require.NoError(t, err)
+	leave := manager.gate(cfg).Enter(context.Background())
+	require.NotNil(t, leave)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := manager.Follow(m, "t")
+		done <- err
+	}()
+	select {
+	case <-done:
+		t.Fatal("the look did not wait for the sign-in")
+	case <-time.After(300 * time.Millisecond):
+	}
+	assert.Zero(t, sshd.Logins(), "the look signed in beside the link")
+	leave()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatal("the look never ran after the sign-in")
+	}
+	assert.Equal(t, 1, sshd.Logins())
 }
 
 func TestAHostOfAnSSHCommandIsReachedTheWayTheCommandReachedIt(t *testing.T) {

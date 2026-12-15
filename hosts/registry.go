@@ -40,6 +40,8 @@ type Host struct {
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
+	// unasked is set for a look nobody asked for. Such a look signs in with no key that waits for a touch.
+	unasked bool
 }
 
 // Transport is how a link reaches the host.

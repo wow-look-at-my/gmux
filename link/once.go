@@ -40,6 +40,43 @@ func (t Transport) Knock(ctx context.Context) error {
 	return err
 }
 
+// noTouch takes the keys of a security key out of a sign-in. Each use of such a key waits for a touch.
+var noTouch = []string{"-o", "PubkeyAcceptedKeyTypes=-sk-*"}
+
+// NoTouch is the transport for a command nobody asked for. An "ssh" transport then signs in with no key that
+// waits for a touch.
+func (t Transport) NoTouch() Transport {
+	if t.Kind == "ssh" {
+		t.Options = append(append([]string(nil), noTouch...), t.Options...)
+	}
+	return t
+}
+
+// Reaches reports whether the host of an "ssh" transport answers a connection of its own. The connection rides no
+// control master and signs in with no key, so it asks the user for nothing. A host that refuses that sign-in
+// answers.
+func (t Transport) Reaches(ctx context.Context) bool {
+	fresh := t
+	fresh.Options = append([]string{"-o", "ControlPath=none", "-o", "PubkeyAuthentication=no"}, t.Options...)
+	_, err := fresh.Once(ctx, []string{"true"}, "")
+	var failed *OnceError
+	return err == nil || errors.As(err, &failed) && failed.Failure == Auth
+}
+
+// MasterRuns reports whether a control master of an "ssh" transport runs. A master that gives no answer before
+// ctx is done runs.
+func (t Transport) MasterRuns(ctx context.Context) bool {
+	argv := t.CheckMaster()
+	if argv == nil {
+		return false
+	}
+	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
+	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.WaitDelay = onceWaitDelay
+	return cmd.Run() == nil || ctx.Err() != nil
+}
+
 // Once runs one command on the host and returns what it wrote on its standard output. input goes to its standard
 // input. It never waits for a person. The command has no controlling terminal, and ssh runs in batch mode, so a
 // password or a host key question fails at once. A command that does not end before ctx is done is killed.

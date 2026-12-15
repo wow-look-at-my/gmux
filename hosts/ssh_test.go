@@ -149,6 +149,33 @@ func TestAStalledControlMasterIsStoppedAndTheLinkComesBack(t *testing.T) {
 	})
 }
 
+func TestAMasterStaysWhileItsHostIsOutOfReach(t *testing.T) {
+	sshd := sshtest.Start(t)
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 30")
+	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, func(_ *Host, o *Options) {
+		o.BeatLimit, o.MasterWait, o.ReachWait = time.Second, time.Second, time.Second
+	})
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	before := p.Info().Since
+
+	// Nothing of the host answers: not the master's connection, and not a new one.
+	wake := sshd.Stall()
+	require.Eventually(t, func() bool { return l.said("no answer either") }, wait, tick,
+		"gmux never found that the host is out of reach")
+	wake()
+	require.Eventually(t, func() bool {
+		info := p.Info()
+		return info.Link == mux.LinkUp && info.Since.After(before)
+	}, wait, tick, "the link never came back through the master: %s", p.Info().Message)
+	assert.False(t, l.said("takes no new channel"), "gmux stopped the master of a host that was out of reach")
+	assert.Equal(t, 1, sshd.Logins(), "the link signed in again")
+	p.Input([]byte("back\r"))
+	shows(t, p, "back")
+}
+
 // silence stops the test's tmux server, so that tmux gives no answer while ssh still works. It returns the function
 // that lets tmux run again.
 func silence(t *testing.T, srv *tmuxtest.Server) func() {

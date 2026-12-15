@@ -46,7 +46,11 @@ func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceErr
 func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	out, err := cfg.Transport().Once(ctx, argv, "")
+	t := cfg.Transport()
+	if cfg.unasked {
+		t = t.NoTouch()
+	}
+	out, err := t.Once(ctx, argv, "")
 	if err == nil {
 		return out, nil
 	}
@@ -76,10 +80,29 @@ func noServer(stderr string) bool {
 // tmux, but for the gmux keeps its own programs in. It asks once through the
 // host's transport, starts no keeper and makes no session there. A host that
 // runs no server has none.
-func (m *Manager) Sessions(name string) ([]string, error) {
+func (m *Manager) Sessions(name string) ([]string, error) { return m.sessions(name, false) }
+
+// errSignIn is the answer to a look nobody asked for while a link signs in to the host.
+var errSignIn = errors.New("a link signs in to the host")
+
+// sessions is Sessions. A look nobody asked for asks the user for nothing: it uses no key that waits for a touch.
+// It gives way to a link that signs in to the host.
+func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	cfg, err := m.lookHost(name)
 	if err != nil {
 		return nil, err
+	}
+	if unasked {
+		cfg.unasked = true
+		if gate := m.gate(cfg); gate != nil {
+			ctx, cancel := context.WithTimeout(context.Background(), sessionsWait)
+			leave := gate.Enter(ctx)
+			cancel()
+			if leave == nil {
+				return nil, errSignIn
+			}
+			defer leave()
+		}
 	}
 	if cfg.auto() {
 		out, failed := once(cfg, sessionsWait, autoSessions())
