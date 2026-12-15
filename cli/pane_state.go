@@ -26,8 +26,8 @@ var paneStateCmd = &cobra.Command{
 	Use:   "state [idle|working|waiting|asking]",
 	Short: "Say what the program in a pane does, or print it",
 	Long: "A program says what it does, and gmux shows it on the pane's tab: working, waiting for what its user says\n" +
-		"next, or asking a question in the middle of its work. A pane that waits or asks is in the list of the panes\n" +
-		"that wait, which ctrl+b a goes through. idle takes the pane off it. With no status the command prints one.\n\n" +
+		"next, or asking a question in the middle of its work. A pane that waits or asks is in the list of the stopped\n" +
+		"panes, which ctrl+b a goes through. idle takes the pane off it. With no status the command prints one.\n\n" +
 		"Inside a pane the command acts on that pane, so a hook of the program can run it as it is.\n" +
 		"A program that speaks the program status protocol of its terminal, OSC 7501, needs none of this.",
 	Args:      cobra.MaximumNArgs(1),

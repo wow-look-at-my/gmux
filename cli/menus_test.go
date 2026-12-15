@@ -24,7 +24,7 @@ var menuFor = map[string]string{
 	"pane float":      "Pane › Float a new pane",
 	"pane move":       "Pane › Move to",
 	"pane share":      "Pane › Also show in",
-	"pane state":      "Waiting › This pane › Add it to the list, and Done: take it off the list",
+	"pane state":      "Stopped panes › This pane › Add it to the list, and Done: take it off the list",
 	"server kill":     "Stop gmux",
 	"session attach":  "Session, and Sessions on… for a session of a host",
 	"session kill":    "Session › End this session, and Disconnect for a session of a host",

@@ -134,8 +134,8 @@ func TestTheMenuCellSplitsUnderAProgramThatTakesThePointer(t *testing.T) {
 	require.Equal(t, "menu", r.client.overlay())
 	screen := strings.Join(r.lines(), "\n")
 	// Each line of the menu is one thing, and what is done to it is in the submenu of the line.
-	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Waiting for you", "Keyboard shortcuts"}, r.menuLabels())
-	for _, line := range []string{"Window  ", "Pane  ", "Tab  ", "Session  ", "Waiting for you  "} {
+	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Stopped panes", "Keyboard shortcuts"}, r.menuLabels())
+	for _, line := range []string{"Window  ", "Pane  ", "Tab  ", "Session  ", "Stopped panes  "} {
 		assert.Regexp(t, regexp.QuoteMeta(line)+" *> │", screen, "a line with a submenu shows the mark at the right")
 	}
 	menu := r.menuAt(0)

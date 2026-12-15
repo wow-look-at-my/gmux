@@ -18,7 +18,7 @@ var paneWaitFlags struct {
 
 var paneWaitCmd = &cobra.Command{
 	Use:   "wait [flags] [session...]",
-	Short: "Wait until a program rings the bell, asks for a notification or waits for its user",
+	Short: "Wait until a program rings the bell, asks for a notification or says that it stopped",
 	Long: "With no session it waits for a program of any session. It prints SESSION %PANE and what happened: bell,\n" +
 		"notify with the text of the notification, or waiting or asking for a program that says so (see pane state).\n" +
 		"It fails when --timeout passes first.\n" +

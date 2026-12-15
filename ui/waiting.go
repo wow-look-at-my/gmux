@@ -24,7 +24,7 @@ func (c *Client) autoNextChip() (chip, bool) {
 	}
 	return chip{
 		id: idAutoNext, action: "auto-next", label: "»",
-		tip: "After you answer a pane, gmux goes to the next pane that waits. Click to stay after an answer",
+		tip: "After an answer to a pane, gmux goes on to the next stopped pane. Click to stay after an answer",
 	}, true
 }
 
@@ -89,7 +89,7 @@ func (c *Client) actWaiting(p *tml.Program, name, arg string, where spot) bool {
 	pane := c.mux.ActivePane(c.session)
 	switch name {
 	case "waiting":
-		c.openMenu("waiting", where, c.waitingItems())
+		c.openMenu("stopped panes", where, c.waitingItems())
 	case "go-pane":
 		if target, _, err := c.mux.FindPane("%" + arg); err == nil {
 			c.goTo(target)

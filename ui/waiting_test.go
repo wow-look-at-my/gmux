@@ -52,7 +52,7 @@ func TestTheBarsMarkThePanesThatWait(t *testing.T) {
 	r.say(theirs, mux.Asking)
 	assert.Contains(t, r.groupRow(), "? 1", "the count says that a pane asks")
 	tip, _ := r.tooltip(idAlerts)
-	assert.Contains(t, tip, "Waits for you: other: sleep")
+	assert.Contains(t, tip, "Stopped: other: sleep")
 
 	// The tab of a window says what its programs do, and so does the tab of the window on screen.
 	r.say(mine, mux.Working)
@@ -74,7 +74,7 @@ func TestTheKeysGoThroughTheQueue(t *testing.T) {
 	first, second := r.mux.ActivePane(a), r.mux.ActivePane(b)
 
 	r.keys(prefixKey, "a")
-	assert.Contains(t, r.screen(), "Nothing waits for you")
+	assert.Contains(t, r.screen(), "No pane is stopped")
 	assert.Same(t, r.session, r.client.Session())
 
 	r.say(first, mux.Waiting)

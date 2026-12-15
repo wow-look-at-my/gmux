@@ -91,9 +91,9 @@ func (n need) mark() string {
 func (n need) tip() string {
 	switch n {
 	case needAsk:
-		return ". A program here asks you something"
+		return ". A program here stopped to ask"
 	case needAlert:
-		return ". Something here rang for you"
+		return ". Something here rang"
 	case needWork:
 		return ". A program here works"
 	case needBusy:
@@ -161,7 +161,7 @@ func (c *Client) alertChip() (chip, bool) {
 	most := statusNeed(queue[0].Status, true, false)
 	return chip{
 		id: idAlerts, action: actAlerts, label: most.mark() + " " + strconv.Itoa(len(queue)), look: "chip.alert", need: most,
-		tip: "Waits for you: " + strings.Join(names, ", ") + ". Click to show the next one",
+		tip: "Stopped: " + strings.Join(names, ", ") + ". Click to show the next one",
 	}, true
 }
 
