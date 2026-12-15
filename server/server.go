@@ -328,6 +328,21 @@ func (s *Server) handle(conn *net.UnixConn) {
 		s.attach(conn, reader, req, files)
 		return
 	}
+	if req.Op == OpWait {
+		// The client sends nothing more, so a read ends when it goes away.
+		gone := make(chan struct{})
+		go func() {
+			var more Request
+			_ = reader.Read(&more)
+			close(gone)
+		}()
+		resp, err := s.wait(req, gone)
+		if err != nil {
+			resp.Error = err.Error()
+		}
+		_ = WriteMessage(conn, resp)
+		return
+	}
 	if req.Op == OpControl {
 		s.control(conn, reader, req.Target)
 		return
@@ -370,6 +385,8 @@ func (s *Server) answer(req Request) (Response, error) {
 			return Response{}, err
 		}
 		return Response{Session: session.Name}, nil
+	case OpPanes:
+		return s.panes(req.Target)
 	case OpList:
 		return s.list(req.All), nil
 	case OpKillServer:
@@ -409,6 +426,9 @@ func (s *Server) answer(req Request) (Response, error) {
 		}
 		return Response{Session: session.Name}, nil
 	}
+	if req.Op == OpCapture || req.Op == OpSendKeys {
+		return s.onPane(req)
+	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {
 		return Response{}, err
@@ -419,12 +439,6 @@ func (s *Server) answer(req Request) (Response, error) {
 		s.mux.KillSession(session)
 	case OpRename:
 		err = s.mux.RenameSession(session, req.Name)
-	case OpCapture:
-		if pane := s.mux.ActivePane(session); pane != nil {
-			resp.Output = pane.Capture()
-		}
-	case OpSendKeys:
-		err = s.sendKeys(session, req)
 	case OpFloat:
 		err = s.mux.FloatPane(session, mux.Spawn{Command: req.Command, Dir: req.Dir, Host: req.Host})
 	case OpMove, OpShare:
@@ -470,6 +484,20 @@ func (s *Server) create(req Request) (*mux.Session, error) {
 	return session, err
 }
 
+// onPane types into the pane a request names, or reads it.
+func (s *Server) onPane(req Request) (Response, error) {
+	pane, session, err := s.mux.FindPane(req.Target)
+	if err != nil {
+		return Response{}, err
+	}
+	resp := Response{Session: session.Name, Pane: pane.ID}
+	if req.Op == OpSendKeys {
+		return resp, s.sendKeys(pane, req)
+	}
+	resp.Output = pane.CaptureHistory(req.History)
+	return resp, nil
+}
+
 // keyNames are the spellings of keys that tmux users type, mapped to this program's own.
 var keyNames = map[string]string{
 	"escape": "esc", "bspace": "backspace", "pageup": "pgup", "pagedown": "pgdown", "ppage": "pgup",
@@ -507,11 +535,7 @@ var modNames = map[string]string{
 }
 
 // sendKeys types keys into a session's active pane, as if a client had.
-func (s *Server) sendKeys(session *mux.Session, req Request) error {
-	pane := s.mux.ActivePane(session)
-	if pane == nil {
-		return errors.New("the session has no pane")
-	}
+func (s *Server) sendKeys(pane *mux.Pane, req Request) error {
 	for _, name := range req.Keys {
 		if key, ok := parseKey(name); ok && !req.Literal {
 			pane.Key(key)

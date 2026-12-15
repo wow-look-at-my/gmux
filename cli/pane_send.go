@@ -14,7 +14,7 @@ var sendKeysFlags struct {
 
 var sendKeysCmd = &cobra.Command{
 	Use:   "send [flags] key...",
-	Short: "Type keys into the active pane of a session",
+	Short: "Type keys into a pane",
 	Long: "Each argument is a key name (enter, tab, esc, up, f5, ctrl+c, or tmux's Enter and C-c) or text to type.\n" +
 		"With -l every argument is text.",
 	Args: cobra.MinimumNArgs(1),
@@ -27,7 +27,7 @@ var sendKeysCmd = &cobra.Command{
 }
 
 func init() {
-	sendKeysCmd.Flags().StringVarP(&sendKeysFlags.target, "target", "t", "", "session to type into (default: the one used last)")
+	sendKeysCmd.Flags().StringVarP(&sendKeysFlags.target, "target", "t", "", "pane to type into: SESSION, SESSION:WINDOW or %PANE (default: the session used last)")
 	sendKeysCmd.Flags().BoolVarP(&sendKeysFlags.literal, "literal", "l", false, "send every argument as text")
 	paneCmd.AddCommand(sendKeysCmd)
 }

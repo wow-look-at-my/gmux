@@ -39,6 +39,8 @@ type Pane struct {
 	visible atomic.Bool
 	// activity and belled are set by output and by a bell while nobody can see the pane.
 	activity, belled atomic.Bool
+	// bells counts the bells of the program, seen or not.
+	bells atomic.Int64
 
 	mu         sync.Mutex
 	screen     *vt.Screen
@@ -265,6 +267,7 @@ func (m *Mux) output(p *Pane) {
 
 // bell rings the terminal of every client, and marks the pane's window when it rings out of sight.
 func (p *Pane) bell() {
+	p.bells.Add(1)
 	p.mark()
 	p.once(Event{Kind: Bell, Pane: p})
 }
