@@ -16,9 +16,8 @@ import (
 // notTmux is a tmux on the PATH that cannot speak to the server.
 const notTmux = `echo "server exited unexpectedly" >&2; exit 1`
 
-// defaultServer starts a tmux server on its default socket in a directory of the test, with the session work, and
-// one on the socket of gmux. It
-// returns the directory, and runs a command of that server.
+// defaultServer starts a tmux server on its default socket in a directory of the test. That defaultServer is with
+// the session work, and one on the socket of gmux. It returns the directory, and runs a command of that server.
 func defaultServer(t *testing.T, bin string) (dir string, tmux func(args ...string) (string, error)) {
 	t.Helper()
 	// A socket path has a small limit, so the directory is short.
