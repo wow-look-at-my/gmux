@@ -60,7 +60,8 @@ type attempt struct {
 func (a *attempt) hurry() { a.hurryOnce.Do(func() { close(a.hurried) }) }
 
 // restNotice is what the console says while a sign-in rests.
-const restNotice = "gmux: the last sign-in may have asked for a touch, so the next one waits. Enter starts it now."
+const restNotice = "gmux: the last sign-in may have asked for a touch, so the next\r\n" +
+	"one waits. Enter starts it now."
 
 // rested waits out the rest of the gate before an ssh that signs in by itself. An ssh that a control master
 // carries asks the user for nothing and does not wait. rested reports false when the attempt was stopped.
