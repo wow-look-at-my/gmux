@@ -456,19 +456,9 @@ func (s *Server) answer(req Request) (Response, error) {
 
 // paneState takes what the program of a pane says it does, and answers with the pane's status.
 func (s *Server) paneState(req Request) (Response, error) {
-	var pane *mux.Pane
-	if req.Pane != 0 {
-		if pane = s.mux.FindPane(req.Pane); pane == nil {
-			return Response{}, fmt.Errorf("no pane has the id %d", req.Pane)
-		}
-	} else {
-		session, err := s.mux.Find(req.Target)
-		if err != nil {
-			return Response{}, err
-		}
-		if pane = s.mux.ActivePane(session); pane == nil {
-			return Response{}, fmt.Errorf("session %s has ended", session.Name)
-		}
+	pane, _, err := s.mux.FindPane(req.Target)
+	if err != nil {
+		return Response{}, err
 	}
 	if req.Status != "" {
 		status, ok := mux.ParseStatus(req.Status)

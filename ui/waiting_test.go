@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -22,39 +23,49 @@ func (r *rig) say(pane *mux.Pane, status mux.Status) {
 	r.frame()
 }
 
+// screen is every row of the screen as one text.
+func (r *rig) screen() string { return strings.Join(r.lines(), "\n") }
+
+// mark is the mark of the tab of the window on screen.
+func (r *rig) mark() string {
+	info, _ := r.mux.Info(r.client.Session())
+	for _, w := range info.Windows {
+		if w.Active {
+			return tabMark(w)
+		}
+	}
+	return ""
+}
+
 func TestTheBarsMarkThePanesThatWait(t *testing.T) {
 	r := newRig(t, 100, 12)
 	other := r.otherSession("other")
 	theirs, mine := r.mux.ActivePane(other), r.mux.ActivePane(r.session)
-	_, info := r.bars()
-	assert.NotContains(t, info, "wait")
+	assert.False(t, r.onScreen(idAlerts))
 
 	r.say(theirs, mux.Working)
-	assert.NotContains(t, r.groupRow(), "other …", "work in another session is nothing to act on")
+	assert.False(t, r.onScreen(idAlerts), "work is nothing to act on")
+	assert.Equal(t, "tab.busy", r.lookOf(groupID(other)))
 	r.say(theirs, mux.Waiting)
-	assert.Contains(t, r.groupRow(), "other !")
-	_, info = r.bars()
-	assert.Contains(t, info, "1 waits")
+	assert.Equal(t, "tab.alert", r.lookOf(groupID(other)), "the cell of a session says that a program in it waits")
+	assert.Contains(t, r.groupRow(), "! 1")
 	r.say(theirs, mux.Asking)
-	assert.Contains(t, r.groupRow(), "other ?")
-	_, info = r.bars()
-	assert.Contains(t, info, "? 1 waits", "the count says that a pane asks")
-	tip, _ := r.tooltip(idWaits)
-	assert.Contains(t, tip, "wait for you")
+	assert.Contains(t, r.groupRow(), "? 1", "the count says that a pane asks")
+	tip, _ := r.tooltip(idAlerts)
+	assert.Contains(t, tip, "Waits for you: other: sleep")
 
 	// The tab of a window says what its programs do, and so does the tab of the window on screen.
 	r.say(mine, mux.Working)
-	windows, _ := r.bars()
-	assert.Contains(t, windows, "…×")
+	assert.Equal(t, "…", r.mark())
+	assert.Contains(t, r.screen(), "…×")
 	r.say(mine, mux.Waiting)
-	windows, info = r.bars()
-	assert.Contains(t, windows, "!×")
-	assert.Contains(t, info, "2 wait")
-	assert.Contains(t, r.groupRow(), "main !")
+	assert.Equal(t, "!", r.mark())
+	assert.Contains(t, r.groupRow(), "? 2")
+	r.say(mine, mux.Asking)
+	assert.Equal(t, "?", r.mark())
 	r.mux.Snooze(mine, -1)
-	windows, info = r.bars()
-	assert.NotContains(t, windows, "!×", "a snoozed pane marks nothing")
-	assert.Contains(t, info, "1 waits")
+	assert.Equal(t, "", r.mark(), "a snoozed pane marks nothing")
+	assert.Contains(t, r.groupRow(), "? 1")
 }
 
 func TestTheKeysGoThroughTheQueue(t *testing.T) {
@@ -63,8 +74,7 @@ func TestTheKeysGoThroughTheQueue(t *testing.T) {
 	first, second := r.mux.ActivePane(a), r.mux.ActivePane(b)
 
 	r.keys(prefixKey, "a")
-	_, info := r.bars()
-	assert.Contains(t, info, "no other pane waits")
+	assert.Contains(t, r.screen(), "Nothing waits for you")
 	assert.Same(t, r.session, r.client.Session())
 
 	r.say(first, mux.Waiting)
@@ -115,7 +125,7 @@ func TestAnAnswerGoesOnToTheNextPaneThatWaits(t *testing.T) {
 
 	r.say(mine, mux.Waiting)
 	r.keys(prefixKey, "A")
-	assert.Contains(t, r.groupRow(), "»", "the group row says that the client goes on")
+	assert.True(t, r.onScreen(idAutoNext), "the first row says that the client goes on")
 	r.keys("x")
 	assert.Equal(t, mux.Waiting, status(mine), "a letter answers nothing")
 	r.keys("enter")
@@ -128,7 +138,7 @@ func TestAnAnswerGoesOnToTheNextPaneThatWaits(t *testing.T) {
 	require.Same(t, r.session, r.client.Session())
 
 	r.clickOn(idAutoNext)
-	assert.NotContains(t, r.groupRow(), "»")
+	assert.False(t, r.onScreen(idAutoNext))
 	r.keys("3")
 	assert.Equal(t, mux.Working, status(mine))
 	assert.Same(t, r.session, r.client.Session())
@@ -141,7 +151,13 @@ func TestTheWaitingMenuListsTheQueue(t *testing.T) {
 	r.mux.Say(theirs, mux.Report{Status: mux.Asking, Note: "Run make?"})
 	r.frame()
 
-	r.clickOn(idWaits)
+	// A click on the count goes to the next pane that waits.
+	r.clickOn(idAlerts)
+	require.Same(t, other, r.client.Session())
+	r.client.show(r.session)
+	r.frame()
+
+	r.keys(prefixKey, "W")
 	line := "? other: sleep  now  Run make?"
 	assert.Equal(t, []string{line, "Go to the next", "This pane", "Go to the next after an answer"}, r.menuLabels())
 	r.pick(line)
@@ -158,6 +174,8 @@ func TestTheWaitingMenuListsTheQueue(t *testing.T) {
 	r.pick("This pane")
 	r.pick("Add it to the list")
 	assert.Equal(t, []*mux.Pane{theirs}, r.waiting())
+	r.keys("enter")
+	assert.Empty(t, r.waiting(), "an answer ends the wait of a pane that its user put in the queue")
 
 	r.keys(prefixKey, "W")
 	r.pick("Go to the next after an answer")

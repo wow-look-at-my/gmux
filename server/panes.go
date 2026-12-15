@@ -33,6 +33,9 @@ type PaneLine struct {
 	Bells    int  `json:"bells"`
 	Bell     bool `json:"bell"`
 	Activity bool `json:"activity"`
+	// Status is what the program says it does: idle, working, waiting or asking. Note is what it waits for.
+	Status string `json:"status"`
+	Note   string `json:"note,omitempty"`
 }
 
 // panes lists the panes of the session a target names, or of every session for no target.
@@ -54,6 +57,7 @@ func (s *Server) panes(target string) (Response, error) {
 			ID: p.ID, Session: p.Session, Window: p.Window, WindowName: p.WindowName, Active: p.Active,
 			Floating: p.Floating, Command: p.Command, Dir: p.Dir, Title: p.Title, Cols: p.Cols, Rows: p.Rows,
 			History: p.History, Pid: p.Pid, Host: p.Host, Bells: p.Bells, Bell: p.Bell, Activity: p.Activity,
+			Status: p.Status.String(), Note: p.Note,
 		})
 	}
 	return resp, nil

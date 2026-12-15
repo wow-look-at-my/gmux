@@ -93,8 +93,7 @@ type Request struct {
 	Timeout int      `json:"timeout,omitempty"`
 	// Exe is the gmux an upgrade runs in place of the server.
 	Exe string `json:"exe,omitempty"`
-	// Pane is the id of a pane, and Status what its program does. Hold, Stamp and Note are the rest of a mux.Report.
-	Pane   int    `json:"pane,omitempty"`
+	// Status is what the program of a pane does. Hold, Stamp and Note are the rest of a mux.Report.
 	Status string `json:"status,omitempty"`
 	Hold   bool   `json:"hold,omitempty"`
 	Stamp  int64  `json:"stamp,omitempty"`

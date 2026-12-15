@@ -60,9 +60,6 @@ func (c *Client) groups(room int) []chip {
 			id := strconv.Itoa(info.ID)
 			cell.id, cell.action = groupPrefix+id, "switch-session:"+strconv.Itoa(to)
 			cell.look = c.look(cell.id, "chip.group")
-			if mark != "" {
-				cell.look = c.look(cell.id, "chip.group.waits")
-			}
 			// A held tab can go to any other session. Its cell says so, and the one the tab is over says it louder.
 			switch {
 			case !held || info.Held:

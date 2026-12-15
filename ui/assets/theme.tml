@@ -58,10 +58,6 @@
 	<!-- A session cell the pointer holds, to move it along the row. -->
 	<Style name="chip.group.held" extends="chip.group.drop"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
-	<!-- The count of the panes that wait, and a session that holds one. -->
-	<Style name="chip.waits" extends="chip" bg="{theme.alert}" fg="{theme.accentText}" bold="true"/>
-	<Style name="chip.group.waits" extends="chip.group" fg="{theme.alert}"/>
-	<Style name="chip.group.waits.hover" extends="chip.group.waits" bg="{theme.hover}"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
 	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>
 	<Style name="chip.linkAsk" extends="chip" fg="{theme.alert}" bold="true"/>

@@ -44,7 +44,7 @@ var bindings = []binding{
 	{key: "N", action: "step-tab:1", help: "next tab inside this pane", repeat: true},
 	{key: "P", action: "step-tab:-1", help: "previous tab inside this pane", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
-	{key: "a", action: actAlerts, help: "the next window that rang, in any session", repeat: true},
+	{key: "a", action: actAlerts, help: "the next pane that waits for you, in any session", repeat: true},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
 	{key: "&", action: "kill-window", help: "close window"},
@@ -81,7 +81,6 @@ var bindings = []binding{
 	{key: "shift+up", action: "prompt:-1", help: "previous prompt, in a shell that marks them", repeat: true},
 	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
 	{key: "y", action: "copy-output", help: "copy the last command's output"},
-	{key: "a", action: "next-waiting", help: "next pane that waits for you, in any session", repeat: true},
 	{key: "q", action: "skip-waiting", help: "later: this pane to the back of that list, on to the next"},
 	{key: "Q", action: "done-waiting", help: "done: this pane off that list, on to the next"},
 	{key: "e", action: "snooze-menu", help: "snooze: keep this pane off that list for a while"},
@@ -146,12 +145,7 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.LastWindow(s)
 	case actAlerts:
 		if !c.nextAlert() {
-			c.say(p, "No window asks for you")
-		}
-	case actShowWindow:
-		id, index, _ := strings.Cut(arg, ":")
-		if to := c.sessionByID(number(id)); to != nil {
-			c.showWindow(to, number(index))
+			c.say(p, "Nothing waits for you")
 		}
 	case "kill-window", "really-kill-window":
 		index := c.activeWindow()

@@ -86,6 +86,8 @@ type paneStatus struct {
 	// asleep keeps the pane out of the queue: until a time, or until its user answers it when the time is zero.
 	asleep bool
 	until  time.Time
+	// byHand is set on a pane its user put in the queue. No program says when the wait is over.
+	byHand bool
 }
 
 // noteLimit is the most of a program's is kept.
@@ -140,7 +142,7 @@ func (m *Mux) Say(p *Pane, r Report) {
 	if st.now != r.Status {
 		st.since = now
 	}
-	st.now, st.note, st.hold, st.guess, st.heard = r.Status, r.Note, r.Hold, false, now
+	st.now, st.note, st.hold, st.guess, st.heard, st.byHand = r.Status, r.Note, r.Hold, false, now, false
 	st.told = r.Status != Idle
 	if !st.told {
 		st.who = ""
@@ -162,7 +164,12 @@ func (m *Mux) Answered(p *Pane) bool {
 		p.statusMu.Unlock()
 		return false
 	}
-	st.back, st.now, st.guess, st.hold = st.now, Working, true, false
+	if st.byHand {
+		// No program reports on a pane its user put in the queue: the answer is the end of the wait.
+		*st = paneStatus{stamp: st.stamp, since: now}
+	} else {
+		st.back, st.now, st.guess, st.hold = st.now, Working, true, false
+	}
 	st.since, st.heard = now, now
 	st.asleep, st.until = false, time.Time{}
 	p.statusMu.Unlock()
@@ -236,6 +243,14 @@ func (p *Pane) progressed(progress vt.Progress) {
 	if next == Idle {
 		p.mark()
 	}
+}
+
+// Flag puts a pane in the queue for its user, who has something to do there. The user's answer takes it out.
+func (m *Mux) Flag(p *Pane) {
+	m.Say(p, Report{Status: Waiting})
+	p.statusMu.Lock()
+	p.status.byHand = true
+	p.statusMu.Unlock()
 }
 
 // Snooze keeps a pane out of the queue for a time. A time below zero keeps it out until its user answers it, and
@@ -373,21 +388,6 @@ func (m *Mux) Reveal(p *Pane) *Session {
 	m.mu.Unlock()
 	m.FocusPane(s, p)
 	return s
-}
-
-// FindPane is the pane with an id, in whatever session holds it. A program reads the id from GMUX_PANE. It is nil
-// for a pane that is gone.
-func (m *Mux) FindPane(id int) *Pane {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	for _, s := range m.sessions {
-		for _, w := range s.windows {
-			if p := w.panes[layout.ID(id)]; p != nil && p.ID == id {
-				return p
-			}
-		}
-	}
-	return nil
 }
 
 // Status is what the pane's program does, with what it waits for.

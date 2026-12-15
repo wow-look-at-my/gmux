@@ -19,10 +19,6 @@ func (m *Mux) Attach(s *Session, client, cols, rows int) {
 		old = size{cols: cols, rows: rows, input: now}
 	}
 	s.sizes[client] = old
-	if s.clients.Swap(int32(len(s.sizes))) == 0 && s.window() != nil {
-		// The first client to come sees what the session shows.
-		s.window().clearMarks()
-	}
 	s.used = now
 	if !s.watched.Swap(true) {
 		// The window on screen was out of sight until now. The client sees what marked it.

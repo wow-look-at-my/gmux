@@ -38,10 +38,10 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 
 	r.clickOn(idMainMenu)
 	assert.Equal(t, []string{
-		"Window", "Pane", "Tab", "Session", "Rang for you", "Hosts", "Keyboard shortcuts", "Stop gmux",
+		"Window", "Pane", "Tab", "Session", "Waiting for you", "Hosts", "Keyboard shortcuts", "Stop gmux",
 	}, r.menuLabels())
 	r.whole("main menu")
-	for _, line := range []string{"Window", "Tab", "Session", "Rang for you", "Hosts", "Stop gmux"} {
+	for _, line := range []string{"Window", "Tab", "Session", "Waiting for you", "Hosts", "Stop gmux"} {
 		r.pick(line)
 		r.whole("submenu of " + line)
 	}

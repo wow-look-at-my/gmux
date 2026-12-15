@@ -2,6 +2,7 @@ package mux
 
 import (
 	"encoding/base64"
+	"strconv"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -205,7 +206,10 @@ func TestRevealBringsAPaneOnScreenInItsSession(t *testing.T) {
 	require.NoError(t, m.NewTab(b, pane, quiet))
 	require.NoError(t, m.NewWindow(b, quiet))
 	require.NotSame(t, pane, m.ActivePane(b))
-	assert.Same(t, pane, m.FindPane(pane.ID))
+	found, in, err := m.FindPane("%" + strconv.Itoa(pane.ID))
+	require.NoError(t, err)
+	assert.Same(t, pane, found)
+	assert.Same(t, b, in)
 
 	assert.Same(t, b, m.Reveal(pane), "the session that holds the pane")
 	assert.Same(t, pane, m.ActivePane(b), "the pane's window shows, with its tab in front, and the pane has the focus")
@@ -214,5 +218,6 @@ func TestRevealBringsAPaneOnScreenInItsSession(t *testing.T) {
 
 	m.KillSession(b)
 	assert.Nil(t, m.Reveal(pane))
-	assert.Nil(t, m.FindPane(pane.ID))
+	_, _, err = m.FindPane("%" + strconv.Itoa(pane.ID))
+	assert.Error(t, err)
 }

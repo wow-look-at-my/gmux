@@ -125,13 +125,7 @@ func (c *Client) mainItems() []menuItem {
 		submenu("Pane", c.paneItems()),
 		submenu("Tab", c.tabItems()),
 		submenu("Session", c.sessionItems()),
-		submenu("Waiting", c.waitingItems()),
-	}
-	if rang := c.alertItems(); len(rang) > 0 {
-		items = append(items, submenu("Rang for you", rang))
-	}
-	if rang := c.alertItems(); len(rang) > 0 {
-		items = append(items, submenu("Rang for you", rang))
+		submenu("Waiting for you", c.waitingItems()),
 	}
 	if c.hosts != nil {
 		items = append(items, submenu("Hosts", c.hostsItems()))

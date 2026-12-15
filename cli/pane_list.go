@@ -58,6 +58,9 @@ func paneLine(p server.PaneLine) string {
 	if p.Floating {
 		parts = append(parts, "(floating)")
 	}
+	if p.Status != "" && p.Status != "idle" {
+		parts = append(parts, "("+p.Status+")")
+	}
 	if p.Bell {
 		parts = append(parts, "(bell)")
 	}

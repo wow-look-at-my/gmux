@@ -39,6 +39,11 @@ type Pane struct {
 	visible atomic.Bool
 	// activity and belled are set by output and by a bell while nobody can see the pane.
 	activity, belled atomic.Bool
+	// drew is set by output, and taken by the next look at the status.
+	drew atomic.Bool
+
+	statusMu sync.Mutex
+	status   paneStatus
 	// bells counts the bells of the program, seen or not.
 	bells atomic.Int64
 
@@ -292,17 +297,7 @@ func (p *Pane) mark() {
 		if tab || window {
 			p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
 		}
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 	}
-	tab, window := !p.belled.Swap(true), !ws[0].bell.Swap(true)
-	if tab || window {
-		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
-	}
-}
-
-// watched reports whether a client can see the pane: a window on screen shows it, in a session a client shows.
-func (p *Pane) watched(ws []*Window) bool {
-	return p.visible.Load() && slices.ContainsFunc(ws, func(w *Window) bool { return w.session.clients.Load() > 0 })
 }
 
 // stated takes what the program says of itself through its terminal.
@@ -317,14 +312,6 @@ func (p *Pane) stated(said vt.Status) {
 		report.Status = Waiting
 	}
 	p.mux.Say(p, report)
-}
-
-// looked reports whether the pane is on screen in its session, and a client shows a session that has it.
-func (p *Pane) looked() bool {
-	if !p.visible.Load() {
-		return false
-	}
-	return slices.ContainsFunc(p.shownIn(), func(w *Window) bool { return w.session.watched.Load() })
 }
 
 // looked reports whether the pane is on screen in its session, and a client shows a session that has it.
@@ -576,6 +563,9 @@ type PaneInfo struct {
 	Message string
 	// Prompt is set while the connection asks the user something.
 	Prompt bool
+	// Status is what the program does, and Note what it waits for.
+	Status Status
+	Note   string
 }
 
 // Info describes the pane from what the last Refresh read.

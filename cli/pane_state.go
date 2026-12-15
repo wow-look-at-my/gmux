@@ -18,7 +18,6 @@ const paneEnv = "GMUX_PANE"
 
 var paneStateFlags struct {
 	target string
-	pane   int
 	hold   bool
 	note   string
 }
@@ -37,14 +36,13 @@ var paneStateCmd = &cobra.Command{
 		// The time is read first: a report that started earlier is the older one, however late it arrives.
 		req := server.Request{Op: server.OpPaneState, Target: paneStateFlags.target, Stamp: time.Now().UnixNano()}
 		path := socket()
-		req.Pane = paneStateFlags.pane
-		if inside := os.Getenv(client.NestEnv); inside != "" && req.Pane == 0 && req.Target == "" {
+		if inside := os.Getenv(client.NestEnv); inside != "" && req.Target == "" {
 			// The program of a pane talks to the server that holds the pane, about the pane.
 			id, err := strconv.Atoi(os.Getenv(paneEnv))
 			if err != nil {
 				return fmt.Errorf("$%s names no pane: %q", paneEnv, os.Getenv(paneEnv))
 			}
-			req.Pane = id
+			req.Target = "%" + strconv.Itoa(id)
 			if socketPath == "" && socketName == "" {
 				path = inside
 			}
@@ -65,8 +63,7 @@ var paneStateCmd = &cobra.Command{
 
 func init() {
 	flags := paneStateCmd.Flags()
-	flags.StringVarP(&paneStateFlags.target, "target", "t", "", "session whose active pane is meant (default: the pane the command runs in)")
-	flags.IntVarP(&paneStateFlags.pane, "pane", "p", 0, "id of the pane, as its program reads it from $GMUX_PANE")
+	flags.StringVarP(&paneStateFlags.target, "target", "t", "", "pane that is meant: SESSION, SESSION:WINDOW or %PANE (default: the pane the command runs in)")
 	flags.BoolVar(&paneStateFlags.hold, "hold", false, "with working: a step starts that can take long with nothing drawn")
 	flags.StringVar(&paneStateFlags.note, "note", "", "what the program waits for, shown in the list")
 	paneCmd.AddCommand(paneStateCmd)

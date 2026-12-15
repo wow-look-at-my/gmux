@@ -32,9 +32,7 @@ type Session struct {
 	dir          string
 	cols, rows   int
 	sizes        map[int]size
-	// clients is how many clients show the session, for a pane that has no lock to count them under.
-	clients atomic.Int32
-	used    time.Time
+	used         time.Time
 	// gutter is the columns each pane keeps free at its right edge.
 	gutter int
 	// tabRows is the rows at the top of each tiled pane that hold the tabs of its place.

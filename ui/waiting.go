@@ -1,5 +1,5 @@
-// waiting.go holds the queue of the panes that wait for their user, as this client shows it: the marks on the
-// bars. This also covers the count on the information row, the menu, and the keys that go through the queue.
+// waiting.go holds the queue of the panes that wait for their user, as this client goes through it: the keys.
+// This also covers the menu, and the answer that moves on. attention.go has the marks on the bars.
 
 package ui
 
@@ -13,52 +13,8 @@ import (
 
 // The ids of the queue's own cells.
 const (
-	idWaits    = "waits"
 	idAutoNext = "auto-next"
 )
-
-// statusMark is the mark of a tab for what its programs do: one asks, one waits or rang, one works, or one drew.
-func statusMark(status mux.Status, bell, activity bool) string {
-	switch {
-	case status == mux.Asking:
-		return "?"
-	case status == mux.Waiting || bell:
-		return "!"
-	case status == mux.Working:
-		return "…"
-	case activity:
-		return "#"
-	}
-	return ""
-}
-
-// sessionMark is the mark of a session's cell on the group row: the most urgent mark of its windows.
-func sessionMark(info mux.SessionInfo) string {
-	status, bell := mux.Idle, false
-	for _, w := range info.Windows {
-		status, bell = max(status, w.Status), bell || w.Bell
-	}
-	if mark := statusMark(status, bell, false); mark != "…" {
-		return mark
-	}
-	return ""
-}
-
-// waitsLabel is what the information row says of the queue, or nothing while no pane waits.
-func (c *Client) waitsLabel() string {
-	queue := c.mux.Queue()
-	if len(queue) == 0 {
-		return ""
-	}
-	label := strconv.Itoa(len(queue)) + " wait"
-	if len(queue) == 1 {
-		label += "s"
-	}
-	if queue[0].Status == mux.Asking {
-		label = "? " + label
-	}
-	return label
-}
 
 // autoNextChip is the cell that says this client goes on to the next pane after an answer. It is there only while
 // it does.
@@ -79,9 +35,9 @@ func (c *Client) goTo(pane *mux.Pane) {
 	}
 }
 
-// nextWaiting goes to the pane after this in the queue, or to the first when
-// this pane is not in it.
-func (c *Client) nextWaiting(p *tml.Program) {
+// nextWaiting goes to the pane after this in the queue, or to the first when this pane is not in it. It reports
+// false when no other pane waits.
+func (c *Client) nextWaiting() bool {
 	here := c.mux.ActivePane(c.session)
 	queue := c.mux.Queue()
 	at := -1
@@ -91,10 +47,10 @@ func (c *Client) nextWaiting(p *tml.Program) {
 		}
 	}
 	if len(queue) == 0 || (at >= 0 && len(queue) == 1) {
-		c.say(p, "no other pane waits")
-		return
+		return false
 	}
 	c.goTo(queue[(at+1)%len(queue)].Pane)
+	return true
 }
 
 // firstWaiting goes to the front of the queue, when the pane there is not
@@ -134,16 +90,14 @@ func (c *Client) actWaiting(p *tml.Program, name, arg string, where spot) bool {
 	switch name {
 	case "waiting":
 		c.openMenu("waiting", where, c.waitingItems())
-	case "next-waiting":
-		c.nextWaiting(p)
 	case "go-pane":
-		if target := c.mux.FindPane(number(arg)); target != nil {
+		if target, _, err := c.mux.FindPane("%" + arg); err == nil {
 			c.goTo(target)
 		}
 	case "auto-next":
 		c.autoNext = !c.autoNext
 	case "wake":
-		if target := c.mux.FindPane(number(arg)); target != nil {
+		if target, _, err := c.mux.FindPane("%" + arg); err == nil {
 			c.mux.Snooze(target, 0)
 		}
 	case "skip-waiting", "done-waiting", "snooze", "mark-waiting", "snooze-menu":
@@ -161,7 +115,7 @@ func (c *Client) actWaiting(p *tml.Program, name, arg string, where spot) bool {
 			c.mux.Snooze(pane, time.Duration(number(arg))*time.Minute)
 			c.firstWaiting()
 		case "mark-waiting":
-			c.mux.Say(pane, mux.Report{Status: mux.Waiting})
+			c.mux.Flag(pane)
 		case "snooze-menu":
 			c.openMenu("snooze this pane", where, snoozeItems())
 		}
@@ -197,7 +151,7 @@ const noteRoom = 40
 
 // waiterLabel is one pane of the queue as a line of the menu.
 func waiterLabel(w mux.Waiter, now time.Time) string {
-	label := statusMark(w.Status, true, false) + " " + w.In + ": " + w.Window
+	label := statusNeed(w.Status, true, false).mark() + " " + w.In + ": " + w.Window
 	if w.Command != "" && w.Command != w.Window {
 		label += "  " + w.Command
 	}
@@ -222,7 +176,7 @@ func (c *Client) waitingItems() []menuItem {
 		items = append(items, item(waiterLabel(w, now), "go-pane:"+strconv.Itoa(w.Pane.ID)))
 	}
 	if len(queue) > 0 {
-		items = append(items, item("Go to the next", "next-waiting"))
+		items = append(items, item("Go to the next", actAlerts))
 	}
 	for _, w := range c.mux.Snoozed() {
 		items = append(items, item("Wake "+w.In+": "+w.Window, "wake:"+strconv.Itoa(w.Pane.ID)))
