@@ -43,14 +43,14 @@ func (c *Client) groups(room int) []chip {
 	shown, hosts := c.shownHost(), set.New[string]()
 	for i, info := range sessions {
 		// The sessions of a host have one cell, at the place of the first. This machine is a host like any other.
-		if hosts.Contains(info.Host) {
+		if hosts.Contains(info.On) {
 			continue
 		}
-		hosts.Add(info.Host)
-		label, on := hostName(info.Host), info.Host == shown
+		hosts.Add(info.On)
+		label, on := hostName(info.On), info.On == shown
 		tip := "The sessions of " + label + ". Click for the list of sessions"
-		of := c.onHostOf(info.Host)
-		to, asks := c.lastShown(info.Host, of), needNone
+		of := c.onHostOf(info.On)
+		to, asks := c.lastShown(info.On, of), needNone
 		// The cell of a host asks for the most that a session of the host asks for.
 		for _, other := range of {
 			asks = max(asks, sessionNeed(other))
@@ -204,7 +204,7 @@ func (c *Client) moveGroup(s *mux.Session, to int) {
 		c.mux.MoveSession(s, to)
 		return
 	}
-	for k, member := range c.onHostOf(info.Host) {
+	for k, member := range c.onHostOf(info.On) {
 		all := c.mux.List()
 		at := slices.IndexFunc(all, func(other mux.SessionInfo) bool { return other.ID == member.ID })
 		place := to
@@ -228,10 +228,10 @@ func (c *Client) stepHost(s *mux.Session, step int) {
 	var cells []int
 	at, hosts := -1, set.New[string]()
 	for i, info := range c.mux.List() {
-		if hosts.Contains(info.Host) {
+		if hosts.Contains(info.On) {
 			continue
 		}
-		hosts.Add(info.Host)
+		hosts.Add(info.On)
 		if info.ID == lead {
 			at = len(cells)
 		}
@@ -249,7 +249,7 @@ func (c *Client) stepSession(s *mux.Session, step int) {
 	if !ok {
 		return
 	}
-	on := c.onHostOf(info.Host)
+	on := c.onHostOf(info.On)
 	at := slices.IndexFunc(on, func(other mux.SessionInfo) bool { return other.ID == info.ID })
 	to := max(0, min(len(on)-1, at+step))
 	if at < 0 || to == at {
@@ -274,7 +274,7 @@ func (c *Client) groupAt(x, y int) *mux.Session {
 	if !ok {
 		return nil
 	}
-	return c.sessionByID(c.lastShown(info.Host, c.onHostOf(info.Host)))
+	return c.sessionByID(c.lastShown(info.On, c.onHostOf(info.On)))
 }
 
 // onWindowRow reports whether an element is a cell of the window row that the wheel turns the windows over.

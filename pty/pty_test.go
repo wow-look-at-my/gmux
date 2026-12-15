@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -130,6 +131,46 @@ func TestForegroundAndDescribeNameTheRunningJob(t *testing.T) {
 	resolved, err := filepath.EvalSymlinks(dir)
 	require.NoError(t, err)
 	assert.Equal(t, resolved, proc.Dir)
+}
+
+func TestTheErrorOfATerminalThatDidNotOpenCountsTheTerminals(t *testing.T) {
+	p, err := Start(shell("sleep 600"))
+	require.NoError(t, err)
+	defer p.Close()
+	said := inUse()
+	require.Contains(t, said, " terminals this machine allows are open")
+	assert.NotContains(t, said, ": 0 of", "the terminal of this test is open")
+}
+
+// refuse makes the next opens of a terminal fail with ENXIO, and returns the function that counts the opens.
+func refuse(t *testing.T, times int) func() int {
+	real, opens := openMaster, 0
+	t.Cleanup(func() { openMaster = real })
+	openMaster = func() (*os.File, error) {
+		opens++
+		if opens <= times {
+			return nil, &os.PathError{Op: "open", Path: "/dev/ptmx", Err: syscall.ENXIO}
+		}
+		return real()
+	}
+	return func() int { return opens }
+}
+
+func TestATerminalTheKernelRefusesForAMomentOpensAtALaterTry(t *testing.T) {
+	opens := refuse(t, 2)
+	master, slave, err := Open(80, 24)
+	require.NoError(t, err)
+	master.Close()
+	slave.Close()
+	assert.Equal(t, 3, opens())
+}
+
+func TestATerminalTheKernelKeepsRefusingFailsAndCountsTheTerminals(t *testing.T) {
+	opens := refuse(t, openTries)
+	_, _, err := Open(80, 24)
+	require.ErrorIs(t, err, syscall.ENXIO)
+	assert.Contains(t, err.Error(), " terminals this machine allows are open")
+	assert.Equal(t, openTries, opens())
 }
 
 func TestDescribeReportsAProcessThatIsGone(t *testing.T) {
