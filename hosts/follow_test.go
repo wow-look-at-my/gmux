@@ -130,7 +130,7 @@ func TestALookNobodyAskedForGivesWayToASignIn(t *testing.T) {
 func TestAHostOfAnSSHCommandIsReachedTheWayTheCommandReachedIt(t *testing.T) {
 	sshd := sshtest.Start(t)
 	config := sshd.Config()
-	manager := New(Options{Owner: "one", Logf: t.Logf})
+	manager := New(Options{Owner: "one", Logf: t.Logf, ControlDir: filepath.Join(sshd.Dir, "gm")})
 	t.Cleanup(func() { manager.Shutdown(time.Second) })
 
 	_, err := manager.Sessions("t")

@@ -155,7 +155,7 @@ gmux host mirror web                      # show every session web has, each a s
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
-- gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
+- gmux runs plain `ssh`, so your `~/.ssh/config` decides how a host is reached. One sign-in serves every connection of gmux to a host for at least a minute. This is where your config keeps no `ControlMaster` that lasts that long, gmux keeps one of its own.
 - A pane whose host is down keeps its last screen, faint. The pane says how long the host was gone. The pane also says why. gmux keeps trying to connect, whatever the failure. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.

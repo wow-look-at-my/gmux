@@ -71,15 +71,10 @@ type Options struct {
 	Patience time.Duration
 	// Gate, when set, lets one link at a time sign in to the host.
 	Gate *Gate
-	// SignInRest is how long an ssh that signs in by itself waits after a sign-in that may have asked the user.
-	SignInRest time.Duration
 }
 
 // DefaultRetry is the time between starts when Options.Retry is zero.
 const DefaultRetry = 3 * time.Second
-
-// DefaultSignInRest is the rest when Options.SignInRest is zero.
-const DefaultSignInRest = time.Minute
 
 // DefaultPatience is how long a silent transport may run when Options.Patience is zero.
 const DefaultPatience = 20 * time.Second
@@ -114,12 +109,6 @@ func New(o Options) *Link {
 	if o.Patience <= 0 {
 		o.Patience = DefaultPatience
 	}
-	if o.SignInRest <= 0 {
-		o.SignInRest = DefaultSignInRest
-	}
-	if o.Gate == nil {
-		o.Gate = NewGate()
-	}
 	l := &Link{o: o, state: State{Phase: Idle, Since: time.Now()}, awaitExit: awaitExit}
 	l.console = newConsole(l)
 	return l
@@ -135,10 +124,6 @@ func (l *Link) Connect() {
 	switch l.state.Phase {
 	case Idle, Retrying:
 		l.startLocked()
-	case Connecting:
-		if l.cur != nil {
-			l.cur.hurry()
-		}
 	}
 }
 
@@ -219,7 +204,7 @@ func (l *Link) startLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{
 		link: l, prev: l.last, ctx: ctx, cancel: cancel,
-		finished: make(chan struct{}), inSignal: make(chan struct{}, 1), hurried: make(chan struct{}),
+		finished: make(chan struct{}), inSignal: make(chan struct{}, 1),
 	}
 	l.cur, l.last = a, a
 	l.setLocked(s)
@@ -336,11 +321,10 @@ func (l *Link) input(b []byte) {
 		l.mu.Unlock()
 		return
 	}
-	// Enter also starts a sign-in that rests.
-	asks := l.state.Phase == Idle || l.state.Phase == Connecting
+	stopped := l.state.Phase == Idle
 	l.mu.Unlock()
 	for _, c := range b {
-		if asks && (c == '\r' || c == '\n') {
+		if stopped && (c == '\r' || c == '\n') {
 			l.Connect()
 			return
 		}

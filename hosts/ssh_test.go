@@ -51,6 +51,10 @@ func sshManager(t *testing.T, srv *tmuxtest.Server, config string, edit func(*Ho
 	if edit != nil {
 		edit(&h, &o)
 	}
+	if o.ControlDir == "" {
+		// A master gmux owns is this test's own, beside the config of its sshd.
+		o.ControlDir = filepath.Join(filepath.Dir(config), "gm")
+	}
 	o.Registry = func() (Registry, error) { return Registry{Hosts: []Host{h}}, nil }
 	m := New(o)
 	t.Cleanup(func() { m.Shutdown(time.Second) })
@@ -176,39 +180,53 @@ func TestAMasterStaysWhileItsHostIsOutOfReach(t *testing.T) {
 	shows(t, p, "back")
 }
 
-func TestLinksToOneHostShareTheRestAfterASignIn(t *testing.T) {
+func TestOneSignInServesEveryConnectionToAHostWhoseSSHKeepsNoMaster(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
 	userSession(t, srv)
-	// Until the file is there, this ssh plays a sign-in nobody answers: it says nothing and ends.
-	dir := t.TempDir()
-	answered, path := filepath.Join(dir, "answered"), filepath.Join(dir, "ssh.sh")
-	play := "[ -e " + answered + " ] && exec ssh \"$@\"\nfor a in \"$@\"; do [ \"$a\" = -O ] && exit 255; done\n" +
-		"echo start >> " + dir + "/starts\nsleep 0.3\nexit 255\n"
-	require.NoError(t, os.WriteFile(path, []byte(play), 0o700))
-	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, o *Options) {
-		h.SSH = append([]string{"sh", path}, h.SSH[1:]...)
-		o.Patience, o.SignInRest = 50*time.Millisecond, 2*time.Second
-	})
+	manager, l := sshManager(t, srv, sshd.Config(), nil)
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo kept; exec cat")
+	shows(t, p, "kept")
+	assert.True(t, l.said("so gmux keeps one"))
+
+	// A mirror, a look.
 	s, err := manager.Mirror(m, "t", "work")
 	require.NoError(t, err)
-	tries := func() int {
-		data, _ := os.ReadFile(filepath.Join(dir, "starts"))
-		return strings.Count(string(data), "\n")
-	}
-	// The keeper and the mirror share the rest: one sign-in, then none while it lasts.
-	require.Eventually(t, func() bool { return tries() == 1 }, wait, tick, "no link signed in")
-	require.Never(t, func() bool { return tries() > 1 }, 1500*time.Millisecond, tick,
-		"a second sign-in started inside the rest of the first")
-	require.Eventually(t, func() bool { return tries() >= 2 }, wait, tick, "the links stopped trying")
-	assert.Zero(t, sshd.Logins())
-
-	// The sign-in works at last, and both links come up with no word from the user.
-	require.NoError(t, os.WriteFile(answered, nil, 0o600))
-	shows(t, p, "kept")
 	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never came up")
+	_, err = manager.Sessions("t")
+	require.NoError(t, err)
+	_, err = manager.Follow(m, "t")
+	require.NoError(t, err)
+	assert.Equal(t, 1, sshd.Logins(), "a connection signed in on its own")
+
+	// The key is gone, as a security key nobody touches is. With every link closed, the master still serves.
+	require.NoError(t, os.Remove(sshd.Key))
+	m.KillSession(s)
+	_, err = manager.Sessions("t")
+	require.NoError(t, err, "the master did not outlive the connection")
+	assert.Equal(t, 1, sshd.Logins())
+}
+
+func TestTheUsersMasterIsLeftToTheUser(t *testing.T) {
+	assert.True(t, userMaster("controlmaster auto\ncontrolpath /tmp/cm\ncontrolpersist yes\n"))
+	assert.True(t, userMaster("controlmaster auto\ncontrolpath /tmp/cm\ncontrolpersist 120\n"))
+	assert.False(t, userMaster("controlmaster auto\ncontrolpath /tmp/cm\ncontrolpersist 10\n"), "a master that ends in ten seconds")
+	assert.False(t, userMaster("controlmaster auto\ncontrolpath /tmp/cm\ncontrolpersist no\n"))
+	assert.False(t, userMaster("controlmaster false\ncontrolpath /tmp/cm\ncontrolpersist yes\n"))
+	assert.False(t, userMaster("controlmaster auto\ncontrolpersist yes\n"), "no path, so no master")
+
+	sshd := sshtest.Start(t)
+	config := sshd.Config("ControlMaster auto", "ControlPath "+filepath.Join(sshd.Dir, "cm-%p"), "ControlPersist 120")
+	control := filepath.Join(sshd.Dir, "gm")
+	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, func(_ *Host, o *Options) {
+		o.ControlDir = control
+	})
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "exec cat")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	assert.False(t, l.said("so gmux keeps one"))
+	assert.NoDirExists(t, control)
 }
 
 // silence stops the test's tmux server, so that tmux gives no answer while ssh still works. It returns the function
@@ -253,7 +271,11 @@ func TestAMasterThatStillOpensAChannelIsKept(t *testing.T) {
 func TestAHostWithNoMasterHasNothingToStop(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
-	manager, l := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) { o.BeatLimit = time.Second })
+	manager, l := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) {
+		o.BeatLimit = time.Second
+		// A socket path that is too long leaves the host with no master: ssh keeps none, and gmux can keep none.
+		o.ControlDir = filepath.Join(sshd.Dir, strings.Repeat("d", maxMasterSocket))
+	})
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")

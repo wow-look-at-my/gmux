@@ -27,14 +27,14 @@ func (m *Manager) lookHost(name string) (Host, error) {
 	}
 	cfg.controlDir = m.o.ControlDir
 	if cfg.OwnMaster {
-		if err := checkMasterSocket(m.o.ControlDir, cfg.Name); err != nil {
+		if err := checkMasterSocket(m.o.ControlDir, cfg.masterKey()); err != nil {
 			return Host{}, err
 		}
 		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
 			return Host{}, err
 		}
 	}
-	return cfg, nil
+	return m.mastered(cfg), nil
 }
 
 // look runs one command on a host, and waits at most wait for it.
