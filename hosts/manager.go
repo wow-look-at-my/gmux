@@ -44,6 +44,8 @@ type Options struct {
 	BeatLimit time.Duration
 	// MasterWait is how long an ssh control master may take to open a channel before it counts as hung. Zero is a default.
 	MasterWait time.Duration
+	// ReachWait is how long a host may take to answer a connection of its own once its master gave no answer. Zero is a default.
+	ReachWait time.Duration
 	// PauseAfter is how old the output tmux holds for this server may get before tmux pauses the pane. tmux counts whole seconds.
 	PauseAfter time.Duration
 }
@@ -104,6 +106,9 @@ func New(o Options) *Manager {
 	}
 	if o.MasterWait <= 0 {
 		o.MasterWait = masterWait
+	}
+	if o.ReachWait <= 0 {
+		o.ReachWait = reachWait
 	}
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter

@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"errors"
 	"sync"
 
 	"github.com/wow-look-at-my/go-containers/set"
@@ -57,7 +58,11 @@ func (m *Manager) find(name string) (Host, error) {
 // Follow shows each session of a host that the host did not have at the last look. At the first look that is every
 // session no session of the multiplexer shows. A session the user closed stays closed while the host keeps it.
 func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
-	names, err := m.Sessions(name)
+	names, err := m.sessions(name, true)
+	if errors.Is(err, errSignIn) {
+		// The link that signs in may wait for the user. A later look finds what the host has.
+		return nil, nil
+	}
 	if err != nil {
 		return nil, err
 	}

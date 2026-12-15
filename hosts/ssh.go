@@ -15,7 +15,10 @@ import (
 const stopWait = 5 * time.Second
 
 // masterWait is the default of Options.MasterWait.
-const masterWait = 10 * time.Second
+const masterWait = 30 * time.Second
+
+// reachWait bounds the time a connection of its own may take to reach a host whose master gave no answer.
+const reachWait = 10 * time.Second
 
 // stopMaster tells the control master of an ssh host to take no new channel, when that master hangs. The next try
 // then opens a connection of its own. The master keeps the channels it has, and goes when they end, so a master of
@@ -37,9 +40,10 @@ func (h *host) stopMaster() {
 	h.logf("%s: the control master takes no new channel: %s", h.cfg.Name, said)
 }
 
-// masterHangs reports whether a new channel to the host got no answer in time. A master that opens the channel
-// stays: each try after a stop signs in again. A sign-in can ask the user for a touch. A channel that is
-// refused at once is no hang either: no master is there, or the master is not at fault.
+// masterHangs reports whether a new channel to the host got no answer in time while the host answers a connection
+// of its own. A master that opens the channel stays: each try after a stop signs in again. A sign-in can ask the
+// user for a touch. A channel that is refused at once is no hang either: no master is there, or the master is not
+// at fault. A host out of reach is no hang of the master: the master works again when the host is back.
 func (h *host) masterHangs(t link.Transport) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), h.m.o.MasterWait)
 	defer cancel()
@@ -49,7 +53,14 @@ func (h *host) masterHangs(t link.Transport) bool {
 		h.logf("%s: a new channel opens with no sign-in, so the control master stays", h.cfg.Name)
 		return false
 	case ctx.Err() != nil:
-		return true
+		// A network that drops everything looks the same from here.
+		reach, cancel := context.WithTimeout(context.Background(), h.m.o.ReachWait)
+		defer cancel()
+		if t.Reaches(reach) {
+			return true
+		}
+		h.logf("%s: the control master stays: the host gives a connection of its own no answer either", h.cfg.Name)
+		return false
 	}
 	h.logf("%s: no control master hangs: a channel with no sign-in was refused at once: %v", h.cfg.Name, err)
 	return false

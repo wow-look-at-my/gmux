@@ -50,7 +50,7 @@ type State struct {
 	Failure Failure
 	// Message is one short line for the user: the last line the transport wrote, or what the link did.
 	Message string
-	// Prompt is set while the transport wrote to its terminal and the other side has not answered.
+	// Prompt is set while the other side has not answered and the transport may wait for the user.
 	Prompt bool
 	// EverUp is set once the link was up.
 	EverUp bool

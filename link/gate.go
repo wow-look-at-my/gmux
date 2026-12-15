@@ -13,9 +13,9 @@ type Gate struct{ turn chan struct{} }
 // NewGate makes a gate that no link holds.
 func NewGate() *Gate { return &Gate{turn: make(chan struct{}, 1)} }
 
-// enter waits for the turn and returns the function that gives it back. A second call of that function does
-// nothing. enter returns nil when ctx is done first.
-func (g *Gate) enter(ctx context.Context) func() {
+// Enter waits for the turn and returns the function that gives it back. A second call of that function does
+// nothing. Enter returns nil when ctx is done first.
+func (g *Gate) Enter(ctx context.Context) func() {
 	select {
 	case g.turn <- struct{}{}:
 	case <-ctx.Done():

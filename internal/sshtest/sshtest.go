@@ -183,6 +183,20 @@ func (s *Server) Freeze() []int {
 	return pids
 }
 
+// Stall stops the listener too, as a host out of reach: a new connection gets no answer. It returns the function
+// that lets the server and its sessions run again.
+func (s *Server) Stall() func() {
+	pids := append(s.Freeze(), s.cmd.Process.Pid)
+	_ = syscall.Kill(s.cmd.Process.Pid, syscall.SIGSTOP)
+	wake := func() {
+		for _, pid := range pids {
+			_ = syscall.Kill(pid, syscall.SIGCONT)
+		}
+	}
+	s.t.Cleanup(wake)
+	return wake
+}
+
 // stop ends every master the test's configs started, the server and its sessions.
 func (s *Server) stop() {
 	for _, config := range s.configs {
