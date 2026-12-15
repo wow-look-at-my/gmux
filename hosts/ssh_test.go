@@ -202,13 +202,14 @@ func TestLinksThatWaitAfterASignInComeBackWithTheFirstThatIsUp(t *testing.T) {
 		}
 		return p.Info().Link == mux.LinkWaiting
 	}
-	require.Eventually(t, waiting, wait, tick, "the links never stopped for the user")
-	tries, err := os.ReadFile(filepath.Join(dir, "starts"))
-	require.NoError(t, err)
-	require.Never(t, func() bool {
-		now, _ := os.ReadFile(filepath.Join(dir, "starts"))
-		return len(now) != len(tries)
-	}, time.Second, tick, "a link signed in again with nobody asking")
+	tries := func() int {
+		data, _ := os.ReadFile(filepath.Join(dir, "starts"))
+		return strings.Count(string(data), "\n")
+	}
+	// Each link signs in one time: the keeper, then the mirror.
+	require.Eventually(t, func() bool { return tries() == 2 && waiting() }, wait, tick,
+		"the links never stopped for the user")
+	require.Never(t, func() bool { return tries() != 2 }, time.Second, tick, "a link signed in again with nobody asking")
 	assert.Zero(t, sshd.Logins())
 
 	// The user tries the keeper again, and the sign-in works. The mirror follows with no word from the user.
