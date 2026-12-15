@@ -82,6 +82,8 @@ type Manager struct {
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
+	// owned says, for each ssh host by its master key, whether gmux owns its control master. gateMu guards it.
+	owned map[string]bool
 
 	// follow is the hosts whose sessions show with nobody asking.
 	follow follower
@@ -113,7 +115,7 @@ func New(o Options) *Manager {
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
-	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}}
+	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]bool{}}
 }
 
 // gate is the gate the links to one ssh destination share, so that one of them signs in at a time. A keeper and a
