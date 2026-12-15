@@ -25,7 +25,7 @@ func (h *harness) replacing(version string) chan *server.Server {
 			}
 		}
 		srv := server.New(server.Options{
-			Socket: h.socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: version,
+			Socket: h.socket, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: version,
 		})
 		if err := srv.Listen(); err != nil {
 			return err

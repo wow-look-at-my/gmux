@@ -82,7 +82,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 ## Stopped panes
 
-With several agents at work, the one that stopped is rarely in the pane on screen. gmux keeps a list of the stopped panes, across every session.
+With several agents at work, the one that stopped is rarely in the pane on screen. gmux keeps a list of the stopped panes. Those agents are across every session.
 
 - A tab ends in `…` while its program works. It ends in `!` when the program is done, and in `?` when it stopped to ask. A session's cell says the same of its windows. The first row counts the stopped panes: `! N`, or `? N` when one asks.
 - `ctrl+b a` goes to the next stopped pane. A pane that asks comes first. Then the pane that stopped longest ago. `ctrl+b q` puts the pane you are in at the back, `ctrl+b Q` takes it off the list, and `ctrl+b e` snoozes it.

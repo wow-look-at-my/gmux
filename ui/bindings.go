@@ -258,6 +258,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			p.Copy(dir)
 			c.say(p, "copied "+shortDir(dir))
 		}
+	case "copy-pull":
+		c.copyPull(p)
 	case "main-menu":
 		c.mainMenu(p, where)
 	case "sessions":

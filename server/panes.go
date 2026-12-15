@@ -36,6 +36,48 @@ type PaneLine struct {
 	// Status is what the program says it does: idle, working, waiting or asking. Note is what it waits for.
 	Status string `json:"status"`
 	Note   string `json:"note,omitempty"`
+	// PR is the pull request of the branch the pane's directory has checked out, where GitHub has one.
+	PR *PullLine `json:"pr,omitempty"`
+}
+
+// PullLine is a pull request in a listing.
+type PullLine struct {
+	Number int    `json:"number"`
+	Title  string `json:"title"`
+	URL    string `json:"url"`
+	// State is open, merged or closed. Checks is passed, failed or running, and Review approved, changes or required.
+	State  string `json:"state"`
+	Draft  bool   `json:"draft,omitempty"`
+	Checks string `json:"checks,omitempty"`
+	Review string `json:"review,omitempty"`
+}
+
+// watchPRs names the checkouts whose pull requests are wanted. The bars want them while a client looks, and a
+// listing wants them when it is asked for.
+func (s *Server) watchPRs(asked bool) {
+	if s.prs == nil {
+		return
+	}
+	s.mu.Lock()
+	looking := len(s.attached) > 0
+	s.mu.Unlock()
+	if asked || looking {
+		s.prs.Watch(s.mux.LocalDirs())
+	}
+}
+
+// pull is the pull request of a pane of this machine, for a listing.
+func (s *Server) pull(p mux.PaneLine) *PullLine {
+	if s.prs == nil || p.Host != "" {
+		return nil
+	}
+	pr, ok := s.prs.For(p.Dir)
+	if !ok {
+		return nil
+	}
+	return &PullLine{
+		Number: pr.Number, Title: pr.Title, URL: pr.URL, State: pr.State, Draft: pr.Draft, Checks: pr.Checks, Review: pr.Review,
+	}
 }
 
 // panes lists the panes of the session a target names, or of every session for no target.
@@ -49,7 +91,9 @@ func (s *Server) panes(target string) (Response, error) {
 		name = session.Name
 	}
 	var resp Response
-	for _, p := range s.mux.PaneList() {
+	list := s.mux.PaneList()
+	s.watchPRs(true)
+	for _, p := range list {
 		if name != "" && p.Session != name {
 			continue
 		}
@@ -57,7 +101,7 @@ func (s *Server) panes(target string) (Response, error) {
 			ID: p.ID, Session: p.Session, Window: p.Window, WindowName: p.WindowName, Active: p.Active,
 			Floating: p.Floating, Command: p.Command, Dir: p.Dir, Title: p.Title, Cols: p.Cols, Rows: p.Rows,
 			History: p.History, Pid: p.Pid, Host: p.Host, Bells: p.Bells, Bell: p.Bell, Activity: p.Activity,
-			Status: p.Status.String(), Note: p.Note,
+			Status: p.Status.String(), Note: p.Note, PR: s.pull(p),
 		})
 	}
 	return resp, nil

@@ -629,6 +629,13 @@ tests:
 		stdout:
 			- "t %2 asking Run make?\n1\n"
 
+	- desc: pane list names the pull request of the branch that a pane's directory has checked out
+	  cmd: dats/with-socket.sh 'fakegh && gmux session new -d -s t -c "$work/app" -- cat && tries=0 && until gmux pane list -t t | grep -q "#12"; do tries=$((tries + 1)); [ "$tries" -gt 100 ] && break; sleep 0.2; done; gmux pane list -t t | grep -o "(#12[^)]*)"; gmux pane list -t t --json | grep -c "\"checks\": \"passed\""'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "(#12 open passed approved)\n1\n"
+
 	- desc: pane wait fails when nothing rings before its timeout
 	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane wait --timeout 200ms t'
 	  exit: 1

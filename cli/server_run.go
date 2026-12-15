@@ -39,6 +39,7 @@ var serverRunCmd = &cobra.Command{
 		}
 		srv := server.New(server.Options{
 			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(), Version: Version,
+			NoPRs: os.Getenv(PRsEnv) == "off",
 			SSHConfig: hosts.DefaultSSHConfig(), StateFile: server.StatePath(path), Logf: logger.Printf,
 			Mux: mux.Config{Term: term, Terminfo: entries, Idle: idle},
 		})
@@ -74,6 +75,9 @@ func paneTerm(logf func(string, ...any)) (term, entries string) {
 	}
 	return terminfo.Name, dir
 }
+
+// PRsEnv names the variable that keeps the server from asking GitHub about pull requests, when it is "off".
+const PRsEnv = "GMUX_PRS"
 
 // IdleEnv names the variable that sets how long a client goes with no input before it stops sizing its session.
 const IdleEnv = "GMUX_IDLE"

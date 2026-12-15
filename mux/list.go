@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
 )
 
@@ -66,6 +67,32 @@ func (m *Mux) PaneList() []PaneLine {
 		lines = append(lines, line)
 	}
 	return lines
+}
+
+// LocalDirs lists the working directory of each program that runs on this machine, as the last Refresh read it,
+// each directory one time.
+func (m *Mux) LocalDirs() []string {
+	m.mu.Lock()
+	var panes []*Pane
+	for _, s := range m.sessions {
+		for _, w := range s.windows {
+			for _, p := range w.panes {
+				panes = append(panes, p)
+			}
+		}
+	}
+	m.mu.Unlock()
+	seen := set.New[string]()
+	var dirs []string
+	for _, p := range panes {
+		info := p.Info()
+		if info.Host != "" || info.Dir == "" || seen.Contains(info.Dir) {
+			continue
+		}
+		seen.Add(info.Dir)
+		dirs = append(dirs, info.Dir)
+	}
+	return dirs
 }
 
 // FindPane is the pane a target names, and the session of the window it was found in. A target is a session, for
