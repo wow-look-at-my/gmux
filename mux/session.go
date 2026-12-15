@@ -98,6 +98,8 @@ type SessionInfo struct {
 	Rows     int
 	// Host and Target are the host of a mirror and the session's name there. They are empty for this machine.
 	Host, Target string
+	// On is the host the session belongs to on the bars: the host of a mirror.
+	On string
 	// Held is set on a session that no pane moves in or out of: a mirror.
 	Held bool
 }
@@ -108,6 +110,10 @@ func (s *Session) info() SessionInfo {
 		ID: s.ID, Name: s.Name, Created: s.Created, Attached: len(s.sizes), Cols: s.cols, Rows: s.rows,
 	}
 	info.Host, info.Target = s.mirrorOf()
+	info.On = info.Host
+	if info.On == "" {
+		info.On = s.onlyHost()
+	}
 	info.Held = s.held() != nil
 	for i, w := range s.windows {
 		window := WindowInfo{
@@ -118,6 +124,23 @@ func (s *Session) info() SessionInfo {
 		info.Windows = append(info.Windows, window)
 	}
 	return info
+}
+
+// onlyHost is the one other host every program of the session runs on. It is
+// empty when a program runs on this machine, or when the programs run on more
+// than one host.
+func (s *Session) onlyHost() string {
+	only := ""
+	for _, w := range s.windows {
+		for _, p := range w.panes {
+			host := p.backend.Host()
+			if host == "" || only != "" && host != only {
+				return ""
+			}
+			only = host
+		}
+	}
+	return only
 }
 
 // hosts lists the other hosts the window's programs run on, and whether a link to one is down. The caller holds
