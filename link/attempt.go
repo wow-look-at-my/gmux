@@ -45,7 +45,7 @@ type attempt struct {
 	// waited is set once the link waited with a silent ssh that signs in.
 	waited bool
 	pid    int
-	tail               []byte
+	tail   []byte
 
 	inMu     sync.Mutex
 	in       []byte
