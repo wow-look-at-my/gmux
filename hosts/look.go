@@ -179,7 +179,7 @@ func probe(cfg Host) error {
 	var out string
 	var failed *link.OnceError
 	if cfg.auto() {
-		out, failed = once(cfg, sessionsWait, autoProbe())
+		out, failed = once(cfg, sessionsWait, autoProbe(cfg.session()))
 	} else {
 		out, failed = look(cfg, sessionsWait, "-V")
 	}
@@ -246,7 +246,7 @@ func unanchor(cfg Host, id string, wait time.Duration) error {
 	}
 	var failed *link.OnceError
 	if cfg.auto() {
-		_, failed = once(cfg, wait, autoUnanchor(target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
+		_, failed = once(cfg, wait, autoUnanchor(cfg.session(), target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
 	} else {
 		_, failed = look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
 	}

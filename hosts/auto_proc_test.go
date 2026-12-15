@@ -16,7 +16,8 @@ import (
 // notTmux is a tmux on the PATH that cannot speak to the server.
 const notTmux = `echo "server exited unexpectedly" >&2; exit 1`
 
-// defaultServer starts a tmux server on its default socket in a directory of the test, with the session work. It
+// defaultServer starts a tmux server on its default socket in a directory of the test, with the session work, and
+// one on the socket of gmux. It
 // returns the directory, and runs a command of that server.
 func defaultServer(t *testing.T, bin string) (dir string, tmux func(args ...string) (string, error)) {
 	t.Helper()
@@ -31,9 +32,12 @@ func defaultServer(t *testing.T, bin string) (dir string, tmux func(args ...stri
 	}
 	t.Cleanup(func() {
 		_, _ = tmux("kill-server")
+		_, _ = tmux("-L", keeperSocket, "kill-server")
 		os.RemoveAll(dir)
 	})
 	out, err := tmux("-f", "/dev/null", "new-session", "-d", "-s", "work")
+	require.NoError(t, err, "%s", out)
+	out, err = tmux("-L", keeperSocket, "-f", "/dev/null", "new-session", "-d", "-s", "other")
 	require.NoError(t, err, "%s", out)
 	return dir, tmux
 }
@@ -48,7 +52,7 @@ func line(t *testing.T, path, tmpdir string, argv []string) string {
 	return string(out)
 }
 
-// served checks that every command of a host reaches the server on the default socket, though the tmux on the
+// served checks that every command of a host reaches the server of its socket, though the tmux on the
 // PATH cannot. program is in the command of the anchor window.
 func served(t *testing.T, dir, program string, tmux func(args ...string) (string, error)) {
 	t.Helper()
@@ -69,7 +73,7 @@ func served(t *testing.T, dir, program string, tmux func(args ...string) (string
 		"the mirror speaks control mode with the server")
 
 	line(t, path, dir, (&host{cfg: cfg}).Command())
-	anchor, err := tmux("list-panes", "-t", "=gmux", "-F", "#{pane_start_command}")
+	anchor, err := tmux("-L", keeperSocket, "list-panes", "-t", "=gmux", "-F", "#{pane_start_command}")
 	require.NoError(t, err, "the keeper made its session: %s", anchor)
 	assert.Contains(t, anchor, program+" wait-for gmux-anchor")
 	names, err = m.Sessions("far")
@@ -77,7 +81,7 @@ func served(t *testing.T, dir, program string, tmux func(args ...string) (string
 	assert.Equal(t, []string{"work"}, names, "gmux's own session is not a user's")
 
 	require.NoError(t, unanchor(cfg, "", sessionsWait))
-	out, err := tmux("has-session", "-t", "=gmux")
+	out, err := tmux("-L", keeperSocket, "has-session", "-t", "=gmux")
 	require.Error(t, err, "the session with only its anchor window is gone: %s", out)
 	_, err = tmux("has-session", "-t", "=work")
 	require.NoError(t, err)
@@ -115,7 +119,27 @@ func TestAHostNobodyDescribedSpeaksWithAServerWhoseFileIsGone(t *testing.T) {
 			out, err := cmd.CombinedOutput()
 			return strings.TrimSpace(string(out)), err
 		}
-		t.Cleanup(func() { _, _ = tmux("kill-server") })
+		t.Cleanup(func() {
+			_, _ = tmux("kill-server")
+			_, _ = tmux("-L", keeperSocket, "kill-server")
+		})
 		served(t, dir, "/exe", tmux)
+	})
+}
+
+func TestASessionAnEarlierKeeperLeftOnTheDefaultSocketStaysThere(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		dir, tmux := defaultServer(t, bin)
+		out, err := tmux("new-session", "-d", "-s", "gmux", "-n", "kept")
+		require.NoError(t, err, "%s", out)
+		path, _ := farPath(t, nil)
+		require.NoError(t, os.Symlink(bin, filepath.Join(path, "tmux")))
+
+		cfg := Host{Name: "far", Kind: "local"}
+		line(t, path, dir, (&host{cfg: cfg}).Command())
+		out, err = tmux("-L", keeperSocket, "has-session", "-t", "=gmux")
+		require.Error(t, err, "the keeper made no second session: %s", out)
+		windows := line(t, path, dir, autoWindows("gmux"))
+		assert.Equal(t, 1, strings.Count(windows, "\n"), "the keeper took the session it had: %q", windows)
 	})
 }
