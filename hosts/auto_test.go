@@ -34,7 +34,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 // farGmux is a gmux with sessions of a user, and farTmux a tmux with gmux's own session and some of a user.
 const (
 	farGmux = `case "$*" in "session list --names") echo work; echo both;; esac`
-	farTmux = `case "$1" in list-sessions) echo gmux; echo both; echo logs;; has-session) exit 1;; -V) echo tmux 3.4;; esac`
+	farTmux = `case "$*" in list-sessions*) echo gmux; echo both; echo logs;; *has-session*) exit 1;; -V) echo tmux 3.4;; esac`
 )
 
 // outsideBinDirs keeps the machine-wide directories a line searches for a
@@ -124,18 +124,18 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 	assert.Equal(t, "tmux -u -C attach-session -t =it's", last(runs(t, both, said, mirror("it's"))), "a name reaches the host whole")
 
 	kept, said := farPath(t, map[string]string{"gmux": farGmux, "tmux": "exit 0"})
-	assert.Equal(t, "tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor", last(runs(t, kept, said, keeper)),
+	assert.Equal(t, "tmux -L default -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor", last(runs(t, kept, said, keeper)),
 		"tmux keeps the programs an earlier keeper left in it")
 
 	onlyTmux, said := farPath(t, map[string]string{"tmux": farTmux})
-	assert.Equal(t, []string{"tmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor"}, runs(t, onlyTmux, said, keeper))
+	assert.Equal(t, "tmux -L gmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor", last(runs(t, onlyTmux, said, keeper)))
 	assert.Equal(t, []string{"tmux -u -C attach-session -t =logs"}, runs(t, onlyTmux, said, mirror("logs")))
 }
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe(),
-		"windows": autoWindows("gmux"), "unanchor": autoUnanchor("=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
+		"keeper": autoKeeper("gmux"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
+		"windows": autoWindows("gmux"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
 	}
 	for name, argv := range lines {
 		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)
