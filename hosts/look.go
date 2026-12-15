@@ -34,6 +34,7 @@ func (m *Manager) lookHost(name string) (Host, error) {
 			return Host{}, err
 		}
 	}
+	cfg.gate = m.gate(cfg)
 	return m.mastered(cfg), nil
 }
 
@@ -44,6 +45,16 @@ func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceErr
 
 // once runs one argv on a host, and waits at most wait for it.
 func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
+	if cfg.gate != nil {
+		// One sign-in to a host at a time: a look beside a link that signs in asks the user a second time.
+		turn, cancel := context.WithTimeout(context.Background(), wait)
+		leave := cfg.gate.Enter(turn)
+		cancel()
+		if leave == nil {
+			return "", &link.OnceError{Failure: link.Network, Status: -1, Message: signInWait}
+		}
+		defer leave()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
 	t := cfg.Transport()
@@ -79,8 +90,11 @@ func noServer(stderr string) bool {
 // Sessions lists the sessions on a host, those of its gmux and those of its tmux.
 func (m *Manager) Sessions(name string) ([]string, error) { return m.sessions(name, false) }
 
+// signInWait is the message of a look that never got its turn: a link signs in to the host, and may wait for the user.
+const signInWait = "a link signs in to the host: answer it in a pane of the host"
+
 // errSignIn is the answer to a look nobody asked for while a link signs in to the host.
-var errSignIn = errors.New("a link signs in to the host")
+var errSignIn = errors.New(signInWait)
 
 // sessions is Sessions. A look nobody asked for asks the user for nothing: it uses no key that waits for a touch.
 // It gives way to a link that signs in to the host.
@@ -89,20 +103,12 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if unasked {
-		cfg.unasked = true
-		if gate := m.gate(cfg); gate != nil {
-			ctx, cancel := context.WithTimeout(context.Background(), sessionsWait)
-			leave := gate.Enter(ctx)
-			cancel()
-			if leave == nil {
-				return nil, errSignIn
-			}
-			defer leave()
-		}
-	}
+	cfg.unasked = unasked
 	if cfg.auto() {
 		out, failed := once(cfg, sessionsWait, autoSessions())
+		if unasked && failed != nil && failed.Message == signInWait {
+			return nil, errSignIn
+		}
 		// A tmux with no server has no sessions, and the gmux there listed its own before it.
 		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
@@ -119,6 +125,9 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
+	}
+	if unasked && failed != nil && failed.Message == signInWait {
+		return nil, errSignIn
 	}
 	if failed != nil {
 		return nil, lookError(name, failed)

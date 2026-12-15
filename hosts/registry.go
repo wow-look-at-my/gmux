@@ -44,6 +44,8 @@ type Host struct {
 	controlDir string
 	// unasked is set for a look nobody asked for. Such a look signs in with no key that waits for a touch.
 	unasked bool
+	// gate is the gate of the host's ssh destination, for a one-shot command. The manager sets it.
+	gate *link.Gate
 }
 
 // Transport is how a link reaches the host.

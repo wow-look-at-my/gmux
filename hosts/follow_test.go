@@ -132,6 +132,36 @@ func TestALookNobodyAskedForGivesWayToASignIn(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins())
 }
 
+func TestALookTheUserAskedForWaitsForASignInToo(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	cfg, err := manager.find("t")
+	require.NoError(t, err)
+	leave := manager.gate(cfg).Enter(context.Background())
+	require.NotNil(t, leave)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := manager.Sessions("t")
+		done <- err
+	}()
+	select {
+	case <-done:
+		t.Fatal("the look did not wait for the sign-in")
+	case <-time.After(300 * time.Millisecond):
+	}
+	assert.Zero(t, sshd.Logins(), "the look signed in beside the link")
+	leave()
+	select {
+	case err := <-done:
+		require.NoError(t, err)
+	case <-time.After(wait):
+		t.Fatal("the look never ran after the sign-in")
+	}
+	assert.Equal(t, 1, sshd.Logins())
+}
+
 func TestAHostOfAnSSHCommandIsReachedTheWayTheCommandReachedIt(t *testing.T) {
 	sshd := sshtest.Start(t)
 	config := sshd.Config()
