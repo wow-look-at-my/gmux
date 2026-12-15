@@ -27,6 +27,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `keys/` — tml input values back into the bytes a program reads.
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
 - `stats/` — the host readings as the bar writes them.
+- `prs/` — the pull request of the branch a directory has checked out: the files of the checkout, one question to GitHub through `gh`, the answers it keeps.
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
@@ -59,6 +60,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
 - Every cell of a bar has a `tooltip`.
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
+- A cell of the information row has a column of its own: in `infoColumns` of `screen.tml`, in the columns `Client.Props` writes, and in `collapse`.
+- Only `prs.Tracker` asks GitHub about pull requests: one question for every checkout that is due, while a client looks or a listing asks (`Server.watchPRs`). `Tracker.Watch` never waits for the answer. No test asks GitHub: a test server sets `NoPRs`, and `dats/with-socket.sh` sets `GMUX_PRS=off`.
 - The detail view of the host (`ui/statsbox.go`) is not an overlay: the keys stay with the pane.
 - A pointer move inside one element asks tml for no frame. A move that changes what the element draws sends `frameMsg`.
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.

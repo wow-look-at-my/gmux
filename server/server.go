@@ -66,7 +66,7 @@ type Server struct {
 	stats *stats.Sampler
 	// prs is the pull requests of the checkouts the panes are in. It is nil on a server that asks GitHub nothing.
 	prs *prs.Tracker
-	ln    *net.UnixListener
+	ln  *net.UnixListener
 
 	mu       sync.Mutex
 	attached map[int]*attachment

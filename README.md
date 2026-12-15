@@ -41,7 +41,7 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 
 ## The bars
 
-A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
+A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock.
 
 Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 
@@ -79,6 +79,12 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.
 - A narrower pane rewraps its text, and a wider one joins the lines again.
+
+## The pull request of a branch
+
+A pane in a git checkout shows the pull request of its branch on the information row: `#53 ✓` when its checks passed, `✗` when one failed, `…` while they run. "approved" or "changes" follows when a review decided. A merged or closed one says so. Click the cell to copy its link, and `gmux pane list` prints the same.
+
+gmux reads the branch from the files of the checkout and asks GitHub through `gh`, so `gh` has to be installed and signed in. A pane on another host shows none. `GMUX_PRS=off`, set before the server starts, keeps gmux from asking.
 
 ## Stopped panes
 
@@ -143,7 +149,7 @@ gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
 gmux session new -d -s wide -x 160 -y 48   # a detached session at a size of your own
-gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size
+gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size, pull request
 gmux pane list --json               # the same for a script, as session list --json
 gmux pane capture -t build:2        # the pane in focus of window 2
 gmux pane capture -t %7 --all       # pane 7, with all the text above its screen

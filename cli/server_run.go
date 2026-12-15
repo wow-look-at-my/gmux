@@ -39,7 +39,7 @@ var serverRunCmd = &cobra.Command{
 		}
 		srv := server.New(server.Options{
 			Socket: path, NoStats: serverRunFlags.noStats, HostsFile: hosts.DefaultFile(), Version: Version,
-			NoPRs: os.Getenv(PRsEnv) == "off",
+			NoPRs:     os.Getenv(PRsEnv) == "off",
 			SSHConfig: hosts.DefaultSSHConfig(), StateFile: server.StatePath(path), Logf: logger.Printf,
 			Mux: mux.Config{Term: term, Terminfo: entries, Idle: idle},
 		})
