@@ -76,10 +76,7 @@ func noServer(stderr string) bool {
 		strings.Contains(stderr, "error connecting to") && strings.Contains(stderr, "No such file or directory")
 }
 
-// Sessions lists the sessions on a host, those of its gmux and those of its
-// tmux, but for the gmux keeps its own programs in. It asks once through the
-// host's transport, starts no keeper and makes no session there. A host that
-// runs no server has none.
+// Sessions lists the sessions on a host, those of its gmux and those of its tmux.
 func (m *Manager) Sessions(name string) ([]string, error) { return m.sessions(name, false) }
 
 // errSignIn is the answer to a look nobody asked for while a link signs in to the host.
