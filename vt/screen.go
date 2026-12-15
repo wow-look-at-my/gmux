@@ -103,6 +103,10 @@ type Screen struct {
 	progress   Progress
 	onProgress func(Progress)
 	onNotify   func(title, body string)
+	// statuses are the records of the program status protocol by id, and status is the one that stands for them.
+	statuses map[string]Status
+	status   Status
+	onStatus func(Status)
 
 	gfx      graphics
 	identity string

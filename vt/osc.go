@@ -62,6 +62,8 @@ func (s *Screen) dispatchOSC() {
 		s.shellMark(string(data))
 	case 777:
 		s.desktopNotify(string(data))
+	case statusCode:
+		s.programStatus(string(data))
 	}
 }
 

@@ -258,6 +258,9 @@ func (m *Mux) Refresh() {
 			if p.Refresh() {
 				changed.Add(e.s)
 			}
+			if p.settle(m.now(), p.commandName()) {
+				changed.Add(e.s)
+			}
 		}
 	}
 

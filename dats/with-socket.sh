@@ -13,6 +13,8 @@ export XDG_STATE_HOME="$work/state"
 export XDG_CACHE_HOME="$work/cache"
 export SHELL=/bin/sh
 export PS1='$ '
+# No test asks GitHub anything: fakegh turns the question on, with a gh of its own.
+export GMUX_PRS=off
 unset GMUX
 
 gmux() { "$work/gmux" "$@"; }
@@ -64,6 +66,19 @@ farhost() {
 	PATH="$work/bin:$PATH"
 	export PATH
 	gmux host add "$1" --local >/dev/null
+}
+
+# fakegh puts a gh on the PATH that answers every question with the answer the Go tests read. It makes $work/app a
+# checkout of a branch of the first repository in that answer. No git runs, and nothing leaves this machine.
+fakegh() {
+	mkdir -p "$work/bin" "$work/app/.git"
+	printf '#!/bin/sh\ncat "%s"\n' "$(pwd)/prs/testdata/reply.json" >"$work/bin/gh"
+	chmod +x "$work/bin/gh"
+	printf 'ref: refs/heads/feat\n' >"$work/app/.git/HEAD"
+	printf '[remote "origin"]\n\turl = git@github.com:acme/app.git\n' >"$work/app/.git/config"
+	PATH="$work/bin:$PATH"
+	export PATH
+	unset GMUX_PRS
 }
 
 # tmuxhost registers a host reached through a tmux server of its own on this machine.

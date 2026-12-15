@@ -152,7 +152,13 @@ func (c *Client) key(p *tml.Program, key tml.Key) bool {
 	if c.pageKey(pane, name) {
 		return true
 	}
-	if !c.typeKey(pane, key) && !hadPrefix {
+	status, _ := pane.Status()
+	changed := c.typeKey(pane, key)
+	if status.Waits() && answers(status, name) {
+		c.answered(pane)
+		return true
+	}
+	if !changed && !hadPrefix {
 		// A typed key changes nothing the client draws. What the program answers is pane output, with a frame of its own.
 		p.Unchanged()
 	}

@@ -2,13 +2,13 @@
 <Theme xmlns="urn:tml:v1" name="gmux">
 	<Color name="bar" for="the surface of the two bars" light="#e6e9ef" dark="#1f2335"/>
 	<Color name="barText" for="text on a bar and in a menu" light="#4c4f69" dark="#a9b1d6"/>
-	<Color name="dim" for="a label the eye can pass over" light="#8c8fa1" dark="#565f89"/>
-	<Color name="accent" for="the tab of the window on screen, the marked item of a menu, and the CPU graph" light="#1e66f5" dark="#7aa2f7"/>
+	<Color name="dim" for="a label the eye can pass over, and a pull request that was closed" light="#8c8fa1" dark="#565f89"/>
+	<Color name="accent" for="the tab of the window on screen, the marked item of a menu, the CPU graph, and a pull request that was merged" light="#1e66f5" dark="#7aa2f7"/>
 	<Color name="accentText" for="text on a surface filled with the accent, the session chip or the mode chip" light="#eff1f5" dark="#15161e"/>
 	<Color name="hover" for="the bar element under the pointer" light="#ccd0da" dark="#3b4261"/>
-	<Color name="alert" for="a window, a session or a host that rang for the user, the cell that counts them, a close button under the pointer, and a command that failed" light="#d20f39" dark="#f7768e"/>
-	<Color name="good" for="the cell of each session on the group row, a note that something worked, and a command that did" light="#40a02b" dark="#9ece6a"/>
-	<Color name="warm" for="a window, a session or a host with new output, a tab that is dragged, and the mode chip" light="#df8e1d" dark="#e0af68"/>
+	<Color name="alert" for="a window, a session or a host that rang or holds a program that stopped, the cell that counts them, a close button under the pointer, a command that failed, and a pull request whose checks failed" light="#d20f39" dark="#f7768e"/>
+	<Color name="good" for="the cell of each session on the group row, a note that something worked, a command that did, and a pull request whose checks passed" light="#40a02b" dark="#9ece6a"/>
+	<Color name="warm" for="a window, a session or a host with new output or a program that works, a tab that is dragged, the mode chip, and a pull request whose checks run" light="#df8e1d" dark="#e0af68"/>
 	<Color name="menu" for="the surface of a menu, the prompt, the help and the window row" light="#dce0e8" dark="#292e42"/>
 	<Color name="paneLine" for="the line between a pair of panes, and the scrollbar of a pane out of focus" value="8"/>
 	<Color name="paneLineActive" for="the lines around the pane in focus, and its scrollbar" value="12"/>
@@ -59,6 +59,12 @@
 	<Style name="chip.group.held" extends="chip.group.drop"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
+	<!-- The pull request of the branch the pane is on: by its checks while it is open, then by its end. -->
+	<Style name="chip.pull.passed" extends="chip" fg="{theme.good}"/>
+	<Style name="chip.pull.failed" extends="chip" fg="{theme.alert}" bold="true"/>
+	<Style name="chip.pull.running" extends="chip" fg="{theme.warm}"/>
+	<Style name="chip.pull.merged" extends="chip" fg="{theme.accent}"/>
+	<Style name="chip.pull.closed" extends="chip" fg="{theme.dim}"/>
 	<Style name="chip.linkDown" extends="chip" fg="{theme.warm}" bold="true"/>
 	<Style name="chip.linkAsk" extends="chip" fg="{theme.alert}" bold="true"/>
 

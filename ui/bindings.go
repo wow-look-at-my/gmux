@@ -44,7 +44,7 @@ var bindings = []binding{
 	{key: "N", action: "step-tab:1", help: "next tab inside this pane", repeat: true},
 	{key: "P", action: "step-tab:-1", help: "previous tab inside this pane", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
-	{key: "a", action: actAlerts, help: "the next window that rang, in any session", repeat: true},
+	{key: "a", action: actAlerts, help: "the next pane that stopped or rang, in any session", repeat: true},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
 	{key: "&", action: "kill-window", help: "close window"},
@@ -81,6 +81,11 @@ var bindings = []binding{
 	{key: "shift+up", action: "prompt:-1", help: "previous prompt, in a shell that marks them", repeat: true},
 	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
 	{key: "y", action: "copy-output", help: "copy the last command's output"},
+	{key: "q", action: "skip-waiting", help: "later: this pane to the back of that list, on to the next"},
+	{key: "Q", action: "done-waiting", help: "done: this pane off that list, on to the next"},
+	{key: "e", action: "snooze-menu", help: "snooze: keep this pane off that list for a while"},
+	{key: "W", action: "waiting", help: "list of the stopped panes"},
+	{key: "A", action: "auto-next", help: "after an answer, go on to the next stopped pane"},
 	{key: "s", action: "sessions", help: "sessions"},
 	{key: "H", action: "hosts", help: "hosts"},
 	{key: "$", action: "rename-session", help: "rename session"},
@@ -140,12 +145,7 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.LastWindow(s)
 	case actAlerts:
 		if !c.nextAlert() {
-			c.say(p, "No window asks for you")
-		}
-	case actShowWindow:
-		id, index, _ := strings.Cut(arg, ":")
-		if to := c.sessionByID(number(id)); to != nil {
-			c.showWindow(to, number(index))
+			c.say(p, "No pane is stopped")
 		}
 	case "kill-window", "really-kill-window":
 		index := c.activeWindow()
@@ -210,7 +210,7 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillPane(s)
 	default:
-		if !c.actTab(p, name, arg, where) {
+		if !c.actTab(p, name, arg, where) && !c.actWaiting(p, name, arg, where) {
 			c.actClient(p, name, arg, where)
 		}
 	}
@@ -258,6 +258,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			p.Copy(dir)
 			c.say(p, "copied "+shortDir(dir))
 		}
+	case "copy-pull":
+		c.copyPull(p)
 	case "main-menu":
 		c.mainMenu(p, where)
 	case "sessions":

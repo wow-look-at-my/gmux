@@ -53,6 +53,9 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 	if s.stats != nil {
 		options.Stats = s.stats
 	}
+	if s.prs != nil {
+		options.PRs = s.prs
+	}
 	client, err := ui.New(options)
 	if err != nil {
 		fail(err)

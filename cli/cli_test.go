@@ -65,7 +65,7 @@ func newHarness(t *testing.T) *harness {
 			return nil
 		}
 		h.srv = server.New(server.Options{
-			Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: h.version,
+			Socket: socket, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}, Exec: h.exec, Version: h.version,
 		})
 		if err := h.srv.Listen(); err != nil {
 			return err

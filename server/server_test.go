@@ -23,7 +23,7 @@ func startServer(t *testing.T) (*Server, string) {
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	path := filepath.Join(dir, "nested", "s.sock")
-	srv := New(Options{Socket: path, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}})
+	srv := New(Options{Socket: path, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}})
 	require.NoError(t, srv.Listen())
 	go srv.Serve()
 	t.Cleanup(srv.Close)
@@ -99,7 +99,7 @@ func TestKeyNames(t *testing.T) {
 
 func TestASecondServerOnASocketIsRefused(t *testing.T) {
 	_, path := startServer(t)
-	second := New(Options{Socket: path, NoStats: true})
+	second := New(Options{Socket: path, NoStats: true, NoPRs: true})
 	require.ErrorIs(t, second.Listen(), ErrRunning)
 }
 
@@ -112,13 +112,13 @@ func TestASocketNobodyAnswersIsReplaced(t *testing.T) {
 	_, err := os.Stat(path)
 	require.NoError(t, err)
 
-	second := New(Options{Socket: path, NoStats: true})
+	second := New(Options{Socket: path, NoStats: true, NoPRs: true})
 	require.NoError(t, second.Listen())
 	second.Close()
 }
 
 func TestListenReportsADirectoryItCannotMake(t *testing.T) {
-	srv := New(Options{Socket: "/proc/nope/s.sock", NoStats: true})
+	srv := New(Options{Socket: "/proc/nope/s.sock", NoStats: true, NoPRs: true})
 	require.ErrorContains(t, srv.Listen(), "cannot create")
 }
 

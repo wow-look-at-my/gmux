@@ -10,6 +10,7 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/prs"
 	"github.com/wow-look-at-my/go-tmux/stats"
 	"github.com/wow-look-at-my/tml"
 	"github.com/wow-look-at-my/tml/widget"
@@ -35,6 +36,11 @@ type Stats interface {
 	Detail() []stats.Row
 }
 
+// PRs is where a client reads the pull request of a directory's branch from.
+type PRs interface {
+	For(dir string) (prs.PR, bool)
+}
+
 // Options are what a client is built from.
 type Options struct {
 	Mux     *mux.Mux
@@ -43,6 +49,8 @@ type Options struct {
 	ID int
 	// Stats is nil on a host that offers none.
 	Stats Stats
+	// PRs is nil on a server that asks GitHub nothing.
+	PRs PRs
 	// Hosts is nil on a server that reaches no other host.
 	Hosts Hosts
 	// StopServer ends the server, and with it every session. keepRemote leaves the programs on other hosts running.
@@ -77,6 +85,7 @@ type Client struct {
 	session *mux.Session
 	id      int
 	stats   Stats
+	prs     PRs
 	hosts   Hosts
 	now     func() time.Time
 	view    *tml.View
@@ -126,6 +135,8 @@ type Client struct {
 	// statsOpen is set while the host's readings show in detail over the window.
 	statsOpen bool
 	longClock bool
+	// autoNext is set while an answer to a pane that waits takes the client on to the next such pane.
+	autoNext bool
 	// clip is the text copied last, which the middle button pastes.
 	clip string
 	// clipAsks are the questions about the clipboard that the terminal was asked for a pane, oldest first.
@@ -142,7 +153,7 @@ type Client struct {
 // New loads the view for a client of a session.
 func New(opts Options) (*Client, error) {
 	c := &Client{
-		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, hosts: opts.Hosts, now: opts.Now,
+		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, prs: opts.PRs, hosts: opts.Hosts, now: opts.Now,
 		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer,
 		// The program asks for these key reports as it takes the terminal.
 		out:  outer{keyboard: keys.Outer(0)},
