@@ -21,33 +21,9 @@ func (h *host) changed(s link.State) {
 	if !s.Prompt {
 		h.promptAt = time.Time{}
 	}
-	cameUp := s.Phase == link.Up && h.state.Phase != link.Up
 	h.state = s
 	h.mu.Unlock()
 	h.poke()
-	if cameUp {
-		go h.m.resume(h)
-	}
-}
-
-// resume starts the other links to the host of a link that came up, where they wait after a sign-in that got no
-// answer. The user signed in, and a control master carries them now where ssh keeps one.
-func (m *Manager) resume(up *host) {
-	gate := m.gate(up.cfg)
-	if gate == nil {
-		return
-	}
-	m.mu.Lock()
-	others := append([]*host(nil), m.mirrors...)
-	for _, h := range m.hosts {
-		others = append(others, h)
-	}
-	m.mu.Unlock()
-	for _, h := range others {
-		if h != up && m.gate(h.cfg) == gate {
-			h.link.Resume()
-		}
-	}
 }
 
 // drew asks the panes of the host for a frame: the console drew something.

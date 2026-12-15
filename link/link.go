@@ -71,10 +71,15 @@ type Options struct {
 	Patience time.Duration
 	// Gate, when set, lets one link at a time sign in to the host.
 	Gate *Gate
+	// SignInRest is how long an ssh that signs in by itself waits after a sign-in that may have asked the user.
+	SignInRest time.Duration
 }
 
 // DefaultRetry is the time between starts when Options.Retry is zero.
 const DefaultRetry = 3 * time.Second
+
+// DefaultSignInRest is the rest when Options.SignInRest is zero.
+const DefaultSignInRest = time.Minute
 
 // DefaultPatience is how long a silent transport may run when Options.Patience is zero.
 const DefaultPatience = 20 * time.Second
@@ -109,6 +114,12 @@ func New(o Options) *Link {
 	if o.Patience <= 0 {
 		o.Patience = DefaultPatience
 	}
+	if o.SignInRest <= 0 {
+		o.SignInRest = DefaultSignInRest
+	}
+	if o.Gate == nil {
+		o.Gate = NewGate()
+	}
 	l := &Link{o: o, state: State{Phase: Idle, Since: time.Now()}, awaitExit: awaitExit}
 	l.console = newConsole(l)
 	return l
@@ -124,15 +135,10 @@ func (l *Link) Connect() {
 	switch l.state.Phase {
 	case Idle, Retrying:
 		l.startLocked()
-	}
-}
-
-// Resume starts a link that stopped after a sign-in got no answer. A link the user stopped stays stopped.
-func (l *Link) Resume() {
-	l.mu.Lock()
-	defer l.unlock()
-	if !l.closed && l.state.Phase == Idle && l.state.Failure != None {
-		l.startLocked()
+	case Connecting:
+		if l.cur != nil {
+			l.cur.hurry()
+		}
 	}
 }
 
@@ -213,7 +219,7 @@ func (l *Link) startLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{
 		link: l, prev: l.last, ctx: ctx, cancel: cancel,
-		finished: make(chan struct{}), inSignal: make(chan struct{}, 1),
+		finished: make(chan struct{}), inSignal: make(chan struct{}, 1), hurried: make(chan struct{}),
 	}
 	l.cur, l.last = a, a
 	l.setLocked(s)
@@ -240,26 +246,14 @@ func (l *Link) stopRetryLocked() {
 }
 
 // finish reports how an attempt ended, unless the link has moved on from it, and arms the retry. Every failure
-// class retries. Only Disconnect stops a link, and a prompt of the next attempt waits for the user. A sign-in the
-// link waited with. That ended with no word of the network is the exception: the link stops until Connect or
-// Resume.
+// class retries. Only Disconnect stops a link, and a prompt of the next attempt waits for the user.
 func (l *Link) finish(a *attempt, failure Failure, message string) {
 	l.mu.Lock()
+	defer l.unlock()
 	if l.closed || l.cur != a {
-		l.mu.Unlock()
 		return
 	}
 	l.cur = nil
-	if a.waited && !a.up && failure != Network {
-		// The sign-in asked the user and got no answer. Each new try asks again, so the next one is the user's.
-		l.stopRetryLocked()
-		l.setLocked(State{Phase: Idle, Failure: failure, Message: signInEndedMessage, Since: l.state.Since, EverUp: l.state.EverUp})
-		l.unlock()
-		l.console.separate()
-		l.console.write([]byte(signInEnded + "\r\n"))
-		return
-	}
-	defer l.unlock()
 	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
 	if !a.up {
 		// The link was down before this attempt too.
@@ -342,10 +336,11 @@ func (l *Link) input(b []byte) {
 		l.mu.Unlock()
 		return
 	}
-	stopped := l.state.Phase == Idle
+	// Enter also starts a sign-in that rests.
+	asks := l.state.Phase == Idle || l.state.Phase == Connecting
 	l.mu.Unlock()
 	for _, c := range b {
-		if stopped && (c == '\r' || c == '\n') {
+		if asks && (c == '\r' || c == '\n') {
 			l.Connect()
 			return
 		}

@@ -176,7 +176,7 @@ func TestAMasterStaysWhileItsHostIsOutOfReach(t *testing.T) {
 	shows(t, p, "back")
 }
 
-func TestLinksThatWaitAfterASignInComeBackWithTheFirstThatIsUp(t *testing.T) {
+func TestLinksToOneHostShareTheRestAfterASignIn(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
 	userSession(t, srv)
@@ -188,35 +188,27 @@ func TestLinksThatWaitAfterASignInComeBackWithTheFirstThatIsUp(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(play), 0o700))
 	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, o *Options) {
 		h.SSH = append([]string{"sh", path}, h.SSH[1:]...)
-		o.Patience = 50 * time.Millisecond
+		o.Patience, o.SignInRest = 50*time.Millisecond, 2*time.Second
 	})
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo kept; exec cat")
 	s, err := manager.Mirror(m, "t", "work")
 	require.NoError(t, err)
-	waiting := func() bool {
-		for _, status := range manager.Status() {
-			if !strings.Contains(status.Message, "Enter tries again") {
-				return false
-			}
-		}
-		return p.Info().Link == mux.LinkWaiting
-	}
 	tries := func() int {
 		data, _ := os.ReadFile(filepath.Join(dir, "starts"))
 		return strings.Count(string(data), "\n")
 	}
-	// Each link signs in one time: the keeper, then the mirror.
-	require.Eventually(t, func() bool { return tries() == 2 && waiting() }, wait, tick,
-		"the links never stopped for the user")
-	require.Never(t, func() bool { return tries() != 2 }, time.Second, tick, "a link signed in again with nobody asking")
+	// The keeper and the mirror share the rest: one sign-in, then none while it lasts.
+	require.Eventually(t, func() bool { return tries() == 1 }, wait, tick, "no link signed in")
+	require.Never(t, func() bool { return tries() > 1 }, 1500*time.Millisecond, tick,
+		"a second sign-in started inside the rest of the first")
+	require.Eventually(t, func() bool { return tries() >= 2 }, wait, tick, "the links stopped trying")
 	assert.Zero(t, sshd.Logins())
 
-	// The user tries the keeper again, and the sign-in works. The mirror follows with no word from the user.
+	// The sign-in works at last, and both links come up with no word from the user.
 	require.NoError(t, os.WriteFile(answered, nil, 0o600))
-	require.NoError(t, manager.Connect("t"))
 	shows(t, p, "kept")
-	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never came back")
+	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never came up")
 }
 
 // silence stops the test's tmux server, so that tmux gives no answer while ssh still works. It returns the function

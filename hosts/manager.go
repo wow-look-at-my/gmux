@@ -32,6 +32,8 @@ type Options struct {
 	Scrollback int
 	// Retry and Patience go to each link. Zero is the link's default.
 	Retry, Patience time.Duration
+	// SignInRest goes to each link. Zero is the link's default.
+	SignInRest time.Duration
 	// Logf receives what the manager has to say. Nil discards it.
 	Logf func(format string, args ...any)
 	// SSHConfig is the ssh config file whose hosts a user can pick from. Empty reads none.

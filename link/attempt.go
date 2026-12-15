@@ -50,6 +50,57 @@ type attempt struct {
 	inMu     sync.Mutex
 	in       []byte
 	inSignal chan struct{}
+
+	// hurried is closed once.
+	hurried   chan struct{}
+	hurryOnce sync.Once
+}
+
+// hurry ends the rest before a sign-in.
+func (a *attempt) hurry() { a.hurryOnce.Do(func() { close(a.hurried) }) }
+
+// restNotice is what the console says while a sign-in rests.
+const restNotice = "gmux: the last sign-in may have asked for a touch, so the next one waits. Enter starts it now."
+
+// rested waits out the rest of the gate before an ssh that signs in by itself. An ssh that a control master
+// carries asks the user for nothing and does not wait. rested reports false when the attempt was stopped.
+func (a *attempt) rested() bool {
+	l := a.link
+	t := l.o.Transport
+	wait := l.o.Gate.resting()
+	if t.Kind != "ssh" || wait <= 0 {
+		return true
+	}
+	ctx, cancel := context.WithTimeout(a.ctx, masterCheckWait)
+	runs := t.MasterRuns(ctx)
+	cancel()
+	if runs {
+		return true
+	}
+	l.console.separate()
+	l.console.write([]byte(restNotice + "\r\n"))
+	select {
+	case <-time.After(wait):
+	case <-a.hurried:
+	case <-a.ctx.Done():
+		return false
+	}
+	return true
+}
+
+// rest starts the rest of the gate after an ssh whose sign-in may have asked the user. The link waited with it,
+// or it ended refused, or it ended with no word.
+func (a *attempt) rest(failure Failure) {
+	l := a.link
+	if l.o.Transport.Kind != "ssh" {
+		return
+	}
+	l.mu.Lock()
+	asked := !a.up && (a.waited || failure == Auth || failure == Unknown && !a.wrote)
+	l.mu.Unlock()
+	if asked {
+		l.o.Gate.rest(l.o.SignInRest)
+	}
 }
 
 // run waits for the attempt before, runs the transport, and reports how it ended.
@@ -67,6 +118,9 @@ func (a *attempt) run() {
 		return
 	}
 	failure, message := a.connect()
+	if a.ctx.Err() == nil {
+		a.rest(failure)
+	}
 	a.link.finish(a, failure, message)
 }
 
@@ -77,12 +131,13 @@ func (a *attempt) connect() (Failure, string) {
 	if len(argv) == 0 {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
-	leave := func() {}
-	if l.o.Gate != nil {
-		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
-			return None, ""
-		}
-		defer leave()
+	leave := l.o.Gate.Enter(a.ctx)
+	if leave == nil {
+		return None, ""
+	}
+	defer leave()
+	if !a.rested() {
+		return None, ""
 	}
 	l.console.separate()
 	p, err := start(argv, l.awaitExit)
@@ -108,6 +163,8 @@ func (a *attempt) connect() (Failure, string) {
 	runDone := make(chan error, 1)
 	go func() {
 		runDone <- l.o.Driver.Run(dctx, p.in, p.stdin, func() {
+			// The others to this host wait a rest after a sign-in the user answered, or ride its master.
+			a.rest(None)
 			l.up(a)
 			leave()
 		})
@@ -215,10 +272,6 @@ const (
 		"or for a touch of a security key. Ctrl-C ends it."
 	// signInMessage is the state's line for the same.
 	signInMessage = "ssh has not answered: it may wait for a security key"
-	// signInEnded is what the console says once such an ssh ended and the link waits for the user.
-	signInEnded = "gmux: the sign-in ended with no answer. Enter tries again."
-	// signInEndedMessage is the state's line for the same.
-	signInEndedMessage = "the sign-in ended with no answer: Enter tries again"
 )
 
 // signsIn reports whether the silent transport of an attempt is an ssh that makes a connection of its own. No

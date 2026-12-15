@@ -41,37 +41,41 @@ func TestASilentSSHThatSignsInIsNotEnded(t *testing.T) {
 	assert.Equal(t, pid, r.link.pid())
 	assert.Equal(t, 1, starts(dir))
 
-	// Ctrl-C in the console ends ssh, and the next try is the user's.
+	// Ctrl-C in the console ends ssh, and the link tries again.
 	r.link.Console().Input([]byte{3})
-	r.waitFor("stopped", func(s State) bool { return s.Phase == Idle && s.Failure != None })
-	assert.Equal(t, 1, starts(dir))
+	r.waitFor("retrying", phase(Retrying))
 }
 
-// stoppedAfterSignIn is a link that waits for the user after a sign-in that got no answer.
-func stoppedAfterSignIn(s State) bool { return s.Phase == Idle && s.Failure != None }
-
-func TestASignInThatEndsWithNoAnswerWaitsForTheUser(t *testing.T) {
+func TestASignInThatEndedRestsBeforeTheNext(t *testing.T) {
 	dir := t.TempDir()
 	r := sshRig(t, "255", dir, "0.3")
+	r.link.o.SignInRest = 1500 * time.Millisecond
 	r.link.Connect()
-	r.waitFor("stopped", stoppedAfterSignIn)
-	assert.Equal(t, signInEndedMessage, r.link.State().Message)
-	assert.Contains(t, r.link.Console().Text(), "Enter tries again")
-	require.Never(t, func() bool { return starts(dir) > 1 }, 500*time.Millisecond, tick,
-		"the link started a sign-in nobody asked for")
+	r.waitFor("retrying", phase(Retrying))
+	ended := time.Now()
 
-	// Enter in the console is the user's next try.
+	// The link tries again by itself, and its next sign-in starts only after the rest.
+	require.Eventually(t, func() bool { return r.count(phase(Connecting)) == 2 }, wait, tick, "the link stopped trying")
+	require.Never(t, func() bool { return starts(dir) > 1 }, time.Second, tick, "a new sign-in started inside the rest")
+	assert.Contains(t, r.link.Console().Text(), "Enter starts it")
+	require.Eventually(t, func() bool { return starts(dir) == 2 }, wait, tick, "the link never signed in again")
+	assert.GreaterOrEqual(t, time.Since(ended), 1400*time.Millisecond)
+
+	// Enter in the console starts a sign-in that rests.
+	require.Eventually(t, func() bool { return r.count(phase(Connecting)) == 3 }, wait, tick)
+	r.link.o.SignInRest = time.Hour
 	r.link.Console().Input([]byte("\r"))
-	require.Eventually(t, func() bool { return starts(dir) == 2 }, wait, tick, "Enter never started ssh again")
-	require.Eventually(t, func() bool { return r.count(stoppedAfterSignIn) == 2 }, wait, tick)
+	asked := time.Now()
+	require.Eventually(t, func() bool { return starts(dir) == 3 }, wait, tick, "Enter never started the sign-in")
+	assert.Less(t, time.Since(asked), time.Second)
+}
 
-	// A link of the same host that came up starts this again. A link the user stopped stays stopped.
-	r.link.Resume()
-	require.Eventually(t, func() bool { return starts(dir) == 3 }, wait, tick, "Resume never started ssh again")
-	r.link.Disconnect()
-	r.link.Resume()
-	assert.Equal(t, None, r.link.State().Failure)
-	require.Never(t, func() bool { return starts(dir) > 3 }, 500*time.Millisecond, tick, "Resume started a link the user stopped")
+func TestASignInOnAMasterDoesNotRest(t *testing.T) {
+	dir := t.TempDir()
+	r := sshRig(t, "0", dir, "0.1")
+	r.link.o.SignInRest = time.Hour
+	r.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) >= 3 }, wait, tick, "a link on a master waited for a rest")
 }
 
 func TestASilentSSHOnAMasterIsNoAnswer(t *testing.T) {
