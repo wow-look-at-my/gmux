@@ -76,6 +76,10 @@ type SavedPane struct {
 	Rows   int    `json:"rows,omitempty"`
 	Screen []byte `json:"screen,omitempty"`
 	Late   []byte `json:"late,omitempty"`
+	// Status is what the program said it does, where it said anything: a program that waits says so one time.
+	Status string `json:"status,omitempty"`
+	Hold   bool   `json:"hold,omitempty"`
+	Note   string `json:"note,omitempty"`
 	// Gone marks a program that ended before the handoff. Its pane does not come back.
 	Gone bool `json:"gone,omitempty"`
 }
@@ -137,6 +141,7 @@ func (s *Session) save(written map[*Pane]bool) (SavedSession, bool, []*Pane) {
 			}
 			whole = append(whole, p)
 			pane := SavedPane{ID: id, Dir: p.Dir()}
+			p.saveStatus(&pane)
 			if host := p.backend.Host(); host != "" {
 				pane.Host, pane.Key = host, p.backend.Key()
 				// The host knows where its program is. A directory read on this machine means nothing there.

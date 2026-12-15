@@ -79,8 +79,10 @@ type WindowInfo struct {
 	Active   bool
 	Activity bool
 	Bell     bool
-	Zoomed   bool
-	Panes    int
+	// Status is the most urgent status of the window's programs.
+	Status Status
+	Zoomed bool
+	Panes  int
 	// Hosts are the other hosts the window's programs run on, in order.
 	Hosts []string
 	// Stale is set while a pane of the window has lost the connection to its host.
@@ -119,6 +121,7 @@ func (s *Session) info() SessionInfo {
 		window := WindowInfo{
 			ID: w.ID, Index: i, Name: w.Name, Active: i == s.active,
 			Activity: w.activity.Load(), Bell: w.bell.Load(), Zoomed: w.zoomed, Panes: len(w.panes),
+			Status: w.urgent(),
 		}
 		window.Hosts, window.Stale = w.hosts()
 		info.Windows = append(info.Windows, window)

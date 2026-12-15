@@ -86,6 +86,9 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
+	if next, ok := c.autoNextChip(); ok {
+		cells = append(cells, next)
+	}
 	if alert, ok := c.alertChip(); ok {
 		cells = append(cells, alert)
 	}
@@ -163,9 +166,9 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 			style = "tab.drag"
 		case w.Active:
 			style, active = "tab.active", i
-		case w.Bell:
+		case windowNeed(w) >= needAlert:
 			style = "tab.alert"
-		case w.Activity:
+		case windowNeed(w) != needNone:
 			style = "tab.busy"
 		case w.Stale:
 			style = "tab.stale"
@@ -245,8 +248,9 @@ func (c *Client) Props() tml.Props {
 		// The directory's column takes room ahead of the gap beside it, up to what the directory needs.
 		need := cell.Width(dir) + 2
 		props["infoColumns"] = sema.StringValue("auto,auto,1000*[" + strconv.Itoa(min(need, dirLeast)) + ".." +
-			strconv.Itoa(need) + "],auto,auto,auto,*,auto,auto,auto,auto,auto")
+			strconv.Itoa(need) + "],auto,auto,auto,auto,*,auto,auto,auto,auto,auto")
 		c.hostProps(props, p)
+		c.pullProps(props, p)
 		props["command"] = sema.StringValue(p.Command)
 		if p.Exited {
 			status, look := "✓", "ok"

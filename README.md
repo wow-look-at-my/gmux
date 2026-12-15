@@ -35,12 +35,13 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 | `!` `m` | move the pane to a new window, or to any window of any session |
 | `L` | show the pane in another window or session too |
 | `b` `B` | type into this pane with the others you add, stop typing into many |
+| `a` `q` `Q` | next stopped pane, this pane to the back of that list, this pane off it |
 | `[` | scroll back |
 | `d` | detach |
 
 ## The bars
 
-A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the running program, the pane size, the host's load and the clock.
+A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock.
 
 Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 
@@ -60,7 +61,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
-- A bell or a notification you did not see marks its tab red with `!`, and new output marks it orange with `#`. The mark goes up to the session's cell, the cell of its host, and any `+N …` cell that hides it. `! N` on the first row counts the windows that rang. Click it or press `ctrl+b a` to go to the next one. "Rang for you" in the menu lists them.
+- A bell or a notification you did not see marks its tab red with `!`, and new output marks it orange with `#`. The mark goes up to the session's cell, the cell of its host, and any `+N …` cell that hides it. `! N` on the first row counts the stopped panes and the panes that rang. Click it or press `ctrl+b a` to go to the next one. "Stopped panes" in the menu lists them.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -78,6 +79,30 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.
 - A narrower pane rewraps its text, and a wider one joins the lines again.
+
+## The pull request of a branch
+
+A pane in a git checkout shows the pull request of its branch on the information row. `#53 ✓` when its checks passed, `✗` when one failed, `…` while they run. "approved" or "changes" follows when a review decided. A merged or closed one says so. Click the cell to copy its link, and `gmux pane list` prints the same.
+
+gmux reads the branch from the files of the checkout and asks GitHub through `gh`, so `gh` has to be installed and signed in. A pane on another host shows none. `GMUX_PRS=off`, set before the server starts, keeps gmux from asking.
+
+## Stopped panes
+
+With several agents at work, the one that stopped is rarely in the pane on screen. gmux keeps a list of the stopped panes. Those agents are across every session.
+
+- A tab ends in `…` while its program works. It ends in `!` when the program is done, and in `?` when it stopped to ask. A session's cell says the same of its windows. The first row counts the stopped panes: `! N`, or `? N` when one asks.
+- `ctrl+b a` goes to the next stopped pane. A pane that asks comes first. Then the pane that stopped longest ago. `ctrl+b q` puts the pane you are in at the back, `ctrl+b Q` takes it off the list, and `ctrl+b e` snoozes it.
+- `ctrl+b A` makes an answer move on. Send a line or pick a choice, and gmux shows the next stopped pane. `»` on the first row says that it is on.
+- A program says what it does through its terminal, with the program status protocol (`OSC 7501`). Claude Code does. There is nothing to set up.
+- A bell, a notification or the end of a progress report puts a pane on the list too. This happens when it comes from a pane you do not look at.
+- A program that speaks none of that says it with a command, from a hook or a script:
+
+```bash
+gmux pane state working                             # the pane this runs in
+gmux pane state asking --note 'Run the migration?'
+gmux pane state waiting
+gmux pane state idle                                # off the list
+```
 
 ## The terminal around gmux
 
@@ -124,11 +149,11 @@ gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
 gmux session new -d -s wide -x 160 -y 48   # a detached session at a size of your own
-gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size
+gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size, pull request
 gmux pane list --json               # the same for a script, as session list --json
 gmux pane capture -t build:2        # the pane in focus of window 2
 gmux pane capture -t %7 --all       # pane 7, with all the text above its screen
-gmux pane wait --timeout 5m build   # until a program of build rings the bell or sends a notification
+gmux pane wait --timeout 5m build   # until a program of build rings, sends a notification or stops
 gmux pane float -t build -- htop    # htop in a pane over the window
 gmux pane move -t build --to work   # move the pane in focus to a new window of work
 gmux pane share -t build --to work  # show it in a new window of work as well

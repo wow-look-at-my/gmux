@@ -17,6 +17,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/prs"
 	"github.com/wow-look-at-my/go-tmux/stats"
 	"github.com/wow-look-at-my/go-tmux/ui"
 	"github.com/wow-look-at-my/tml"
@@ -34,6 +35,10 @@ type Options struct {
 	Mux mux.Config
 	// NoStats leaves the host's load off the bars.
 	NoStats bool
+	// NoPRs leaves the pull request of a pane's branch off the bars: the server then asks GitHub nothing.
+	NoPRs bool
+	// AskGitHub asks GitHub about pull requests. Nil runs the gh command.
+	AskGitHub prs.Asker
 	// HostsFile is the file of the hosts the user named. Empty names none, and a host is then an ssh destination.
 	HostsFile string
 	// SSHConfig is the ssh config file whose hosts a user can pick a new pane's host from. Empty reads none.
@@ -59,7 +64,9 @@ type Server struct {
 	mux   *mux.Mux
 	hosts *hosts.Manager
 	stats *stats.Sampler
-	ln    *net.UnixListener
+	// prs is the pull requests of the checkouts the panes are in. It is nil on a server that asks GitHub nothing.
+	prs *prs.Tracker
+	ln  *net.UnixListener
 
 	mu       sync.Mutex
 	attached map[int]*attachment
@@ -126,6 +133,9 @@ func New(opts Options) *Server {
 	})
 	s.opts.Mux.Hosts = s.hosts
 	s.mux = mux.New(s.opts.Mux)
+	if !opts.NoPRs {
+		s.prs = prs.New(prs.Options{Ask: opts.AskGitHub, Logf: opts.Logf})
+	}
 	return s
 }
 
@@ -229,6 +239,7 @@ func (s *Server) tick() {
 			return
 		case <-ticker.C:
 			s.mux.Refresh()
+			s.watchPRs(false)
 			if s.idle() {
 				s.opts.Logf("no session and no client: closing")
 				s.Close()
@@ -288,6 +299,9 @@ func (s *Server) shutdown(why ui.Outcome) {
 		s.hosts.Shutdown(shutdownWait)
 		if s.stats != nil {
 			s.stats.Close()
+		}
+		if s.prs != nil {
+			s.prs.Close()
 		}
 	})
 }
@@ -425,6 +439,11 @@ func (s *Server) answer(req Request) (Response, error) {
 			return Response{}, err
 		}
 		return Response{Session: session.Name}, nil
+	case OpPaneState:
+		return s.paneState(req)
+	}
+	if req.Op == OpCapture || req.Op == OpSendKeys {
+		return s.onPane(req)
 	}
 	if req.Op == OpCapture || req.Op == OpSendKeys {
 		return s.onPane(req)
@@ -447,6 +466,23 @@ func (s *Server) answer(req Request) (Response, error) {
 		err = fmt.Errorf("unknown request %q", req.Op)
 	}
 	return resp, err
+}
+
+// paneState takes what the program of a pane says it does, and answers with the pane's status.
+func (s *Server) paneState(req Request) (Response, error) {
+	pane, _, err := s.mux.FindPane(req.Target)
+	if err != nil {
+		return Response{}, err
+	}
+	if req.Status != "" {
+		status, ok := mux.ParseStatus(req.Status)
+		if !ok {
+			return Response{}, fmt.Errorf("%q is no status: say idle, working, waiting or asking", req.Status)
+		}
+		s.mux.Say(pane, mux.Report{Status: status, Hold: req.Hold, Stamp: req.Stamp, Note: req.Note})
+	}
+	status, _ := pane.Status()
+	return Response{Output: status.String()}, nil
 }
 
 // move moves the pane in focus of a session where a request says, or shows it there too for OpShare.

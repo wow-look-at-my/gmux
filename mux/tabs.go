@@ -25,6 +25,8 @@ type TabView struct {
 	Shown bool
 	// Activity and Bell are set by output and by a bell in a pane behind another tab.
 	Activity, Bell bool
+	// Status is the most urgent status of the tab's programs.
+	Status Status
 }
 
 // Group reports whether the tab holds more than a pane.
@@ -143,6 +145,7 @@ func (w *Window) tabView(id, shown layout.ID) (TabView, bool) {
 		if q := w.panes[member]; q != nil {
 			tab.Activity = tab.Activity || q.activity.Load()
 			tab.Bell = tab.Bell || q.belled.Load()
+			tab.Status = max(tab.Status, q.urgent())
 		}
 	}
 	return tab, true

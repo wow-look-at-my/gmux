@@ -123,6 +123,7 @@ func (m *Mux) adoptPane(w *Window, saved SavedPane) (*Pane, error) {
 	m.nextID.pane = max(next, p.ID)
 	_, _ = p.screen.Write(saved.Screen)
 	_, _ = p.screen.Write(saved.Late)
+	p.restoreStatus(saved, m.now())
 	// The pane holds its lock while the reader starts, so no output reaches the screen before its callbacks are set.
 	p.mu.Lock()
 	backend, err := adoptLocal(uintptr(saved.Fd), saved.Pid, p)

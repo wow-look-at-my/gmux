@@ -27,6 +27,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `keys/` — tml input values back into the bytes a program reads.
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
 - `stats/` — the host readings as the bar writes them.
+- `prs/` — the pull request of the branch a directory checked out. This covers the files of the checkout, one question to GitHub through `gh`, the answers it keeps.
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.
@@ -53,12 +54,14 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - The group row has one cell for each host. This machine is a host named `local`. A session is of the host it mirrors, or of the host all its programs run on, and else of this machine (`mux.SessionInfo.On`). The sessions of a host share its cell, at the place of the first. The session row has a tab for each of them. The cell shows the one this client showed last.
 - A right click on the empty group row, or on the cell that makes a session, opens the menu of the row (`Client.rowMenu`). This covers a new session, and a line to connect to each host. A right click on the cell of another host opens that host's menu (`Client.cellMenu`). A right click on a tab of the session row opens that session's menu (`Client.groupMenu`).
 - The bars never give a click to a pane's program. The menu of the group row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
-- A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
+- A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the stopped panes, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
 - A line that opens a submenu ends in no `…`. A line that asks for more in a prompt or a form ends in `…`.
 - A menu of fixed items fits a short terminal when it is at its longest, and so does each submenu. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end. A menu of a list, such as the hosts, can have more items than rows. The `tml.Cascade` then shows them from a first item on: the keys keep the marked item in view. The wheel moves the list (`ui/menuscroll_test.go`).
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
 - Every cell of a bar has a `tooltip`.
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
+- A cell of the information row has a column of its own: in `infoColumns` of `screen.tml`, in the columns `Client.Props` writes, and in `collapse`.
+- Only `prs.Tracker` asks GitHub about pull requests: one question for every checkout that is due, while a client looks or a listing asks (`Server.watchPRs`). `Tracker.Watch` never waits for the answer. No test asks GitHub: a test server sets `NoPRs`, and `dats/with-socket.sh` sets `GMUX_PRS=off`.
 - The detail view of the host (`ui/statsbox.go`) is not an overlay: the keys stay with the pane.
 - A pointer move inside one element asks tml for no frame. A move that changes what the element draws sends `frameMsg`.
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.
@@ -73,6 +76,9 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A pane's row of tabs is tml elements on a layer over the window (`ui/panetabs.go`, `PaneBar` in `screen.tml`). The pane widget draws the terminal under it. The window row always shows a tab for each window. The cell that adds one.- A tab moves with `Mux.MoveTab`: among the tabs of a place. Otherwise, the cell moves to a side of a pane as a place of its own. A gmux on another host gets the move as `move-tab` (`tmuxctl/tabs.go`).
 - A floating pane is in `Window.panes` and `Window.floats`, not in the tree. A window keeps one tiled pane. A mirror has them only when its host is a gmux (`mux.Mirror.Floats`).
 - Output and a bell that no client sees mark their pane and window (`Pane.looked`). A session that no client shows is out of sight as a whole (`Session.watched`). A mark goes up to every cell that holds it: a session's cell, a host's cell, a `+N …` cell (`ui/attention.go`). A bell rings every client's terminal one time.
+- A pane has a status (`mux/status.go`): what its program said last. A program says it through its terminal (`vt/status.go`, OSC 7501), with `gmux pane state`, or by its progress reports. A status that was said stands until the program says another, its user answers (`Mux.Answered`). The program goes quiet past a limit, or another program has the terminal (`Pane.settle`, from `Mux.Refresh`).
+- The queue (`Mux.Queue`) is the panes of every session that wait or ask, and the panes that rang out of sight. A pane that asks is first, then the longest wait. A snoozed pane is out of it. The alert cell counts it and `ctrl+b a` goes through it (`ui/attention.go`). `ui/waiting.go` has the rest of its keys and its menu.
+- A pane's goroutine reads no clock. Output sets `Pane.drew` and a bell sets `Pane.belled`: `Pane.settle` gives each its time.
 - An element id in `screen.tml` is unique in the frame. A duplicate fails the frame, and that ends the program.
 - The cli keeps flags in package variables. A cli test calls `t.Serial`.
 - The menus do everything a command does to a session, a window, a pane, a host or the server. `cli/menus_test.go` lists each command with its menu item, and fails on a command with no line.

@@ -18,9 +18,10 @@ var paneWaitFlags struct {
 
 var paneWaitCmd = &cobra.Command{
 	Use:   "wait [flags] [session...]",
-	Short: "Wait until a program rings the bell or asks for a notification",
-	Long: "With no session it waits for a program of any session. It prints SESSION %PANE and bell or notify, with\n" +
-		"the text of a notification. It fails when --timeout passes first.\n" +
+	Short: "Wait until a program rings the bell, asks for a notification or says that it stopped",
+	Long: "With no session it waits for a program of any session. It prints SESSION %PANE and what happened: bell,\n" +
+		"notify with the text of the notification, or waiting or asking for a program that says so (see pane state).\n" +
+		"It fails when --timeout passes first.\n" +
 		"A bell from before the command started does not end it: pane list counts the bells of each pane.",
 	RunE: func(cmd *cobra.Command, args []string) error {
 		resp, err := server.Ask(socket(), server.Request{

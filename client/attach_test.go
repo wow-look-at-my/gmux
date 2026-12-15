@@ -21,7 +21,7 @@ import (
 // TestMain lets the test binary stand in for the program a client starts as its server.
 func TestMain(m *testing.M) {
 	if len(os.Args) == 5 && os.Args[1] == "server" && os.Args[2] == "run" && os.Args[3] == "--socket" {
-		srv := server.New(server.Options{Socket: os.Args[4], NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}})
+		srv := server.New(server.Options{Socket: os.Args[4], NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}})
 		if err := srv.Listen(); err != nil {
 			os.Exit(1)
 		}
@@ -45,7 +45,7 @@ func env() []string { return append(os.Environ(), "PS1=$ ", "ENV=", "TERM=xterm-
 func serve(t *testing.T) (*server.Server, string) {
 	t.Helper()
 	socket := filepath.Join(socketDir(t), "s.sock")
-	srv := server.New(server.Options{Socket: socket, NoStats: true, Mux: mux.Config{Shell: "/bin/sh"}})
+	srv := server.New(server.Options{Socket: socket, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}})
 	require.NoError(t, srv.Listen())
 	go srv.Serve()
 	t.Cleanup(srv.Close)

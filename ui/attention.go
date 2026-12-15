@@ -19,27 +19,37 @@ const (
 	needNone need = iota
 	// needBusy is new output that no client saw.
 	needBusy
-	// needAlert is a bell or a notification that no client saw.
+	// needWork is a program that says it works.
+	needWork
+	// needAlert is a bell or a notification that no client saw, or a program that waits for its user.
 	needAlert
+	// needAsk is a program that stopped its work to ask its user.
+	needAsk
 )
 
-// The id and actions of the alert cell and of the lines of the menu that lists what rang.
+// The id and action of the alert cell.
 const (
-	idAlerts      = "alerts"
-	actAlerts     = "next-alert"
-	actShowWindow = "show-window"
+	idAlerts  = "alerts"
+	actAlerts = "next-alert"
 )
 
-// windowNeed is what a window asks for.
-func windowNeed(w mux.WindowInfo) need {
+// statusNeed is what a cell asks for, from what its programs say and from the marks nobody looked at.
+func statusNeed(status mux.Status, bell, activity bool) need {
 	switch {
-	case w.Bell:
+	case status == mux.Asking:
+		return needAsk
+	case status == mux.Waiting || bell:
 		return needAlert
-	case w.Activity:
+	case status == mux.Working:
+		return needWork
+	case activity:
 		return needBusy
 	}
 	return needNone
 }
+
+// windowNeed is what a window asks for.
+func windowNeed(w mux.WindowInfo) need { return statusNeed(w.Status, w.Bell, w.Activity) }
 
 // sessionNeed is the most that a window of a session asks for.
 func sessionNeed(info mux.SessionInfo) need {
@@ -54,9 +64,9 @@ func sessionNeed(info mux.SessionInfo) need {
 // The family is "tab" or "chip.group".
 func (n need) look(family, style string) string {
 	switch n {
-	case needAlert:
+	case needAsk, needAlert:
 		return family + ".alert"
-	case needBusy:
+	case needWork, needBusy:
 		return family + ".busy"
 	}
 	return style
@@ -65,8 +75,12 @@ func (n need) look(family, style string) string {
 // mark is the mark a tab draws for what its window asks.
 func (n need) mark() string {
 	switch n {
+	case needAsk:
+		return "?"
 	case needAlert:
 		return "!"
+	case needWork:
+		return "…"
 	case needBusy:
 		return "#"
 	}
@@ -76,8 +90,12 @@ func (n need) mark() string {
 // tip is what a cell's tooltip adds for what it asks.
 func (n need) tip() string {
 	switch n {
+	case needAsk:
+		return ". A program here stopped to ask"
 	case needAlert:
-		return ". Something here rang for you"
+		return ". Something here rang"
+	case needWork:
+		return ". A program here works"
 	case needBusy:
 		return ". Something here has new output"
 	}
@@ -129,30 +147,22 @@ func (c *Client) alerts(least need) []alerted {
 	return out
 }
 
-// alertChip is the cell that counts the windows that rang, or false when none did.
+// alertChip is the cell that counts the panes that wait for the user, or false when none does.
 func (c *Client) alertChip() (chip, bool) {
-	rang := c.alerts(needAlert)
-	if len(rang) == 0 {
+	queue := c.mux.Queue()
+	if len(queue) == 0 {
 		return chip{}, false
 	}
-	names := make([]string, 0, len(rang))
-	for _, a := range rang {
-		names = append(names, a.info.Name+":"+strconv.Itoa(windowNumber(a.window.Index))+" "+a.window.Name)
+	names := make([]string, 0, len(queue))
+	for _, w := range queue {
+		names = append(names, w.In+": "+w.Window)
 	}
+	// The front of the queue is the most urgent of it.
+	most := statusNeed(queue[0].Status, true, false)
 	return chip{
-		id: idAlerts, action: actAlerts, label: "! " + strconv.Itoa(len(rang)), look: "chip.alert", need: needAlert,
-		tip: "Rang for you: " + strings.Join(names, ", ") + ". Click to show the next one",
+		id: idAlerts, action: actAlerts, label: most.mark() + " " + strconv.Itoa(len(queue)), look: "chip.alert", need: most,
+		tip: "Stopped: " + strings.Join(names, ", ") + ". Click to show the next one",
 	}, true
-}
-
-// alertItems are a line for each window that rang, which shows it.
-func (c *Client) alertItems() []menuItem {
-	var items []menuItem
-	for _, a := range c.alerts(needAlert) {
-		label := a.info.Name + ": " + tabLabel(a.window)
-		items = append(items, item(label, actShowWindow+":"+strconv.Itoa(a.info.ID)+":"+strconv.Itoa(a.window.Index)))
-	}
-	return items
 }
 
 // showWindow shows a window of a session: the window first, so that the session comes on screen with it.
@@ -163,13 +173,13 @@ func (c *Client) showWindow(s *mux.Session, index int) {
 	}
 }
 
-// nextAlert shows the next window that rang for the user, after the window on screen. With none, it shows the
-// next window with new output. It reports false when no window asks for anything.
+// nextAlert shows the next pane that waits for the user, after the pane in focus. With none, it shows the next
+// window that works or has new output. It reports false when nothing asks for anything.
 func (c *Client) nextAlert() bool {
-	list := c.alerts(needAlert)
-	if len(list) == 0 {
-		list = c.alerts(needBusy)
+	if c.nextWaiting() {
+		return true
 	}
+	list := c.alerts(needBusy)
 	if len(list) == 0 {
 		return false
 	}

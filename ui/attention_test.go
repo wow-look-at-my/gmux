@@ -33,7 +33,7 @@ func TestABellInAnotherSessionShowsOnTheGroupRow(t *testing.T) {
 	for _, item := range r.client.mainItems() {
 		labels = append(labels, item.Label)
 	}
-	assert.Contains(t, labels, "Rang for you", "the main menu lists what rang")
+	assert.Contains(t, labels, "Stopped panes", "the main menu lists what rang")
 
 	r.keys(prefixKey, "a")
 	assert.Same(t, other, r.client.Session(), "the key shows the session that rang")

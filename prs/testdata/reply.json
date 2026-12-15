@@ -1,0 +1,18 @@
+{"data": {
+	"r0": {"pullRequests": {"nodes": [
+		{"number": 40, "title": "Theirs", "url": "https://github.com/acme/app/pull/40", "state": "OPEN",
+			"headRepository": {"nameWithOwner": "stranger/app"}, "commits": {"nodes": []}},
+		{"number": 9, "title": "Old", "url": "https://github.com/acme/app/pull/9", "state": "MERGED",
+			"headRepository": {"nameWithOwner": "acme/app"}, "commits": {"nodes": []}},
+		{"number": 12, "title": "Add the thing", "url": "https://github.com/acme/app/pull/12", "state": "OPEN",
+			"isDraft": true, "reviewDecision": "APPROVED", "headRepository": {"nameWithOwner": "Acme/App"},
+			"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "SUCCESS"}}}]}}
+	]}, "parent": null},
+	"r1": {"pullRequests": {"nodes": []}, "parent": {"pullRequests": {"nodes": [
+		{"number": 7, "title": "From a fork", "url": "https://github.com/up/lib/pull/7", "state": "MERGED",
+			"reviewDecision": "CHANGES_REQUESTED", "headRepository": {"nameWithOwner": "me/lib"},
+			"commits": {"nodes": [{"commit": {"statusCheckRollup": {"state": "FAILURE"}}}]}}
+	]}}},
+	"r2": {"pullRequests": {"nodes": []}, "parent": null},
+	"r3": null
+}, "errors": [{"message": "Could not resolve to a Repository"}]}

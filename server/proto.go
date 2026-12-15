@@ -27,7 +27,7 @@ const (
 	OpRename      = "rename"
 	// OpPanes lists every pane, or the panes of the session Target names.
 	OpPanes = "panes"
-	// OpWait answers when a program rings the bell or asks for a notification, in one of the sessions Targets name.
+	// OpWait answers when a program rings the bell, asks for a notification or comes to wait for its user.
 	OpWait = "wait"
 	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
 	OpFloat = "float"
@@ -49,6 +49,8 @@ const (
 	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
 	OpControl = "control"
+	// OpPaneState says what the program of a pane does when Status is set, and answers with the pane's status.
+	OpPaneState = "pane-state"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
@@ -91,6 +93,11 @@ type Request struct {
 	Timeout int      `json:"timeout,omitempty"`
 	// Exe is the gmux an upgrade runs in place of the server.
 	Exe string `json:"exe,omitempty"`
+	// Status is what the program of a pane does. Hold, Stamp and Note are the rest of a mux.Report.
+	Status string `json:"status,omitempty"`
+	Hold   bool   `json:"hold,omitempty"`
+	Stamp  int64  `json:"stamp,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // SessionLine is one session in a listing.
@@ -119,7 +126,7 @@ type Response struct {
 	Session  string        `json:"session,omitempty"`
 	Sessions []SessionLine `json:"sessions,omitempty"`
 	Panes    []PaneLine    `json:"panes,omitempty"`
-	// Event is what ended a wait: bell or notify. Pane is the id of its pane.
+	// Event is what ended a wait: bell, notify, waiting or asking. Pane is the id of its pane.
 	Event string `json:"event,omitempty"`
 	Pane  int    `json:"pane,omitempty"`
 	// Exit says why an attach ended: detached, exited, or closed.

@@ -58,10 +58,28 @@ func paneLine(p server.PaneLine) string {
 	if p.Floating {
 		parts = append(parts, "(floating)")
 	}
+	if p.Status != "" && p.Status != "idle" {
+		parts = append(parts, "("+p.Status+")")
+	}
+	if p.PR != nil {
+		parts = append(parts, pullText(*p.PR))
+	}
 	if p.Bell {
 		parts = append(parts, "(bell)")
 	}
 	return strings.Join(parts, " ")
+}
+
+// pullText is a pull request as a person reads it in a listing: its number, its state, and how its checks and its
+// review stand.
+func pullText(pr server.PullLine) string {
+	text := fmt.Sprintf("#%d %s", pr.Number, pr.State)
+	for _, word := range []string{pr.Checks, pr.Review} {
+		if word != "" {
+			text += " " + word
+		}
+	}
+	return "(" + text + ")"
 }
 
 // printJSON writes a value as indented JSON. A list with nothing in it prints as empty, not as null.

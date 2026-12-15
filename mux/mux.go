@@ -68,6 +68,8 @@ const (
 	Bell
 	// Notify is a program in a pane asking for a notification. Title and Text carry it, and Pane is the pane.
 	Notify
+	// Waits is a program in a pane that came to wait for its user, or to ask.
+	Waits
 )
 
 // Event is one change, sent to every watcher.

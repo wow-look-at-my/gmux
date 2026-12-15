@@ -24,6 +24,7 @@ var menuFor = map[string]string{
 	"pane float":      "Pane › Float a new pane",
 	"pane move":       "Pane › Move to",
 	"pane share":      "Pane › Also show in",
+	"pane state":      "Stopped panes › This pane › Add it to the list, and Done: take it off the list",
 	"server kill":     "Stop gmux",
 	"session attach":  "Session, and Sessions on… for a session of a host",
 	"session kill":    "Session › End this session, and Disconnect for a session of a host",
@@ -35,7 +36,7 @@ var menuFor = map[string]string{
 	// A script types into a pane and reads one. A person does both on the screen.
 	"pane send":    shellOnly,
 	"pane capture": shellOnly,
-	// A script lists the panes and waits for a bell. The bars show both to a person.
+	// A script lists the panes, and waits for a bell or for a program that waits. The bars show both to a person.
 	"pane list": shellOnly,
 	"pane wait": shellOnly,
 	// A server runs before any screen shows.
