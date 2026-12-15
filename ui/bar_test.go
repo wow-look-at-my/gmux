@@ -141,7 +141,7 @@ func TestASecondClickOnATabRenamesItsWindow(t *testing.T) {
 	r.send(tml.Paste{Text: "2"})
 	r.frame()
 	r.keys("enter")
-	assert.Contains(t, r.groupRow(), " main2 ")
+	assert.Equal(t, "main2", r.mux.List()[0].Name)
 }
 
 func TestARightClickOnATabOpensItsMenu(t *testing.T) {

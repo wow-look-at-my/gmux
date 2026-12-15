@@ -20,7 +20,7 @@ func TestTheScreenIsTheWindowAndTwoBars(t *testing.T) {
 	r.shows("hello-42")
 
 	groups := r.groupRow()
-	assert.True(t, strings.HasPrefix(groups, " ≡  main  + "), groups)
+	assert.True(t, strings.HasPrefix(groups, " ≡  local  + "), groups)
 	assert.True(t, strings.HasSuffix(strings.TrimRight(groups, " "), "  ─"), groups)
 	assert.Equal(t, groups, r.lines()[0], "the group row is the first row of the screen")
 	windows, info := r.bars()

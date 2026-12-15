@@ -53,6 +53,24 @@ func (t Transport) StopMaster() []string {
 	return append(t.ssh(), "-O", "stop", t.Dest)
 }
 
+// Config is the argv that prints what the ssh of an "ssh" transport reads in its config for the host. It reaches
+// no host.
+func (t Transport) Config() []string {
+	if t.Kind != "ssh" {
+		return nil
+	}
+	return append(t.ssh(), "-G", t.Dest)
+}
+
+// CheckMaster is the argv that asks the control master of an "ssh" transport
+// whether it runs.
+func (t Transport) CheckMaster() []string {
+	if t.Kind != "ssh" {
+		return nil
+	}
+	return append(t.ssh(), "-O", "check", t.Dest)
+}
+
 // quote makes a word reach the remote login shell whole. ssh joins its arguments with spaces, and that shell splits
 // them again.
 func quote(word string) string {

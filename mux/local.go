@@ -29,6 +29,10 @@ type localBackend struct {
 	late   []byte
 	// delivering is set while the reader is in a call of the sink, and reading while the reader runs.
 	delivering, reading bool
+
+	// jobMu guards seen.
+	jobMu sync.Mutex
+	seen  jobCache
 }
 
 // startLocal starts a program on a new terminal, and sends its output to sink.
@@ -218,6 +222,9 @@ func (b *localBackend) Process() Process {
 	}
 	return Process{Name: described.Name, Dir: described.Dir, Job: pgrp != b.pty.Pid()}
 }
+
+// Pid is the process the pane started.
+func (b *localBackend) Pid() int { return b.pty.Pid() }
 
 func (b *localBackend) Host() string { return "" }
 

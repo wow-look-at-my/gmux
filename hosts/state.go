@@ -74,9 +74,9 @@ func (h *host) info() mux.LinkInfo {
 	switch {
 	case s.Phase == link.Up && h.ready:
 		info.State = mux.LinkUp
-	case s.Phase == link.Waiting || s.Phase == link.Idle || prompting:
+	case s.Phase == link.Idle || prompting:
 		info.State = mux.LinkWaiting
-	case s.EverUp:
+	case s.EverUp || s.Failure != link.None:
 		info.State = mux.LinkStale
 	default:
 		info.State = mux.LinkStarting

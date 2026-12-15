@@ -18,24 +18,24 @@ import (
 
 // lookHost is the host of a name, ready for a one-shot command.
 func (m *Manager) lookHost(name string) (Host, error) {
-	reg, err := m.o.Registry()
+	cfg, err := m.find(name)
 	if err != nil {
 		return Host{}, err
 	}
-	cfg := reg.Find(name)
 	if err := cfg.Check(); err != nil {
 		return Host{}, err
 	}
 	cfg.controlDir = m.o.ControlDir
 	if cfg.OwnMaster {
-		if err := checkMasterSocket(m.o.ControlDir, cfg.Name); err != nil {
+		if err := checkMasterSocket(m.o.ControlDir, cfg.masterKey()); err != nil {
 			return Host{}, err
 		}
 		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
 			return Host{}, err
 		}
 	}
-	return cfg, nil
+	cfg.gate = m.gate(cfg)
+	return m.mastered(cfg), nil
 }
 
 // look runs one command on a host, and waits at most wait for it.
@@ -45,9 +45,23 @@ func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceErr
 
 // once runs one argv on a host, and waits at most wait for it.
 func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
+	if cfg.gate != nil {
+		// One sign-in to a host at a time: a look beside a link that signs in asks the user a second time.
+		turn, cancel := context.WithTimeout(context.Background(), wait)
+		leave := cfg.gate.Enter(turn)
+		cancel()
+		if leave == nil {
+			return "", &link.OnceError{Failure: link.Network, Status: -1, Message: signInWait}
+		}
+		defer leave()
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), wait)
 	defer cancel()
-	out, err := cfg.Transport().Once(ctx, argv, "")
+	t := cfg.Transport()
+	if cfg.unasked {
+		t = t.NoTouch()
+	}
+	out, err := t.Once(ctx, argv, "")
 	if err == nil {
 		return out, nil
 	}
@@ -73,18 +87,30 @@ func noServer(stderr string) bool {
 		strings.Contains(stderr, "error connecting to") && strings.Contains(stderr, "No such file or directory")
 }
 
-// Sessions lists the sessions on a host, those of its gmux and those of its
-// tmux, but for the gmux keeps its own programs in. It asks once through the
-// host's transport, starts no keeper and makes no session there. A host that
-// runs no server has none.
-func (m *Manager) Sessions(name string) ([]string, error) {
+// Sessions lists the sessions on a host, those of its gmux and those of its tmux.
+func (m *Manager) Sessions(name string) ([]string, error) { return m.sessions(name, false) }
+
+// signInWait is the message of a look that never got its turn: a link signs in to the host, and may wait for the user.
+const signInWait = "a link signs in to the host: answer it in a pane of the host"
+
+// errSignIn is the answer to a look nobody asked for while a link signs in to the host.
+var errSignIn = errors.New(signInWait)
+
+// sessions is Sessions. A look nobody asked for asks the user for nothing: it uses no key that waits for a touch.
+// It gives way to a link that signs in to the host.
+func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	cfg, err := m.lookHost(name)
 	if err != nil {
 		return nil, err
 	}
+	cfg.unasked = unasked
 	if cfg.auto() {
 		out, failed := once(cfg, sessionsWait, autoSessions())
-		if failed != nil {
+		if unasked && failed != nil && failed.Message == signInWait {
+			return nil, errSignIn
+		}
+		// A tmux with no server has no sessions, and the gmux there listed its own before it.
+		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
 		}
 		return autoNames(out, cfg.session()), nil
@@ -99,6 +125,9 @@ func (m *Manager) Sessions(name string) ([]string, error) {
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
+	}
+	if unasked && failed != nil && failed.Message == signInWait {
+		return nil, errSignIn
 	}
 	if failed != nil {
 		return nil, lookError(name, failed)
@@ -215,7 +244,12 @@ func unanchor(cfg Host, id string, wait time.Duration) error {
 	if err != nil {
 		return err
 	}
-	_, failed := look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	var failed *link.OnceError
+	if cfg.auto() {
+		_, failed = once(cfg, wait, autoUnanchor(target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
+	} else {
+		_, failed = look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+	}
 	if failed != nil && !noServer(failed.Stderr) {
 		return lookError(cfg.Name, failed)
 	}

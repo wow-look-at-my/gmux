@@ -121,6 +121,11 @@ func TestForegroundAndDescribeNameTheRunningJob(t *testing.T) {
 	proc, err := Describe(pgrp)
 	require.NoError(t, err)
 	assert.NotEmpty(t, proc.Name)
+	args, err := Args(pgrp)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"/bin/sh", "-c", "echo", "ready;", "sleep", "600"}, strings.Fields(strings.Join(args, " ")))
+	_, err = Args(1 << 30)
+	assert.Error(t, err, "a process that is gone has no arguments to read")
 	// macOS keeps the temporary directory behind a symbolic link, and the kernel reports the real path.
 	resolved, err := filepath.EvalSymlinks(dir)
 	require.NoError(t, err)

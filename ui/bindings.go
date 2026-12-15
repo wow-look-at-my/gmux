@@ -44,6 +44,7 @@ var bindings = []binding{
 	{key: "N", action: "step-tab:1", help: "next tab inside this pane", repeat: true},
 	{key: "P", action: "step-tab:-1", help: "previous tab inside this pane", repeat: true},
 	{key: "l", action: "last-window", help: "the window before this one"},
+	{key: "a", action: actAlerts, help: "the next window that rang, in any session", repeat: true},
 	{key: "w", action: "windows", help: "list of windows"},
 	{key: ",", action: "rename-window", help: "rename window"},
 	{key: "&", action: "kill-window", help: "close window"},
@@ -143,6 +144,15 @@ func (c *Client) act(p *tml.Program, action string) {
 		c.mux.StepWindow(s, number(arg))
 	case "last-window":
 		c.mux.LastWindow(s)
+	case actAlerts:
+		if !c.nextAlert() {
+			c.say(p, "No window asks for you")
+		}
+	case actShowWindow:
+		id, index, _ := strings.Cut(arg, ":")
+		if to := c.sessionByID(number(id)); to != nil {
+			c.showWindow(to, number(index))
+		}
 	case "kill-window", "really-kill-window":
 		index := c.activeWindow()
 		if arg != "" {
@@ -153,7 +163,13 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillWindow(s, index)
 	case "move-session":
-		c.stepSession(number(arg))
+		step, id, _ := strings.Cut(arg, ":")
+		c.stepSession(c.named(id), number(step))
+	case "move-host":
+		step, id, _ := strings.Cut(arg, ":")
+		if moved := c.named(id); moved != nil {
+			c.stepHost(moved, number(step))
+		}
 	case "move-window":
 		from, step, _ := strings.Cut(arg, ":")
 		c.mux.MoveWindow(s, number(from), number(from)+number(step))
@@ -257,20 +273,24 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.show(next)
 		}
 	case "new-session":
-		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-barRows), Like: c.session})
+		next, err := c.mux.NewSession(mux.SessionOptions{Cols: c.width, Rows: max(1, c.height-c.bars()), Like: c.session})
 		if c.report(p, err) {
 			c.show(next)
 		}
 	case "pane-menu":
 		c.paneMenu(where)
 	case "kill-session":
-		c.mux.KillSession(c.session)
+		if ending := c.named(arg); ending != nil {
+			c.mux.KillSession(ending)
+		}
 	case "stop-server":
 		if c.stopServer != nil {
 			c.stopServer(arg == "keep")
 		}
 	case "rename-session":
-		c.renameSession(c.session)
+		if renamed := c.named(arg); renamed != nil {
+			c.renameSession(renamed)
+		}
 	case "detach":
 		c.quit(p, Detached)
 	case "fit-session":

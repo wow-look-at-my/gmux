@@ -41,3 +41,20 @@ func TestAConnectToAHostWhoseSessionsAllShowGoesToOne(t *testing.T) {
 	assert.Len(t, r.mux.List(), 3, "the host got no session it did not have")
 	assert.NotSame(t, here, r.client.Session())
 }
+
+// A mirror ends nothing on its host, so its line says so and is no step away.
+func TestTheSessionMenuClosesAMirrorAndSaysItsProgramsKeepRunning(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
+	made, err := fake.MirrorAll(r.mux, "web")
+	require.NoError(t, err)
+	r.client.show(made[0])
+
+	r.keys(prefixKey, "s")
+	assert.Contains(t, r.menuLabels(), "Disconnect")
+	assert.NotContains(t, r.menuLabels(), "End this session")
+	r.pick("Disconnect")
+	assert.Len(t, r.mux.List(), 2, "the mirror is gone from here")
+	r.send(endedMsg{session: made[0]})
+	assert.NotSame(t, made[0], r.client.Session())
+}

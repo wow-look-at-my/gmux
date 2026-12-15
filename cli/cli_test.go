@@ -184,7 +184,7 @@ func TestAttachingCommands(t *testing.T) {
 	h.fails("no server is running", "session", "attach")
 
 	done := h.background("session", "new", "-s", "live")
-	h.term.Shows(" live ")
+	h.term.Shows(" local ")
 	h.reading("here")
 	h.term.Send("\x02d")
 	assert.Equal(t, "[detached (from session live)]\n", h.await(done))
@@ -212,7 +212,7 @@ func TestAttachingCommands(t *testing.T) {
 func TestNoCommandStartsASessionAndAttaches(t *testing.T) {
 	h := newHarness(t)
 	done := h.background()
-	h.term.Shows(" cli ")
+	h.term.Shows(" local ")
 	h.srv.Close()
 	assert.Equal(t, "[server exited]\n", h.await(done))
 }

@@ -61,6 +61,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 - `≡` opens the menu. It has one line each for the window, the pane, the session, the hosts and gmux itself. A line with `>` opens a submenu beside it when the pointer is on it. "Pane" holds split, float, zoom, move, scroll back, copy, paste and close. The bars keep their clicks. The menu works when the program in a pane takes the mouse for itself.
 - In a menu, the arrow keys move, right opens a submenu, left closes it, and enter runs a line.
+- A bell or a notification you did not see marks its tab red with `!`, and new output marks it orange with `#`. The mark goes up to the session's cell, the cell of its host, and any `+N …` cell that hides it. `! N` on the first row counts the windows that rang. Click it or press `ctrl+b a` to go to the next one. "Rang for you" in the menu lists them.
 - `─` detaches: gmux leaves the terminal, and the session and its programs keep running until `gmux session attach`.
 - A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
@@ -102,7 +103,7 @@ gmux pane state idle                                # off the list
 gmux works with the terminal that shows it. [Ghostty](https://ghostty.org) (MIT) does all of this, and each part works alone on a terminal that does less.
 
 - The window takes the name of the pane in focus, and learns its directory, so a new tab of the terminal opens there.
-- A notification or a progress report from a program in a pane goes out to the terminal. So does the bell.
+- A notification or a progress report from a program in a pane goes out to the terminal. So does the bell, from any session.
 - A program that asks for the kitty keyboard protocol gets it: `shift+enter`, a distinct escape, keys that come up.
 - A pane hears when the terminal window gains or loses the focus.
 - The bars follow the terminal's light or dark scheme. `GMUX_THEME=light` or `GMUX_THEME=dark` fixes them.
@@ -141,6 +142,12 @@ A close that ends something asks first. Closing a tab or a pane whose program is
 gmux session new -d -s build -- make watch
 gmux pane send -t build 'make test' Enter
 gmux pane capture -t build
+gmux session new -d -s wide -x 160 -y 48   # a detached session at a size of your own
+gmux pane list                      # every pane: SESSION:WINDOW %PANE, program, directory, size
+gmux pane list --json               # the same for a script, as session list --json
+gmux pane capture -t build:2        # the pane in focus of window 2
+gmux pane capture -t %7 --all       # pane 7, with all the text above its screen
+gmux pane wait --timeout 5m build   # until a program of build rings the bell or sends a notification
 gmux pane float -t build -- htop    # htop in a pane over the window
 gmux pane move -t build --to work   # move the pane in focus to a new window of work
 gmux pane share -t build --to work  # show it in a new window of work as well
@@ -167,8 +174,8 @@ gmux host mirror web                      # show every session web has, each a s
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
-- gmux runs plain `ssh`, so your `~/.ssh/config` decides everything, `ControlMaster` included. `--own-master` makes gmux keep a master for a host that has none.
-- A pane whose host is out of reach keeps its last screen, faint. The pane says how long the host was gone. ssh's password, key and host-key questions show in the pane. You answer them there.
+- gmux runs plain `ssh`, so your `~/.ssh/config` decides how a host is reached. One sign-in serves every connection of gmux to a host for at least a minute. This is where your config keeps no `ControlMaster` that lasts that long, gmux keeps one of its own.
+- A pane whose host is down keeps its last screen, faint. The pane says how long the host was gone. The pane also says why. gmux keeps trying to connect, whatever the failure. ssh's password, key and host-key questions show in the pane. You answer them there.
 - Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
 - "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one. A connect always ends on the host.

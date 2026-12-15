@@ -18,7 +18,8 @@ import (
 //go:embed assets
 var assets embed.FS
 
-// The bars: the window row over the window area, and the information row under it.
+// The bars of a session of this machine: the group row and the window row
+// over the window area, and the information row under it.
 const (
 	topRows    = 2
 	bottomRows = 1
@@ -106,6 +107,8 @@ type Client struct {
 	anchored         bool
 	// menu is the open menu and the submenus open from it, or nil.
 	menu *tml.Cascade
+	// lastOn is the session of each host that this client showed last, by its id.
+	lastOn map[string]int
 	// remote is the sessions of each host that is up, as the host last listed them.
 	remote map[string][]string
 	// remoteMenu is the open menu that lists the sessions of other hosts, and reopen opens it again with fresh lines.
@@ -198,7 +201,7 @@ type (
 	disarmMsg struct{}
 	// closeMsg is the server ending the client, and why.
 	closeMsg struct{ why Outcome }
-	// bellMsg is a program in a pane of the session on screen ringing the bell.
+	// bellMsg is a program in a pane of any session ringing the bell.
 	bellMsg struct{}
 	// notifyMsg is a program in a pane asking for a notification.
 	notifyMsg struct {
@@ -229,9 +232,8 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 				p.Send(clipAskMsg{pane: event.Pane})
 			}
 		case mux.Bell:
-			if event.Session == c.shown() {
-				p.Send(bellMsg{})
-			}
+			// A bell in any session rings the terminal. The bars show where it rang.
+			p.Send(bellMsg{})
 		case mux.Notify:
 			// A notification is for whoever is not looking, so the session it came from does not matter.
 			p.Send(notifyMsg{pane: event.Pane, title: event.Title, body: event.Text})
@@ -273,13 +275,17 @@ func (c *Client) show(s *mux.Session) {
 	c.session = s
 	c.paceMu.Unlock()
 	c.mux.Detach(old, c.id)
+	if c.lastOn == nil {
+		c.lastOn = map[string]int{}
+	}
+	c.lastOn[c.shownHost()] = s.ID
 	c.attach()
 }
 
 // attach tells the session how much room this client has for its windows.
 func (c *Client) attach() {
-	if c.width > 0 && c.height > barRows {
-		c.mux.Attach(c.session, c.id, c.width, c.height-barRows)
+	if c.width > 0 && c.height > c.bars() {
+		c.mux.Attach(c.session, c.id, c.width, c.height-c.bars())
 	}
 }
 

@@ -233,6 +233,7 @@ func TestAPaneThatLeavesItsTabsIsSeen(t *testing.T) {
 func TestOutputBehindATabMarksTheTab(t *testing.T) {
 	m := newTabbedMux(t)
 	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24})
+	m.Attach(s, 1, 80, 24)
 	first := m.ActivePane(s)
 	require.NoError(t, m.NewTab(s, nil, Spawn{}))
 	first.Type([]byte("echo behind\n"))

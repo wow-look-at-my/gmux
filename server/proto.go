@@ -25,6 +25,10 @@ const (
 	OpSendKeys    = "send-keys"
 	OpCapture     = "capture"
 	OpRename      = "rename"
+	// OpPanes lists every pane, or the panes of the session Target names.
+	OpPanes = "panes"
+	// OpWait answers when a program rings the bell or asks for a notification, in one of the sessions Targets name.
+	OpWait = "wait"
 	// OpFloat starts Command in a new floating pane of the session Target names, on Host.
 	OpFloat = "float"
 	// OpMove moves the pane in focus of the session Target names to window. Window of the session To names.
@@ -82,6 +86,11 @@ type Request struct {
 	Window int    `json:"window,omitempty"`
 	// All makes a listing add the sessions of every host that is up.
 	All bool `json:"all,omitempty"`
+	// History is the lines of history a capture adds before the screen. A negative count is all of it.
+	History int `json:"history,omitempty"`
+	// Targets are the sessions a wait listens to. None is every session. Timeout bounds the wait, in milliseconds.
+	Targets []string `json:"targets,omitempty"`
+	Timeout int      `json:"timeout,omitempty"`
 	// Exe is the gmux an upgrade runs in place of the server.
 	Exe string `json:"exe,omitempty"`
 	// Pane is the id of a pane, and Status what its program does. Hold, Stamp and Note are the rest of a mux.Report.
@@ -117,6 +126,10 @@ type Response struct {
 	// Session is the name of the session the request acted on.
 	Session  string        `json:"session,omitempty"`
 	Sessions []SessionLine `json:"sessions,omitempty"`
+	Panes    []PaneLine    `json:"panes,omitempty"`
+	// Event is what ended a wait: bell or notify. Pane is the id of its pane.
+	Event string `json:"event,omitempty"`
+	Pane  int    `json:"pane,omitempty"`
 	// Exit says why an attach ended: detached, exited, or closed.
 	Exit string `json:"exit,omitempty"`
 }

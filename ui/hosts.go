@@ -70,7 +70,11 @@ func (c *Client) hostProps(props tml.Props, p mux.PaneInfo) {
 	case mux.LinkStale:
 		label, look = label+" down "+elapsed(c.now().Sub(p.Since)), "chip.linkDown"
 	case mux.LinkWaiting:
-		label, look = label+" waits for you", "chip.linkAsk"
+		if p.Prompt {
+			label, look = label+" sign in", "chip.linkAsk"
+		} else {
+			label, look = label+" disconnected", "chip.linkDown"
+		}
 	}
 	tip := "The host the pane's program runs on"
 	if c.hosts != nil {

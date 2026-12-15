@@ -1,0 +1,114 @@
+// follow.go shows the sessions of a host as the host gets them, with nobody asking.
+
+package hosts
+
+import (
+	"errors"
+	"sync"
+
+	"github.com/wow-look-at-my/go-containers/set"
+	"github.com/wow-look-at-my/go-tmux/mux"
+)
+
+// follower is what the manager knows of the hosts it follows.
+type follower struct {
+	// mu guards the fields. It is a leaf lock.
+	mu sync.Mutex
+	// noted is the hosts an ssh command of the user's reached, by name. Nobody registered them.
+	noted map[string]Host
+	// had is the sessions each followed host had at the last look.
+	had map[string]set.Set[string]
+}
+
+// Note keeps a host that an ssh command of the user's reached. A registered host of that name stands over it. A
+// host that cannot be reached as it is written is not kept, and Note reports false.
+func (m *Manager) Note(h Host) bool {
+	if h.Check() != nil {
+		return false
+	}
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	if m.follow.noted == nil {
+		m.follow.noted = map[string]Host{}
+	}
+	m.follow.noted[h.Name] = h
+	return true
+}
+
+// find is the host of a name: the one the user registered, else the one an ssh command reached, else an ssh
+// destination.
+func (m *Manager) find(name string) (Host, error) {
+	reg, err := m.o.Registry()
+	if err != nil {
+		return Host{}, err
+	}
+	for _, h := range reg.Hosts {
+		if h.Name == name {
+			return h, nil
+		}
+	}
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	if h, ok := m.follow.noted[name]; ok {
+		return h, nil
+	}
+	return Host{Name: name}, nil
+}
+
+// Follow shows each session of a host that the host did not have at the last look. At the first look that is every
+// session no session of the multiplexer shows. A session the user closed stays closed while the host keeps it.
+func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
+	names, err := m.sessions(name, true)
+	if errors.Is(err, errSignIn) {
+		// The link that signs in may wait for the user. A later look finds what the host has.
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	shown := set.New[string]()
+	for _, info := range mx.List() {
+		if info.Host == name {
+			shown.Add(info.Target)
+		}
+	}
+	m.follow.mu.Lock()
+	had, known := m.follow.had[name]
+	now := set.New[string]()
+	for _, target := range names {
+		now.Add(target)
+	}
+	if m.follow.had == nil {
+		m.follow.had = map[string]set.Set[string]{}
+	}
+	m.follow.had[name] = now
+	m.follow.mu.Unlock()
+	var made []*mux.Session
+	for _, target := range names {
+		if shown.Contains(target) || known && had.Contains(target) {
+			continue
+		}
+		s, err := m.Mirror(mx, name, target)
+		if err != nil {
+			return made, err
+		}
+		made = append(made, s)
+	}
+	return made, nil
+}
+
+// Followed tells the manager which hosts are followed now. It forgets what the others had, so a host that comes
+// back shows all it has.
+func (m *Manager) Followed(names []string) {
+	keep := set.New[string]()
+	for _, name := range names {
+		keep.Add(name)
+	}
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	for name := range m.follow.had {
+		if !keep.Contains(name) {
+			delete(m.follow.had, name)
+		}
+	}
+}

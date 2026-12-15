@@ -13,6 +13,8 @@ var newFlags struct {
 	host     string
 	detached bool
 	attach   bool
+	cols     int
+	rows     int
 }
 
 var newCmd = &cobra.Command{
@@ -30,6 +32,9 @@ var newCmd = &cobra.Command{
 			return err
 		}
 		req = describe(req)
+		if newFlags.cols > 0 && newFlags.rows > 0 {
+			req.Cols, req.Rows = newFlags.cols, newFlags.rows
+		}
 		req.Op = server.OpNew
 		_, err := server.Ask(socket(), req)
 		return err
@@ -56,5 +61,8 @@ func init() {
 	newCmd.Flags().StringVarP(&newFlags.host, "host", "H", "", "host the session's programs run on, kept alive there by tmux")
 	newCmd.Flags().BoolVarP(&newFlags.detached, "detached", "d", false, "do not attach to the new session")
 	newCmd.Flags().BoolVarP(&newFlags.attach, "attach", "A", false, "attach to the session named by -s when it exists")
+	newCmd.Flags().IntVarP(&newFlags.cols, "cols", "x", 0, "columns of a session started with -d, until a client attaches (with -y)")
+	newCmd.Flags().IntVarP(&newFlags.rows, "rows", "y", 0, "rows of a session started with -d, until a client attaches (with -x)")
+	newCmd.MarkFlagsRequiredTogether("cols", "rows")
 	sessionCmd.AddCommand(newCmd)
 }

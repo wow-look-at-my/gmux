@@ -33,7 +33,7 @@ func TestEveryAttachDrawsInTheColoursOfItsTerminal(t *testing.T) {
 
 	// A new session reads what the terminal shows from the environment of the command.
 	done := h.background("session", "new", "-s", "live")
-	h.term.Shows(" live ")
+	h.term.Shows(" local ")
 	h.reading("ready")
 	assert.Equal(t, vt.RGB(10, 20, 30), h.trueColour("NEWCOLOUR"))
 	h.term.Send("\x02d")
