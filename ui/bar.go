@@ -86,13 +86,8 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
-<<<<<<< HEAD
-	if next, ok := c.autoNextChip(); ok {
-		cells = append(cells, next)
-=======
 	if alert, ok := c.alertChip(); ok {
 		cells = append(cells, alert)
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 	}
 	if typing, ok := c.typingChip(); ok {
 		cells = append(cells, typing)
@@ -128,11 +123,7 @@ func (c *Client) look(id, style string) string {
 		return style
 	}
 	switch style {
-<<<<<<< HEAD
-	case "tab", "chip", "close", "chip.group", "chip.group.waits":
-=======
 	case "tab", "chip", "close", "chip.group", "chip.alert":
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 		return style + ".hover"
 	}
 	return style
@@ -145,11 +136,7 @@ func windowNumber(index int) int { return index + 1 }
 func numberedWindow(digit int) int { return (digit + 9) % 10 }
 
 // tabMark is the mark for what happened in a window nobody looks at.
-<<<<<<< HEAD
-func tabMark(w mux.WindowInfo) string { return statusMark(w.Status, w.Bell, w.Activity) }
-=======
 func tabMark(w mux.WindowInfo) string { return windowNeed(w).mark() }
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 
 // tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {

@@ -102,15 +102,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host. With nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
 - A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
-<<<<<<< HEAD
-- A pane has a status (`mux/status.go`): what its program said last. A program says it through its terminal (`vt/status.go`, OSC 7501), with `gmux pane state`, or by its progress reports. A status that was said stands until the program says another, its user answers (`Mux.Answered`). The program goes quiet past a limit, or another program has the terminal (`Pane.settle`, from `Mux.Refresh`).
-- The queue (`Mux.Queue`) is the panes of every session that wait or ask, and the panes that rang where no client looks. A pane that asks is first, then the longest wait. A snoozed pane is out of it. `ui/waiting.go` has its marks, its keys and its menu.
-- A pane's goroutine reads no clock. Output sets `Pane.drew` and a bell sets `Pane.belled`: `Pane.settle` gives each its time.
-- A bell marks a pane that no client can see (`Pane.watched`): a pane out of sight, or one in a session no client shows (`Session.clients`). The first client to come takes the marks off what it sees.
-=======
 - A pane target is a session, `SESSION:WINDOW` or `%PANE` (`Mux.FindPane`). `pane send` and `pane capture` take one. `pane list` prints both forms, and `--json` on it and on `session list` is the form a script reads.
 - `pane wait` answers with the first bell or notification after it starts (`server/panes.go`). A pane counts its bells (`PaneLine.Bells`), for a script that must not miss one between a pair of waits.
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
 ## Tests

@@ -185,11 +185,7 @@
 
 				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
 				     the clock and the host longest. The directory's column is cut to the room there is. -->
-<<<<<<< HEAD
-				<Grid id="bar-info" Grid.row="3" style="bar" columns="{infoColumns}" collapse="11,10,5,4,9,8,12,2">
-=======
 				<Grid id="bar-info" Grid.row="4" style="bar" columns="{infoColumns}" collapse="10,9,4,3,8,7,11,1">
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>

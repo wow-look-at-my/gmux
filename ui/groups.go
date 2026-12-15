@@ -42,12 +42,6 @@ func (c *Client) groups(room int) []chip {
 	}
 	shown, hosts := c.shownHost(), set.New[string]()
 	for i, info := range sessions {
-<<<<<<< HEAD
-		label, tip := sessionLabel(info)
-		mark := sessionMark(info)
-		if mark != "" {
-			label += " " + mark
-=======
 		// The sessions of a host have one cell, at the place of the first. This machine is a host like any other.
 		if hosts.Contains(info.Host) {
 			continue
@@ -60,7 +54,6 @@ func (c *Client) groups(room int) []chip {
 		// The cell of a host asks for the most that a session of the host asks for.
 		for _, other := range of {
 			asks = max(asks, sessionNeed(other))
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 		}
 		cell := chip{id: idSession, action: "sessions", label: label, look: "chip.session", tip: tip}
 		if !on {

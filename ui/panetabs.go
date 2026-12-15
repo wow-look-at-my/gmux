@@ -129,9 +129,6 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			label += " [" + strconv.Itoa(tab.Panes) + "]"
 			tip = "A tab that holds several panes. Click to show it. Drag it to another pane, or to the bars for a window of its own"
 		}
-<<<<<<< HEAD
-		style, mark := "tab", statusMark(tab.Status, tab.Bell, tab.Activity)
-=======
 		style, mark, asks := "tab", "", needNone
 		switch {
 		case tab.Shown:
@@ -140,7 +137,6 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 		case tab.Activity:
 			asks = needBusy
 		}
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 		switch {
 		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.tab == tab.ID:
 			style = "tab.drag"

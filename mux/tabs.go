@@ -119,18 +119,10 @@ func (w *Window) syncTabs() {
 	if w.session.window() == w && w.session.watched.Load() {
 		w.unmark()
 	}
-<<<<<<< HEAD
-	w.clearMarks()
-}
-
-// clearMarks takes the marks off the window and off its panes that show. The caller holds the lock.
-func (w *Window) clearMarks() {
-=======
 }
 
 // unmark takes the marks off the window, and off each of its panes that shows. The caller holds the lock.
 func (w *Window) unmark() {
->>>>>>> bc5755ff5add9222ab59c02ded5a0fbfc2f5b38d
 	w.activity.Store(false)
 	w.bell.Store(false)
 	for id, p := range w.panes {

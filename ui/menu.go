@@ -130,6 +130,9 @@ func (c *Client) mainItems() []menuItem {
 	if rang := c.alertItems(); len(rang) > 0 {
 		items = append(items, submenu("Rang for you", rang))
 	}
+	if rang := c.alertItems(); len(rang) > 0 {
+		items = append(items, submenu("Rang for you", rang))
+	}
 	if c.hosts != nil {
 		items = append(items, submenu("Hosts", c.hostsItems()))
 	}

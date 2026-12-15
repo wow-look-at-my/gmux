@@ -431,6 +431,9 @@ func (s *Server) answer(req Request) (Response, error) {
 	if req.Op == OpCapture || req.Op == OpSendKeys {
 		return s.onPane(req)
 	}
+	if req.Op == OpCapture || req.Op == OpSendKeys {
+		return s.onPane(req)
+	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {
 		return Response{}, err
