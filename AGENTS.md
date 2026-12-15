@@ -27,7 +27,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `keys/` — tml input values back into the bytes a program reads.
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
 - `stats/` — the host readings as the bar writes them.
-- `prs/` — the pull request of the branch a directory has checked out: the files of the checkout, one question to GitHub through `gh`, the answers it keeps.
+- `prs/` — the pull request of the branch a directory checked out. This covers the files of the checkout, one question to GitHub through `gh`, the answers it keeps.
 - `ui/` — one attached client: `assets/screen.tml`, the pane widget, keys, pointer, menus.
 - `server/` — the socket protocol, the requests, the attach, the state file, and the control-mode server a gmux on another host keeps programs through.
 - `client/` — find or start the server, hand the terminal over.

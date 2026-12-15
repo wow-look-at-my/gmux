@@ -82,7 +82,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 
 ## The pull request of a branch
 
-A pane in a git checkout shows the pull request of its branch on the information row: `#53 ✓` when its checks passed, `✗` when one failed, `…` while they run. "approved" or "changes" follows when a review decided. A merged or closed one says so. Click the cell to copy its link, and `gmux pane list` prints the same.
+A pane in a git checkout shows the pull request of its branch on the information row. `#53 ✓` when its checks passed, `✗` when one failed, `…` while they run. "approved" or "changes" follows when a review decided. A merged or closed one says so. Click the cell to copy its link, and `gmux pane list` prints the same.
 
 gmux reads the branch from the files of the checkout and asks GitHub through `gh`, so `gh` has to be installed and signed in. A pane on another host shows none. `GMUX_PRS=off`, set before the server starts, keeps gmux from asking.
 
