@@ -112,9 +112,9 @@ func TestARemoteProgramRunsATmuxOfItsOwn(t *testing.T) {
 			_, _ = inner.Run("kill-server")
 			os.RemoveAll(dir)
 		})
-		_, p := remoteSession(t, m, "echo in-tmux:${TMUX:-no}:; exec "+strings.Join(inner.Tmux(), " ")+" new-session -s mine 'echo inner-up; exec cat'")
-		shows(t, p, "in-tmux:no:")
-		shows(t, p, "inner-up")
+		// The shell of the pane writes its TMUX into the command of the inner session, whose screen stays.
+		_, p := remoteSession(t, m, "exec "+strings.Join(inner.Tmux(), " ")+` new-session -s mine "echo in-tmux:${TMUX:-no}:inner-up; exec cat"`)
+		shows(t, p, "in-tmux:no:inner-up")
 	})
 }
 
