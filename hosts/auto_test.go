@@ -1,9 +1,11 @@
 package hosts
 
 import (
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -39,8 +41,12 @@ const (
 func autoManager(t *testing.T, path string) *Manager {
 	t.Helper()
 	t.Setenv("PATH", path)
-	// The default socket of tmux is in a directory with no server.
+	// The default directories of tmux and gmux hold no server or binary of the host running the test.
+	t.Setenv("HOME", t.TempDir())
 	t.Setenv("TMUX_TMPDIR", t.TempDir())
+	t.Setenv("XDG_RUNTIME_DIR", t.TempDir())
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("GMUX_SOCKET", "")
 	return New(Options{
 		Registry: func() (Registry, error) { return Registry{Hosts: []Host{{Name: "far", Kind: "local"}}}, nil },
 		Owner:    "one", Logf: t.Logf,
@@ -78,7 +84,13 @@ func runs(t *testing.T, path, said string, argv []string) []string {
 	t.Helper()
 	require.NoError(t, os.RemoveAll(said))
 	cmd := exec.Command(filepath.Join(path, argv[0]), argv[1:]...)
-	cmd.Env = []string{"PATH=" + path, "TMUX_TMPDIR=" + t.TempDir()}
+	cmd.Env = []string{
+		"PATH=" + path,
+		"HOME=" + t.TempDir(),
+		"TMUX_TMPDIR=" + t.TempDir(),
+		"XDG_RUNTIME_DIR=" + t.TempDir(),
+		"TMPDIR=" + t.TempDir(),
+	}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	data, err := os.ReadFile(said)
@@ -145,4 +157,68 @@ func TestAHostWithACommandOfItsOwnRunsThatCommand(t *testing.T) {
 	assert.False(t, Host{Name: "db", Tmux: []string{"tmux", "-L", "x"}}.auto())
 	assert.False(t, Host{Name: "db", Gmux: true}.auto())
 	assert.Equal(t, []string{"gmux", "server", "control"}, (&host{cfg: Host{Name: "db", Gmux: true}}).Command())
+}
+
+func TestAHostFindsGmuxOutsideItsNonInteractivePath(t *testing.T) {
+	t.Serial("the test sets the PATH and HOME of the process, which are those of the host")
+	path, _ := farPath(t, map[string]string{
+		"tmux": `case "$1" in list-sessions) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`,
+	})
+	home := t.TempDir()
+	localBin := filepath.Join(home, ".local", "bin")
+	require.NoError(t, os.MkdirAll(localBin, 0o700))
+	said := filepath.Join(home, "said")
+	script := "#!/bin/sh\necho \"gmux $*\" >>" + said + "\n" + farGmux + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(localBin, "gmux"), []byte(script), 0o700))
+
+	m := autoManager(t, path)
+	t.Setenv("HOME", home)
+	names, err := m.Sessions("far")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work", "both"}, names, "a gmux in ~/.local/bin is found even when ssh leaves it off PATH")
+	require.NoError(t, m.Connect("far"))
+
+	cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("work")[1:]...)
+	cmd.Env = []string{
+		"PATH=" + path,
+		"HOME=" + home,
+		"TMUX_TMPDIR=" + t.TempDir(),
+		"XDG_RUNTIME_DIR=" + t.TempDir(),
+		"TMPDIR=" + t.TempDir(),
+	}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	data, err := os.ReadFile(said)
+	require.NoError(t, err)
+	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
+	assert.Equal(t, "gmux server control --attach work", lines[len(lines)-1])
+}
+
+func TestAHostFindsARunningGmuxSocketWhenXDGIsUnset(t *testing.T) {
+	t.Serial("the test sets the environment of the process, which is that of the host")
+	if _, err := os.Stat("/proc/net/unix"); err != nil {
+		t.Skip("only Linux lists listening unix sockets in /proc/net/unix")
+	}
+	dir, err := os.MkdirTemp("", "gm")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+
+	sockDir := filepath.Join(dir, "gmux-"+strconv.Itoa(os.Getuid()))
+	require.NoError(t, os.MkdirAll(sockDir, 0o700))
+	sockPath := filepath.Join(sockDir, "default.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: sockPath, Net: "unix"})
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+
+	// The fake gmux answers only when GMUX_SOCKET names the listening socket.
+	checkSock := `if [ "$GMUX_SOCKET" = "` + sockPath + `" ]; then ` + farGmux + `; fi`
+	path, _ := farPath(t, map[string]string{"gmux": checkSock})
+	m := autoManager(t, path)
+	t.Setenv("XDG_RUNTIME_DIR", "")
+	t.Setenv("TMPDIR", t.TempDir())
+	t.Setenv("GMUX_SOCKET", "")
+
+	names, err := m.Sessions("far")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"work", "both"}, names, "the running gmux socket is found and exported as GMUX_SOCKET")
 }

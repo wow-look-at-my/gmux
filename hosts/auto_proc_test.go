@@ -42,7 +42,13 @@ func defaultServer(t *testing.T, bin string) (dir string, tmux func(args ...stri
 func line(t *testing.T, path, tmpdir string, argv []string) string {
 	t.Helper()
 	cmd := exec.Command(filepath.Join(path, argv[0]), argv[1:]...)
-	cmd.Env = []string{"PATH=" + path, "TMUX_TMPDIR=" + tmpdir}
+	cmd.Env = []string{
+		"PATH=" + path,
+		"HOME=" + t.TempDir(),
+		"TMUX_TMPDIR=" + tmpdir,
+		"XDG_RUNTIME_DIR=" + t.TempDir(),
+		"TMPDIR=" + t.TempDir(),
+	}
 	out, err := cmd.CombinedOutput()
 	require.NoError(t, err, "%s", out)
 	return string(out)

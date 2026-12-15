@@ -138,6 +138,9 @@ const (
 // SocketEnv names the variable that overrides the socket path.
 const SocketEnv = "GMUX_SOCKET"
 
+// runtimeDirBase is the parent of the per-user runtime directory on systemd hosts. Tests replace it.
+var runtimeDirBase = "/run/user"
+
 // SocketPath is where the server with a name listens. An explicit path wins, then the environment, then a
 // directory that only this user can read.
 func SocketPath(explicit, name string) string {
@@ -150,11 +153,25 @@ func SocketPath(explicit, name string) string {
 	if name == "" {
 		name = "default"
 	}
-	dir := filepath.Join(os.TempDir(), "gmux-"+strconv.Itoa(os.Getuid()))
+	uid := strconv.Itoa(os.Getuid())
+	dir := filepath.Join(os.TempDir(), "gmux-"+uid)
 	if run := os.Getenv("XDG_RUNTIME_DIR"); run != "" {
 		dir = filepath.Join(run, "gmux")
+	} else if runtimeDir := filepath.Join(runtimeDirBase, uid); isOwnedDir(runtimeDir) {
+		// Non-interactive ssh sessions often lack XDG_RUNTIME_DIR even though systemd keeps /run/user/$UID.
+		dir = filepath.Join(runtimeDir, "gmux")
 	}
 	return filepath.Join(dir, name+".sock")
+}
+
+// isOwnedDir reports whether path is an existing directory owned by this user.
+func isOwnedDir(path string) bool {
+	info, err := os.Stat(path)
+	if err != nil || !info.IsDir() {
+		return false
+	}
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && int(st.Uid) == os.Getuid()
 }
 
 // WriteMessage sends one value as a line, with open files riding along when there are any.
