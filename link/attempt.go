@@ -42,7 +42,9 @@ type attempt struct {
 
 	// The link's lock guards these.
 	up, wrote, running bool
-	pid                int
+	// waited is set once the link waited with a silent ssh that signs in.
+	waited bool
+	pid    int
 	tail               []byte
 
 	inMu     sync.Mutex
@@ -210,9 +212,13 @@ const masterCheckWait = 5 * time.Second
 const (
 	// signInNotice is what the console says of an ssh that signs in and writes nothing.
 	signInNotice = "gmux: ssh has not answered yet. It may wait for the host,\r\n" +
-		"or for a touch of a security key. Ctrl-C starts it again."
+		"or for a touch of a security key. Ctrl-C ends it."
 	// signInMessage is the state's line for the same.
 	signInMessage = "ssh has not answered: it may wait for a security key"
+	// signInEnded is what the console says once such an ssh ended and the link waits for the user.
+	signInEnded = "gmux: the sign-in ended with no answer. Enter tries again."
+	// signInEndedMessage is the state's line for the same.
+	signInEndedMessage = "the sign-in ended with no answer: Enter tries again"
 )
 
 // signsIn reports whether the silent transport of an attempt is an ssh that makes a connection of its own. No
@@ -233,6 +239,7 @@ func (l *Link) signsIn(a *attempt) bool {
 	l.console.write([]byte(signInNotice + "\r\n"))
 	l.mu.Lock()
 	defer l.unlock()
+	a.waited = true
 	if l.cur == a && l.state.Phase == Connecting && !l.state.Prompt {
 		s := l.state
 		s.Prompt, s.Message = true, signInMessage

@@ -176,6 +176,48 @@ func TestAMasterStaysWhileItsHostIsOutOfReach(t *testing.T) {
 	shows(t, p, "back")
 }
 
+func TestLinksThatWaitAfterASignInComeBackWithTheFirstThatIsUp(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	// Until the file is there, this ssh plays a sign-in nobody answers: it says nothing and ends.
+	dir := t.TempDir()
+	answered, path := filepath.Join(dir, "answered"), filepath.Join(dir, "ssh.sh")
+	play := "[ -e " + answered + " ] && exec ssh \"$@\"\nfor a in \"$@\"; do [ \"$a\" = -O ] && exit 255; done\n" +
+		"echo start >> " + dir + "/starts\nsleep 0.3\nexit 255\n"
+	require.NoError(t, os.WriteFile(path, []byte(play), 0o700))
+	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, o *Options) {
+		h.SSH = append([]string{"sh", path}, h.SSH[1:]...)
+		o.Patience = 50 * time.Millisecond
+	})
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo kept; exec cat")
+	s, err := manager.Mirror(m, "t", "work")
+	require.NoError(t, err)
+	waiting := func() bool {
+		for _, status := range manager.Status() {
+			if !strings.Contains(status.Message, "Enter tries again") {
+				return false
+			}
+		}
+		return p.Info().Link == mux.LinkWaiting
+	}
+	require.Eventually(t, waiting, wait, tick, "the links never stopped for the user")
+	tries, err := os.ReadFile(filepath.Join(dir, "starts"))
+	require.NoError(t, err)
+	require.Never(t, func() bool {
+		now, _ := os.ReadFile(filepath.Join(dir, "starts"))
+		return len(now) != len(tries)
+	}, time.Second, tick, "a link signed in again with nobody asking")
+	assert.Zero(t, sshd.Logins())
+
+	// The user tries the keeper again, and the sign-in works. The mirror follows with no word from the user.
+	require.NoError(t, os.WriteFile(answered, nil, 0o600))
+	require.NoError(t, manager.Connect("t"))
+	shows(t, p, "kept")
+	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never came back")
+}
+
 // silence stops the test's tmux server, so that tmux gives no answer while ssh still works. It returns the function
 // that lets tmux run again.
 func silence(t *testing.T, srv *tmuxtest.Server) func() {

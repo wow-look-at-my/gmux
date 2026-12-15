@@ -3,11 +3,13 @@
 # zero is a control master that runs.
 status=$1
 dir=$2
-shift 2
+life=$3
+shift 3
 for arg in "$@"; do
 	if [ "$arg" = "-O" ]; then
 		exit "$status"
 	fi
 done
 echo start >> "$dir/starts"
-exec sleep 600
+sleep "$life"
+exit 255

@@ -127,6 +127,15 @@ func (l *Link) Connect() {
 	}
 }
 
+// Resume starts a link that stopped after a sign-in got no answer. A link the user stopped stays stopped.
+func (l *Link) Resume() {
+	l.mu.Lock()
+	defer l.unlock()
+	if !l.closed && l.state.Phase == Idle && l.state.Failure != None {
+		l.startLocked()
+	}
+}
+
 // Disconnect stops the link. It stays Idle until Connect.
 func (l *Link) Disconnect() {
 	l.mu.Lock()
@@ -231,14 +240,26 @@ func (l *Link) stopRetryLocked() {
 }
 
 // finish reports how an attempt ended, unless the link has moved on from it, and arms the retry. Every failure
-// class retries. Only Disconnect stops a link, and a prompt of the next attempt waits for the user.
+// class retries. Only Disconnect stops a link, and a prompt of the next attempt waits for the user. A sign-in the
+// link waited with. That ended with no word of the network is the exception: the link stops until Connect or
+// Resume.
 func (l *Link) finish(a *attempt, failure Failure, message string) {
 	l.mu.Lock()
-	defer l.unlock()
 	if l.closed || l.cur != a {
+		l.mu.Unlock()
 		return
 	}
 	l.cur = nil
+	if a.waited && !a.up && failure != Network {
+		// The sign-in asked the user and got no answer. Each new try asks again, so the next one is the user's.
+		l.stopRetryLocked()
+		l.setLocked(State{Phase: Idle, Failure: failure, Message: signInEndedMessage, Since: l.state.Since, EverUp: l.state.EverUp})
+		l.unlock()
+		l.console.separate()
+		l.console.write([]byte(signInEnded + "\r\n"))
+		return
+	}
+	defer l.unlock()
 	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
 	if !a.up {
 		// The link was down before this attempt too.
