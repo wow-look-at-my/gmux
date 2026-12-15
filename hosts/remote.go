@@ -213,7 +213,14 @@ func (r *remote) start(c *tmuxctl.Client, session string) {
 	if r.spawn.Dir != "" {
 		create = append(create, "-c", tmuxctl.Literal(r.spawn.Dir))
 	}
-	for _, entry := range append([]string{"COLORTERM=truecolor"}, r.spawn.Env...) {
+	env := []string{"COLORTERM=truecolor"}
+	r.h.mu.Lock()
+	if !r.h.gmux {
+		// The tmux that keeps the program is not the user's. With no TMUX, a tmux the program runs is one of its own.
+		env = append(env, "TMUX=")
+	}
+	r.h.mu.Unlock()
+	for _, entry := range append(env, r.spawn.Env...) {
 		create = append(create, "-e", entry)
 	}
 	create = append(create, "--")
