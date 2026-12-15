@@ -209,7 +209,8 @@ const masterCheckWait = 5 * time.Second
 
 const (
 	// signInNotice is what the console says of an ssh that signs in and writes nothing.
-	signInNotice = "gmux: ssh has not answered yet. It may wait for the host, or for a touch of a security key. Ctrl-C starts it again."
+	signInNotice = "gmux: ssh has not answered yet. It may wait for the host,\r\n" +
+		"or for a touch of a security key. Ctrl-C starts it again."
 	// signInMessage is the state's line for the same.
 	signInMessage = "ssh has not answered: it may wait for a security key"
 )
