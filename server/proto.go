@@ -45,6 +45,8 @@ const (
 	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
 	OpControl = "control"
+	// OpPaneState says what the program of a pane does when Status is set, and answers with the pane's status.
+	OpPaneState = "pane-state"
 	// OpResize follows an attach, on the same connection: the client's terminal changed size.
 	OpResize = "resize"
 )
@@ -82,6 +84,12 @@ type Request struct {
 	All bool `json:"all,omitempty"`
 	// Exe is the gmux an upgrade runs in place of the server.
 	Exe string `json:"exe,omitempty"`
+	// Pane is the id of a pane, and Status what its program does. Hold, Stamp and Note are the rest of a mux.Report.
+	Pane   int    `json:"pane,omitempty"`
+	Status string `json:"status,omitempty"`
+	Hold   bool   `json:"hold,omitempty"`
+	Stamp  int64  `json:"stamp,omitempty"`
+	Note   string `json:"note,omitempty"`
 }
 
 // SessionLine is one session in a listing.

@@ -42,6 +42,7 @@ tests:
 			- "  float "
 			- "  move "
 			- "  share "
+			- "  state "
 		"!stdout":
 			- "  run "
 
@@ -189,6 +190,40 @@ tests:
 	  outputs:
 		stderr:
 			- 'no session named "ghost"'
+
+	- desc: a status is said about the pane of a session, read back, and taken off again
+	  cmd: dats/with-socket.sh 'gmux session new -d -s work -- cat && echo "first $(gmux pane state -t work)" && gmux pane state -t work waiting --note review && echo "then $(gmux pane state -t work)" && gmux pane state -t work working --hold && echo "next $(gmux pane state -t work)" && gmux pane state -t work idle && echo "last $(gmux pane state -t work)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "first idle"
+			- "then waiting"
+			- "next working"
+			- "last idle"
+
+	- desc: the program of a pane says its own status with no flag, by the variables of its pane
+	  cmd: dats/with-socket.sh 'gmux session new -d -s other -- cat && gmux session new -d -s work -- sh -c "\"$work/gmux\" pane state asking --note \"Run make?\"; echo said-it; exec cat" && shows work said-it >/dev/null && echo "work $(gmux pane state -t work)" && echo "other $(gmux pane state -t other)" && echo "by id $(gmux pane state -p 2)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work asking"
+			- "other idle"
+			- "by id asking"
+
+	- desc: a program says its status through its terminal, with the program status protocol
+	  cmd: dats/with-socket.sh 'gmux session new -d -s work -- sh -c "printf \"\\033]7501;state=blocked:kind=permission\\007\"; echo said-it; exec cat" && shows work said-it >/dev/null && echo "work $(gmux pane state -t work)"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work asking"
+
+	- desc: a status nobody knows is an error, and so is a pane that is gone
+	  cmd: dats/with-socket.sh 'gmux session new -d -s work -- cat && gmux pane state -t work sleeping; gmux pane state -p 99 waiting'
+	  exit: 1
+	  outputs:
+		stderr:
+			- '"sleeping" is no status'
+			- "no pane has the id 99"
 
 	- desc: server kill ends the server
 	  cmd: dats/with-socket.sh 'gmux session new -d && gmux server kill && gmux session list'

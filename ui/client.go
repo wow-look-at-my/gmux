@@ -123,6 +123,8 @@ type Client struct {
 	// statsOpen is set while the host's readings show in detail over the window.
 	statsOpen bool
 	longClock bool
+	// autoNext is set while an answer to a pane that waits takes the client on to the next such pane.
+	autoNext bool
 	// clip is the text copied last, which the middle button pastes.
 	clip string
 	// clipAsks are the questions about the clipboard that the terminal was asked for a pane, oldest first.

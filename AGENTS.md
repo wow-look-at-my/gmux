@@ -51,7 +51,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
 - The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `topRows` before it reaches a pane.
 - The bars never give a click to a pane's program. The menu of the group row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.
-- A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
+- A menu is a tree of `tml.MenuItem`, shown by a `tml.Cascade`. The main menu has one line for each thing: the window, the pane, the session, the panes that wait, the hosts, the server. What acts on a thing is in the submenu of its line, not beside the line. An action that ends something is a step away, in a submenu.
 - A line that opens a submenu ends in no `…`. A line that asks for more in a prompt or a form ends in `…`.
 - A menu of fixed items fits a short terminal when it is at its longest, and so does each submenu. `ui/menufit_test.go` holds that down, on the classic terminal size. An item that does not fit goes one level down, not on the end. A menu of a list, such as the hosts, can have more items than rows. The `tml.Cascade` then shows them from a first item on: the keys keep the marked item in view. The wheel moves the list (`ui/menuscroll_test.go`).
 - A colour is a `<Color>` of `ui/assets/theme.tml` with a `for` that says what it is used for. Nothing else names a colour: the pane widget reads its own from `View.Theme()`.
@@ -98,6 +98,10 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host. With nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
 - A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
+- A pane has a status (`mux/status.go`): what its program said last. A program says it through its terminal (`vt/status.go`, OSC 7501), with `gmux pane state`, or by its progress reports. A status that was said stands until the program says another, its user answers (`Mux.Answered`). The program goes quiet past a limit, or another program has the terminal (`Pane.settle`, from `Mux.Refresh`).
+- The queue (`Mux.Queue`) is the panes of every session that wait or ask, and the panes that rang where no client looks. A pane that asks is first, then the longest wait. A snoozed pane is out of it. `ui/waiting.go` has its marks, its keys and its menu.
+- A pane's goroutine reads no clock. Output sets `Pane.drew` and a bell sets `Pane.belled`: `Pane.settle` gives each its time.
+- A bell marks a pane that no client can see (`Pane.watched`): a pane out of sight, or one in a session no client shows (`Session.clients`). The first client to come takes the marks off what it sees.
 - A close from the screen that ends something asks first (`Client.askToClose`, from `mux.Running`). A command asks nothing.
 
 ## Tests

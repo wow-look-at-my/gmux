@@ -39,6 +39,11 @@ type Pane struct {
 	visible atomic.Bool
 	// activity and belled are set by output and by a bell while nobody can see the pane.
 	activity, belled atomic.Bool
+	// drew is set by output, and taken by the next look at the status.
+	drew atomic.Bool
+
+	statusMu sync.Mutex
+	status   paneStatus
 
 	mu         sync.Mutex
 	screen     *vt.Screen
@@ -155,7 +160,11 @@ func (p *Pane) bind(screen *vt.Screen) {
 	screen.OnClipboard(func(data []byte) { p.tell(Event{Kind: Clipboard, Text: string(data)}) })
 	// The clipboard is the terminal's on every host: tmux there keeps a program's question to itself.
 	screen.OnClipboardAsk(p.askClipboard)
-	screen.OnProgress(func(vt.Progress) { p.tell(Event{Kind: Changed}) })
+	screen.OnProgress(func(progress vt.Progress) {
+		p.progressed(progress)
+		p.tell(Event{Kind: Changed})
+	})
+	screen.OnStatus(p.stated)
 	screen.OnNotify(func(title, body string) {
 		p.mark()
 		p.tell(Event{Kind: Notify, Pane: p, Title: title, Text: body})
@@ -269,12 +278,33 @@ func (p *Pane) bell() {
 
 // mark marks the window of a pane that wants attention while nobody looks at it.
 func (p *Pane) mark() {
-	if ws := p.shownIn(); len(ws) > 0 && !p.visible.Load() {
-		tab, window := !p.belled.Swap(true), !ws[0].bell.Swap(true)
-		if tab || window {
-			p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
-		}
+	ws := p.shownIn()
+	if len(ws) == 0 || p.watched(ws) {
+		return
 	}
+	tab, window := !p.belled.Swap(true), !ws[0].bell.Swap(true)
+	if tab || window {
+		p.mux.emit(Event{Kind: Changed, Session: ws[0].session})
+	}
+}
+
+// watched reports whether a client can see the pane: a window on screen shows it, in a session a client shows.
+func (p *Pane) watched(ws []*Window) bool {
+	return p.visible.Load() && slices.ContainsFunc(ws, func(w *Window) bool { return w.session.clients.Load() > 0 })
+}
+
+// stated takes what the program says of itself through its terminal.
+func (p *Pane) stated(said vt.Status) {
+	report := Report{Hold: true, Note: said.Message}
+	switch said.State {
+	case vt.StatusWorking:
+		report.Status = Working
+	case vt.StatusBlocked:
+		report.Status = Asking
+	case vt.StatusDone, vt.StatusError:
+		report.Status = Waiting
+	}
+	p.mux.Say(p, report)
 }
 
 // setWindows records the windows that show the pane, its own first. The caller holds the multiplexer's lock.
@@ -516,6 +546,9 @@ type PaneInfo struct {
 	Link    LinkState
 	Since   time.Time
 	Message string
+	// Status is what the program does, and Note what it waits for.
+	Status Status
+	Note   string
 }
 
 // Info describes the pane from what the last Refresh read.
@@ -527,6 +560,7 @@ func (p *Pane) Info() PaneInfo {
 		Cols: p.cols, Rows: p.rows, Offset: p.offset, History: p.screen.HistoryLen(),
 		Host: p.backend.Host(), Link: p.link.State, Since: p.link.Since, Message: p.link.Message,
 	}
+	info.Status, info.Note = p.Status()
 	info.Exit, info.Exited = p.screen.Exit()
 	info.Keyboard = p.screen.Modes().Keyboard
 	if info.Command == "" {

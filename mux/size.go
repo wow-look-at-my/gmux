@@ -19,6 +19,10 @@ func (m *Mux) Attach(s *Session, client, cols, rows int) {
 		old = size{cols: cols, rows: rows, input: now}
 	}
 	s.sizes[client] = old
+	if s.clients.Swap(int32(len(s.sizes))) == 0 && s.window() != nil {
+		// The first client to come sees what the session shows.
+		s.window().clearMarks()
+	}
 	s.used = now
 	m.fit(s)
 }
@@ -28,6 +32,7 @@ func (m *Mux) Detach(s *Session, client int) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	delete(s.sizes, client)
+	s.clients.Store(int32(len(s.sizes)))
 	m.fit(s)
 }
 

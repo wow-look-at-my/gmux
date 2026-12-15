@@ -405,6 +405,8 @@ func (s *Server) answer(req Request) (Response, error) {
 			return Response{}, err
 		}
 		return Response{Session: session.Name}, nil
+	case OpPaneState:
+		return s.paneState(req)
 	}
 	session, err := s.mux.Find(req.Target)
 	if err != nil {
@@ -430,6 +432,33 @@ func (s *Server) answer(req Request) (Response, error) {
 		err = fmt.Errorf("unknown request %q", req.Op)
 	}
 	return resp, err
+}
+
+// paneState takes what the program of a pane says it does, and answers with the pane's status.
+func (s *Server) paneState(req Request) (Response, error) {
+	var pane *mux.Pane
+	if req.Pane != 0 {
+		if pane = s.mux.FindPane(req.Pane); pane == nil {
+			return Response{}, fmt.Errorf("no pane has the id %d", req.Pane)
+		}
+	} else {
+		session, err := s.mux.Find(req.Target)
+		if err != nil {
+			return Response{}, err
+		}
+		if pane = s.mux.ActivePane(session); pane == nil {
+			return Response{}, fmt.Errorf("session %s has ended", session.Name)
+		}
+	}
+	if req.Status != "" {
+		status, ok := mux.ParseStatus(req.Status)
+		if !ok {
+			return Response{}, fmt.Errorf("%q is no status: say idle, working, waiting or asking", req.Status)
+		}
+		s.mux.Say(pane, mux.Report{Status: status, Hold: req.Hold, Stamp: req.Stamp, Note: req.Note})
+	}
+	status, _ := pane.Status()
+	return Response{Output: status.String()}, nil
 }
 
 // move moves the pane in focus of a session where a request says, or shows it there too for OpShare.

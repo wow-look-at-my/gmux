@@ -13,6 +13,7 @@ import (
 func (p *Pane) Output(b []byte) {
 	p.mu.Lock()
 	p.screen.Write(b)
+	p.drew.Store(true)
 	for _, tap := range p.taps {
 		tap(b)
 	}

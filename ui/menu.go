@@ -125,6 +125,7 @@ func (c *Client) mainItems() []menuItem {
 		submenu("Pane", c.paneItems()),
 		submenu("Tab", c.tabItems()),
 		submenu("Session", c.sessionItems()),
+		submenu("Waiting", c.waitingItems()),
 	}
 	if c.hosts != nil {
 		items = append(items, submenu("Hosts", c.hostsItems()))

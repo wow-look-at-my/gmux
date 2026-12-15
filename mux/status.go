@@ -4,7 +4,9 @@ package mux
 
 import (
 	"slices"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/layout"
@@ -86,9 +88,47 @@ type paneStatus struct {
 	until  time.Time
 }
 
+// noteLimit is the most of a program's is kept.
+const noteLimit = 120
+
+// cleanNote makes a program's note one short line.
+func cleanNote(note string) string {
+	note = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, strings.ToValidUTF8(note, ""))
+	if runes := []rune(note); len(runes) > noteLimit {
+		note = string(runes[:noteLimit])
+	}
+	return strings.TrimSpace(note)
+}
+
+// saveStatus writes what the program said it does into a saved pane.
+func (p *Pane) saveStatus(saved *SavedPane) {
+	p.statusMu.Lock()
+	defer p.statusMu.Unlock()
+	if st := p.status; st.told && !st.guess {
+		saved.Status, saved.Hold, saved.Note = st.now.String(), st.hold, st.note
+	}
+}
+
+// restoreStatus gives a pane the status a saved pane holds. The time in the queue starts again.
+func (p *Pane) restoreStatus(saved SavedPane, now time.Time) {
+	status, ok := ParseStatus(saved.Status)
+	if !ok || status == Idle {
+		return
+	}
+	p.statusMu.Lock()
+	p.status = paneStatus{now: status, since: now, heard: now, hold: saved.Hold, told: true, note: saved.Note}
+	p.statusMu.Unlock()
+}
+
 // Say takes what a program says about the pane it runs in. A report older than the newest one is dropped.
 func (m *Mux) Say(p *Pane, r Report) {
 	now := m.now()
+	r.Note = cleanNote(r.Note)
 	p.statusMu.Lock()
 	st := &p.status
 	if r.Stamp != 0 && r.Stamp < st.stamp {
@@ -134,11 +174,22 @@ func (m *Mux) Answered(p *Pane) bool {
 // status left by a program that is gone is dropped. name is the program in the foreground. It reports whether
 // anything changed.
 func (p *Pane) settle(now time.Time, name string) bool {
-	drew := time.Unix(0, p.drew.Load())
+	drew, rings := p.drew.Swap(false), p.belled.Load()
 	p.statusMu.Lock()
 	defer p.statusMu.Unlock()
 	st := &p.status
 	changed := false
+	// A pane that rang takes its place in the queue from the first look after the bell.
+	if rings == st.rang.IsZero() {
+		st.rang = time.Time{}
+		if rings {
+			st.rang = now
+		}
+	}
+	if drew {
+		// A program that draws is not quiet.
+		st.heard = now
+	}
 	if st.asleep && !st.until.IsZero() && !now.Before(st.until) {
 		st.asleep, st.until, changed = false, time.Time{}, true
 	}
@@ -156,9 +207,6 @@ func (p *Pane) settle(now time.Time, name string) bool {
 		return changed
 	}
 	quiet := now.Sub(st.heard)
-	if drew.After(st.heard) {
-		quiet = now.Sub(drew)
-	}
 	switch {
 	case st.guess && quiet > answerGrace:
 		st.now, st.guess, st.since = st.back, false, now
@@ -183,7 +231,7 @@ func (p *Pane) progressed(progress vt.Progress) {
 		p.statusMu.Unlock()
 		return
 	}
-	st.now, st.since = next, p.mux.now()
+	st.now = next
 	p.statusMu.Unlock()
 	if next == Idle {
 		p.mark()
@@ -215,7 +263,9 @@ func (m *Mux) Skip(p *Pane) {
 // Dismiss takes a pane out of the queue, whatever put it there.
 func (m *Mux) Dismiss(p *Pane) {
 	p.belled.Store(false)
-	m.Say(p, Report{Status: Idle})
+	p.statusMu.Lock()
+	p.status = paneStatus{stamp: p.status.stamp, since: m.now()}
+	p.statusMu.Unlock()
 	p.tell(Event{Kind: Changed})
 }
 
@@ -325,8 +375,9 @@ func (m *Mux) Reveal(p *Pane) *Session {
 	return s
 }
 
-// PaneByID is the pane with an id, the one its program reads from GMUX_PANE. It is nil for a pane that is gone.
-func (m *Mux) PaneByID(id int) *Pane {
+// FindPane is the pane with an id, in whatever session holds it. A program reads the id from GMUX_PANE. It is nil
+// for a pane that is gone.
+func (m *Mux) FindPane(id int) *Pane {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, s := range m.sessions {

@@ -80,6 +80,12 @@ var bindings = []binding{
 	{key: "shift+up", action: "prompt:-1", help: "previous prompt, in a shell that marks them", repeat: true},
 	{key: "shift+down", action: "prompt:1", help: "next prompt", repeat: true},
 	{key: "y", action: "copy-output", help: "copy the last command's output"},
+	{key: "a", action: "next-waiting", help: "next pane that waits for you, in any session", repeat: true},
+	{key: "q", action: "skip-waiting", help: "later: this pane to the back of that list, on to the next"},
+	{key: "Q", action: "done-waiting", help: "done: this pane off that list, on to the next"},
+	{key: "e", action: "snooze-menu", help: "snooze: keep this pane off that list for a while"},
+	{key: "W", action: "waiting", help: "list of the panes that wait"},
+	{key: "A", action: "auto-next", help: "after an answer, go on to the next pane that waits"},
 	{key: "s", action: "sessions", help: "sessions"},
 	{key: "H", action: "hosts", help: "hosts"},
 	{key: "$", action: "rename-session", help: "rename session"},
@@ -194,7 +200,7 @@ func (c *Client) act(p *tml.Program, action string) {
 		}
 		c.mux.KillPane(s)
 	default:
-		if !c.actTab(p, name, arg, where) {
+		if !c.actTab(p, name, arg, where) && !c.actWaiting(p, name, arg, where) {
 			c.actClient(p, name, arg, where)
 		}
 	}

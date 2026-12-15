@@ -42,6 +42,7 @@ func (s *Screen) shellMark(data string) {
 	switch kind {
 	case "A":
 		s.mark |= MarkPrompt
+		s.endStatus()
 	case "C":
 		s.mark |= MarkOutput
 		s.exited = false

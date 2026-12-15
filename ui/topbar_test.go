@@ -134,8 +134,8 @@ func TestTheMenuCellSplitsUnderAProgramThatTakesThePointer(t *testing.T) {
 	require.Equal(t, "menu", r.client.overlay())
 	screen := strings.Join(r.lines(), "\n")
 	// Each line of the menu is one thing, and what is done to it is in the submenu of the line.
-	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Keyboard shortcuts"}, r.menuLabels())
-	for _, line := range []string{"Window  ", "Pane  ", "Tab  ", "Session  "} {
+	assert.Equal(t, []string{"Window", "Pane", "Tab", "Session", "Waiting", "Keyboard shortcuts"}, r.menuLabels())
+	for _, line := range []string{"Window  ", "Pane  ", "Tab  ", "Session  ", "Waiting  "} {
 		assert.Regexp(t, regexp.QuoteMeta(line)+" *> │", screen, "a line with a submenu shows the mark at the right")
 	}
 	menu := r.menuAt(0)
@@ -272,11 +272,11 @@ func TestASubmenuOpensBesideTheLineThePointerIsOn(t *testing.T) {
 	assert.Equal(t, 2, r.client.menu.Depth(), "one submenu is open at a time")
 
 	// A line with no submenu closes the one that was open.
-	r.mouse(input.Motion, input.ButtonNone, first.X+2, first.Y+1+4)
+	r.mouse(input.Motion, input.ButtonNone, first.X+2, first.Y+1+5)
 	assert.Equal(t, 1, r.client.menu.Depth())
 
 	// Right opens a submenu, left closes it, and enter runs a line.
-	r.keys("up", "up", "up", "right")
+	r.keys("up", "up", "up", "up", "right")
 	require.Equal(t, 2, r.client.menu.Depth())
 	assert.Contains(t, r.menuLabels(), "Close pane")
 	r.keys("left")

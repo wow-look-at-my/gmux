@@ -35,6 +35,7 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 | `!` `m` | move the pane to a new window, or to any window of any session |
 | `L` | show the pane in another window or session too |
 | `b` `B` | type into this pane with the others you add, stop typing into many |
+| `a` `q` `Q` | next pane that waits for you, this pane to the back of that list, this pane off it |
 | `[` | scroll back |
 | `d` | detach |
 
@@ -77,6 +78,24 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - The wheel in a pane scrolls its history, and so do page up and page down. A pane with history shows a scrollbar at its right edge: drag the thumb, or click the track.
 - A program that asks for the mouse gets it, and shift takes it back.
 - A narrower pane rewraps its text, and a wider one joins the lines again.
+
+## Panes that wait for you
+
+With several agents at work, the pane that needs you is rarely the pane you look at. gmux keeps a list of the panes. Those panes wait, across every session.
+
+- A tab ends in `…` while its program works. That tab is in `!` when the program is done and waits for you, and in `?` when it stopped to ask. A session's cell says the same of its windows. The information row counts the panes that wait: click the count for the list.
+- `ctrl+b a` goes to the next pane that waits. A pane that asks comes first. Then the pane that waited longest. `ctrl+b q` puts the pane you are in at the back, `ctrl+b Q` takes it off the list, and `ctrl+b e` snoozes it.
+- `ctrl+b A` makes an answer move you on. Send a line or pick a choice, and gmux shows the next pane that waits. `»` on the first row says that it is on.
+- A program says what it does through its terminal, with the program status protocol (`OSC 7501`). Claude Code does. There is nothing to set up.
+- A bell, a notification or the end of a progress report puts a pane on the list too. This happens when it comes from a pane you do not look at.
+- A program that speaks none of that says it with a command, from a hook or a script:
+
+```bash
+gmux pane state working                             # the pane this runs in
+gmux pane state asking --note 'Run the migration?'
+gmux pane state waiting
+gmux pane state idle                                # off the list
+```
 
 ## The terminal around gmux
 

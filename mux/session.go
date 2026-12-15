@@ -32,7 +32,9 @@ type Session struct {
 	dir          string
 	cols, rows   int
 	sizes        map[int]size
-	used         time.Time
+	// clients is how many clients show the session, for a pane that has no lock to count them under.
+	clients atomic.Int32
+	used    time.Time
 	// gutter is the columns each pane keeps free at its right edge.
 	gutter int
 	// tabRows is the rows at the top of each tiled pane that hold the tabs of its place.
@@ -77,8 +79,10 @@ type WindowInfo struct {
 	Active   bool
 	Activity bool
 	Bell     bool
-	Zoomed   bool
-	Panes    int
+	// Status is the most urgent status of the window's programs.
+	Status Status
+	Zoomed bool
+	Panes  int
 	// Hosts are the other hosts the window's programs run on, in order.
 	Hosts []string
 	// Stale is set while a pane of the window has lost the connection to its host.
@@ -111,6 +115,7 @@ func (s *Session) info() SessionInfo {
 		window := WindowInfo{
 			ID: w.ID, Index: i, Name: w.Name, Active: i == s.active,
 			Activity: w.activity.Load(), Bell: w.bell.Load(), Zoomed: w.zoomed, Panes: len(w.panes),
+			Status: w.urgent(),
 		}
 		window.Hosts, window.Stale = w.hosts()
 		info.Windows = append(info.Windows, window)
