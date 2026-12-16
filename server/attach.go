@@ -103,7 +103,8 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 
 	s.mux.Touch(session)
 	runErr := program.Run()
-	resp := Response{Session: session.Name, Exit: exitName(client.Outcome())}
+	// The client may show another session than the one it attached to, and that one may be gone.
+	resp := Response{Session: client.Session().Name, Exit: exitName(client.Outcome())}
 	if runErr != nil && !errors.Is(runErr, tml.ErrInterrupted) {
 		resp.Error = runErr.Error()
 	}
