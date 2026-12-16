@@ -52,18 +52,20 @@ func TestACellThatRangFlashes(t *testing.T) {
 	r.eventually(func() bool { return r.lookOf(groupID(other)) == "tab.alert" },
 		"the cell of the session that rang never took the alert look")
 	alert := r.client.View().Theme()["alert"]
-	at := strings.Index(r.groupRow(), "build")
-	require.GreaterOrEqual(t, at, 0, "the group row names the session: %q", r.groupRow())
+	// The sessions of this machine share one cell of the group row, so the session row names each.
+	row := r.lines()[1]
+	require.Contains(t, row, "build", "the session row names the session")
+	at := len([]rune(row[:strings.Index(row, "build")]))
 
-	plain := r.frame().At(at, 0).Style
+	plain := r.frame().At(at, 1).Style
 	assert.Equal(t, alert, plain.Fg)
 	assert.NotEqual(t, alert, plain.Bg)
 	r.send(tickMsg{})
-	lit := r.frame().At(at, 0).Style
+	lit := r.frame().At(at, 1).Style
 	assert.Equal(t, alert, lit.Bg, "the surface of the cell is in the alert colour on the next second")
 	assert.NotEqual(t, alert, lit.Fg)
 	r.send(tickMsg{})
-	assert.Equal(t, plain, r.frame().At(at, 0).Style, "the cell is as it was on the second after")
+	assert.Equal(t, plain, r.frame().At(at, 1).Style, "the cell is as it was on the second after")
 	assert.Equal(t, "tab.alert", r.lookOf(groupID(other)), "the cell asks for the same thing all the while")
 }
 
