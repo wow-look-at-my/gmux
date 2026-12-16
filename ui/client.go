@@ -83,13 +83,15 @@ const (
 type Client struct {
 	mux     *mux.Mux
 	session *mux.Session
-	id      int
-	stats   Stats
-	prs     PRs
-	hosts   Hosts
-	now     func() time.Time
-	view    *tml.View
-	window  *panes
+	// lit is true on every other second. A cell that asks for the user draws its lit look then.
+	lit    bool
+	id     int
+	stats  Stats
+	prs    PRs
+	hosts  Hosts
+	now    func() time.Time
+	view   *tml.View
+	window *panes
 	// dark is the half of the theme the view was loaded with, and fixed keeps it.
 	dark, fixed bool
 	// focus is whether the terminal's window has the focus.

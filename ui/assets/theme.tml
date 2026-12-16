@@ -35,6 +35,7 @@
 	<Style name="tab.active" extends="tab" bg="{theme.accent}" fg="{theme.accentText}" bold="true"/>
 	<Style name="tab.shown" extends="tab" bg="{theme.hover}" bold="true"/>
 	<Style name="tab.alert" extends="tab" fg="{theme.alert}" bold="true"/>
+	<Style name="tab.alert.lit" extends="tab" bg="{theme.alert}" bold="true"/>
 	<Style name="tab.busy" extends="tab" fg="{theme.warm}"/>
 	<Style name="tab.drag" extends="tab" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="tab.stale" extends="tab" fg="{theme.dim}" italic="true"/>
@@ -48,6 +49,7 @@
 	<Style name="chip.group.hover" extends="chip.group" bg="{theme.hover}"/>
 	<!-- A session or a host that rang for the user, and one with new output. -->
 	<Style name="chip.group.alert" extends="chip" fg="{theme.alert}" bold="true"/>
+	<Style name="chip.group.alert.lit" extends="chip" bg="{theme.alert}" bold="true"/>
 	<Style name="chip.group.busy" extends="chip" fg="{theme.warm}" bold="true"/>
 	<!-- The cell that counts the windows that rang. -->
 	<Style name="chip.alert" extends="chip" bg="{theme.alert}" fg="{theme.accentText}" bold="true"/>

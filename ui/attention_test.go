@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -42,6 +43,28 @@ func TestABellInAnotherSessionShowsOnTheGroupRow(t *testing.T) {
 	assert.Equal(t, needNone, sessionNeed(info), "the session on screen lost its marks")
 	assert.False(t, r.onScreen(idAlerts), "nothing else rang, so the cell that counts is gone")
 	assert.NotEqual(t, "tab.alert", r.lookOf(groupID(r.session)))
+}
+
+// A cell that asks for the user flashes: its text is in the alert colour on one second, and its surface on the next.
+func TestACellThatRangFlashes(t *testing.T) {
+	r := newRig(t, 100, 12)
+	other := r.ringer("build")
+	r.eventually(func() bool { return r.lookOf(groupID(other)) == "tab.alert" },
+		"the cell of the session that rang never took the alert look")
+	alert := r.client.View().Theme()["alert"]
+	at := strings.Index(r.groupRow(), "build")
+	require.GreaterOrEqual(t, at, 0, "the group row names the session: %q", r.groupRow())
+
+	plain := r.frame().At(at, 0).Style
+	assert.Equal(t, alert, plain.Fg)
+	assert.NotEqual(t, alert, plain.Bg)
+	r.send(tickMsg{})
+	lit := r.frame().At(at, 0).Style
+	assert.Equal(t, alert, lit.Bg, "the surface of the cell is in the alert colour on the next second")
+	assert.NotEqual(t, alert, lit.Fg)
+	r.send(tickMsg{})
+	assert.Equal(t, plain, r.frame().At(at, 0).Style, "the cell is as it was on the second after")
+	assert.Equal(t, "tab.alert", r.lookOf(groupID(other)), "the cell asks for the same thing all the while")
 }
 
 // A cell that stands for cells with no room takes the most that they ask for, so a bell never hides.
