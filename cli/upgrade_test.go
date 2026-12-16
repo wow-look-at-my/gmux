@@ -48,6 +48,38 @@ func (h *harness) replacing(version string) chan *server.Server {
 	return next
 }
 
+func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
+	h := newHarness(t)
+	next := h.replacing("54")
+	starts, err := executable()
+	require.NoError(t, err)
+
+	h.ok("session", "new", "-d", "-s", "first")
+	h.ok("session", "new", "-d", "-s", "second")
+	done := h.background("session", "attach", "-t", "first")
+	h.reading("in-first")
+	// The session the terminal attached to ends, and the terminal moves to the other.
+	h.ok("session", "kill", "-t", "first")
+	h.reading("in-second")
+
+	_, err = server.Ask(h.socket, server.Request{Op: server.OpUpgrade, Exe: starts})
+	require.NoError(t, err)
+	var second *server.Server
+	select {
+	case second = <-next:
+	case <-time.After(ttytest.Wait):
+		t.Fatal("the server never handed over")
+	}
+	require.Eventually(t, func() bool {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		return err == nil && len(resp.Sessions) == 1 && resp.Sessions[0].Attached == 1
+	}, ttytest.Wait, 20*time.Millisecond, "the terminal never attached to the next server")
+	h.reading("after-upgrade")
+	h.term.Send("\x02d")
+	assert.Equal(t, "[detached (from session second)]\n", h.await(done))
+	next <- second
+}
+
 func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	h := newHarness(t)
 	h.version = "52"
