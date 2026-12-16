@@ -319,7 +319,7 @@ func TestThePanesTermIsOneEveryHostHas(t *testing.T) {
 }
 
 func TestTheIdleTimeOfAClientComesFromTheEnvironment(t *testing.T) {
-	t.Serial("the test sets an environment variable")
+	t.Serial("the test sets IdleEnv, which every client of this package reads as its idle time")
 	t.Setenv(IdleEnv, "")
 	idle, err := idleTime()
 	require.NoError(t, err)

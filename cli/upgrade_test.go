@@ -59,7 +59,8 @@ func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
 	done := h.background("session", "attach", "-t", "first")
 	h.reading("in-first")
 	// The session the terminal attached to ends, and the terminal moves to the other.
-	h.ok("session", "kill", "-t", "first")
+	_, err = server.Ask(h.socket, server.Request{Op: server.OpKillSession, Target: "first"})
+	require.NoError(t, err)
 	h.reading("in-second")
 
 	_, err = server.Ask(h.socket, server.Request{Op: server.OpUpgrade, Exe: starts})
