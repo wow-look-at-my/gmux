@@ -3,6 +3,7 @@ package server
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -169,6 +170,7 @@ func TestAnAttachWithoutATerminalIsRefused(t *testing.T) {
 }
 
 func TestSocketPath(t *testing.T) {
+	t.Serial("the test sets the environment and runtimeDirBase of the process")
 	t.Setenv("XDG_RUNTIME_DIR", "/run/user/7")
 	t.Setenv(SocketEnv, "")
 	assert.Equal(t, "/explicit.sock", SocketPath("/explicit.sock", "name"))
@@ -179,7 +181,14 @@ func TestSocketPath(t *testing.T) {
 	assert.Equal(t, "/run/user/7/gmux/work.sock", SocketPath("", "work"), "a name asks for the default directory")
 	t.Setenv("XDG_RUNTIME_DIR", "")
 	t.Setenv(SocketEnv, "")
+	orig := runtimeDirBase
+	t.Cleanup(func() { runtimeDirBase = orig })
+	base := t.TempDir()
+	runtimeDirBase = base
 	assert.Contains(t, SocketPath("", ""), "gmux-")
+	uidDir := filepath.Join(base, strconv.Itoa(os.Getuid()))
+	require.NoError(t, os.Mkdir(uidDir, 0o700))
+	assert.Equal(t, filepath.Join(uidDir, "gmux", "default.sock"), SocketPath("", ""))
 }
 
 func TestLookupReadsAnEnvironmentList(t *testing.T) {

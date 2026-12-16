@@ -83,13 +83,14 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 
 | Line | What it runs on the host |
 | --- | --- |
-| `autoKeeper` | `gmux server control` when `gmux` is on the `PATH`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. |
+| `autoKeeper` | `gmux server control` when the host has a `gmux`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. |
 | `autoMirror` | `gmux server control --attach S` when the gmux there lists `S`. Else `tmux attach-session -t =S`. |
 | `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
 | `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
 
 - gmux keeps its session on the tmux socket `gmux` (`keeperSocket`). The default socket stays the user's. A session that an earlier keeper left on the default socket stays there (`keeperBin`). A mirror and the list of sessions read the default socket.
-- The tmux of a socket is the program of the tmux server that listens on it, when one runs (`tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`. `unanchor` uses the same program (`autoUnanchor`).
+- The tmux of a socket is the program of the tmux server that listens on it, when one runs (`tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`, or the one in a user or Homebrew bin directory (`binDirs`). `unanchor` uses the same program (`autoUnanchor`).
+- The gmux of such a host is the `gmux` on the `PATH` or else the program of the listening gmux server socket. The host also is else the one in a user or Homebrew bin directory (`gmuxBin`). A line that finds that socket exports `GMUX_SOCKET`, which a non-interactive ssh session frequently leaves out.
 - `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`).
 - The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).
 - `Gmux` in an entry forces the gmux, and `Tmux` names the command. Such a host runs that command with no `sh`.
