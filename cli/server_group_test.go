@@ -72,7 +72,7 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 	socket, logPath := filepath.Join(dir, "s.sock"), filepath.Join(dir, "log")
 
 	// Root moves the shell into the scope, and the server starts there as this user, alone: systemd-run does that.
-	start := `echo $$ >"$1/cgroup.procs" && exec "$@"`
+	start := `echo $$ >"$1/cgroup.procs" && shift && exec "$@"`
 	argv := []string{"sh", "-c", start, "sh", scope}
 	if os.Getuid() != 0 {
 		argv = append([]string{"sudo", "-n"}, argv...)
