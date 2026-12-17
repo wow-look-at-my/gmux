@@ -32,13 +32,16 @@ var groups struct {
 	next atomic.Int64
 }
 
+// ErrNoGroups is what OwnGroup reports on a system with no control groups, a Mac.
+var ErrNoGroups = errors.New("this system has no control groups")
+
 // OwnGroup finds the control group that is this process's alone, and moves this process into a group of its own
 // inside it. Each program Start runs from then on gets another group there. It returns the group. A process that
 // shares its group with others, or may not write to it, has none, and the error says which.
 func OwnGroup() (string, error) {
 	data, err := os.ReadFile("/proc/self/cgroup")
 	if err != nil {
-		return "", err
+		return "", ErrNoGroups
 	}
 	path := ""
 	for _, line := range strings.Split(string(data), "\n") {
@@ -51,7 +54,14 @@ func OwnGroup() (string, error) {
 	if path == "" || path == "/" {
 		return "", errors.New("this process is in no control group of its own")
 	}
-	return ownGroup(filepath.Join(groupMount, path))
+	// A machine that keeps the older hierarchies beside this one shows it one directory down.
+	for _, mount := range []string{groupMount, filepath.Join(groupMount, "unified")} {
+		dir := filepath.Join(mount, path)
+		if _, err := os.Stat(filepath.Join(dir, "cgroup.procs")); err == nil {
+			return ownGroup(dir)
+		}
+	}
+	return "", fmt.Errorf("the control group %s of this process is not under %s", path, groupMount)
 }
 
 // ownGroup is OwnGroup for the directory of the group this process is in.
