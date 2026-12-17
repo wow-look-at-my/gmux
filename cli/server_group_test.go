@@ -29,6 +29,9 @@ func rooted(line string, args ...string) bool {
 // the project have a root that makes one, so a runner with none fails the test.
 func scopeOfItsOwn(t *testing.T) string {
 	t.Helper()
+	if _, err := os.Stat("/proc/self/cgroup"); err != nil {
+		t.Skip("this system has no control groups")
+	}
 	me := strconv.Itoa(os.Getuid())
 	for _, mount := range []string{"/sys/fs/cgroup", "/sys/fs/cgroup/unified"} {
 		if _, err := os.Stat(filepath.Join(mount, "cgroup.controllers")); err != nil {
