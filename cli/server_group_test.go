@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/client"
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/internal/ttytest"
 	"github.com/wow-look-at-my/go-tmux/server"
@@ -136,4 +137,83 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 	left, _ := os.ReadFile(filepath.Join(panes[1], "cgroup.procs"))
 	assert.Len(t, strings.Fields(string(left)), 3, "the other pane has all its programs")
 	assert.Equal(t, under+"/gmux-server", groupOf(t, pid), "the server runs on, in its own group")
+}
+
+// userSystemd makes the systemd of this user reachable for the test, and reports whether it gives a scope. A
+// runner of the project has a root that keeps that systemd running, so a runner with none fails the test.
+func userSystemd(t *testing.T) bool {
+	t.Helper()
+	if _, err := exec.LookPath("systemd-run"); err != nil {
+		return false
+	}
+	run := "/run/user/" + strconv.Itoa(os.Getuid())
+	gives := func() bool {
+		return exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "true").Run() == nil
+	}
+	if os.Getenv("XDG_RUNTIME_DIR") == "" {
+		t.Setenv("XDG_RUNTIME_DIR", run)
+	}
+	if gives() {
+		return true
+	}
+	if os.Getenv("GITHUB_ACTIONS") != "true" {
+		return false
+	}
+	// A runner starts no systemd for the user that runs the job. Root keeps one running from here on.
+	require.True(t, rooted(`loginctl enable-linger "$1"`, strconv.Itoa(os.Getuid())), "root kept no systemd running for this user")
+	t.Setenv("XDG_RUNTIME_DIR", run)
+	require.Eventually(t, gives, ttytest.Wait, 100*time.Millisecond, "the systemd of this user never gave a scope")
+	return true
+}
+
+// A client starts the server through systemd-run, with the systemd of this machine. The server is then alone in a
+// scope it may make groups in, keeps to a group of its own there, and starts a pane. That pane is in another.
+func TestAClientStartsTheServerInAScopeOfSystemd(t *testing.T) {
+	t.Serial("the test sets the environment a client starts the server with")
+	if !userSystemd(t) {
+		t.Skip("the systemd of this user gives no scope on this machine")
+	}
+	dir, err := os.MkdirTemp("", "gmux")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s.sock")
+	t.Setenv(PRsEnv, "off")
+	t.Setenv("XDG_STATE_HOME", dir)
+	t.Setenv(hosts.FileEnv, filepath.Join(dir, "hosts.json"))
+
+	require.NoError(t, client.Start(socket, os.Args[0]))
+	t.Cleanup(func() { _, _ = server.Ask(socket, server.Request{Op: server.OpKillServer}) })
+	resp, err := server.Ask(socket, server.Request{Op: server.OpShield})
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.Fields(resp.Output)[0])
+	require.NoError(t, err)
+	log, _ := os.ReadFile(socket + ".log")
+	group := groupOf(t, pid)
+	require.Regexp(t, `\.scope/gmux-server$`, group, "the server is in a group of its own in a scope of systemd: %s", log)
+	assert.Contains(t, string(log), "the server and each pane have a control group of their own")
+
+	for _, name := range []string{"build", "other"} {
+		_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: name, Env: os.Environ(), Cols: 80, Rows: 24,
+			Command: []string{"/bin/sh", "-c", "sleep 600 & wait"}})
+		require.NoError(t, err)
+	}
+	require.NoError(t, err)
+	scope := filepath.Join("/sys/fs/cgroup", filepath.Dir(group))
+	var panes []string
+	require.Eventually(t, func() bool {
+		panes, _ = filepath.Glob(filepath.Join(scope, "gmux-pane-*"))
+		if len(panes) != 2 {
+			return false
+		}
+		procs, _ := os.ReadFile(filepath.Join(panes[0], "cgroup.procs"))
+		return len(strings.Fields(string(procs))) == 2
+	}, ttytest.Wait, 20*time.Millisecond, "the panes never had a group each in %s: %v", scope, panes)
+
+	// The kernel kills every process of the group of the pane, as it does for systemd-oomd.
+	require.NoError(t, os.WriteFile(filepath.Join(panes[0], "cgroup.kill"), []byte("1"), 0))
+	require.Eventually(t, func() bool {
+		list, err := server.Ask(socket, server.Request{Op: server.OpList})
+		return err == nil && len(list.Sessions) == 1
+	}, ttytest.Wait, 20*time.Millisecond, "the session of the pane that was killed never ended")
+	assert.Equal(t, group, groupOf(t, pid), "the server runs on, in its own group")
 }
