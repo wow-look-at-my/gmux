@@ -67,6 +67,8 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		c.mirrored(p, msg)
 	case remoteListMsg:
 		c.remoteListed(p, msg)
+	case tickMsg:
+		c.lit = !c.lit
 	case closeMsg:
 		c.quit(p, msg.why)
 	}

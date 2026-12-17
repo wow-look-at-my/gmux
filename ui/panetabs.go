@@ -184,7 +184,7 @@ func (c *Client) paneBars(view mux.WindowView) sema.Value {
 			"x":       sema.StringValue(strconv.Itoa(bar.Rect.X)),
 			"y":       sema.StringValue(strconv.Itoa(bar.Rect.Y + c.top())),
 			"columns": sema.StringValue(strconv.Itoa(width)),
-			"tabs":    records(c.paneTabs(bar, width)),
+			"tabs":    c.records(c.paneTabs(bar, width)),
 		})
 	}
 	return sema.RecordListValue(bars)

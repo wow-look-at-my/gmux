@@ -203,7 +203,7 @@ func (c *Client) hostRowProps(props tml.Props) {
 	rows := "1,0,1,*,1"
 	if c.sessionRow() {
 		rows = "1,1,1,*,1"
-		props["hostTabs"] = records(c.hostTabs(c.shownHost(), c.width))
+		props["hostTabs"] = c.records(c.hostTabs(c.shownHost(), c.width))
 	}
 	props["screenRows"] = sema.StringValue(rows)
 }
