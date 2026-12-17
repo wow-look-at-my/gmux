@@ -47,7 +47,6 @@ var menuFor = map[string]string{
 	// An upgrade starts from the shell that installed the new gmux, and an attach from it does the same.
 	"server upgrade": shellOnly,
 
-
 	// These write to the shell that ran them.
 	"ghostty config": shellOnly,
 	"version":        shellOnly,

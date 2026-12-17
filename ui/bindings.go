@@ -282,7 +282,7 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	case "shield":
 		if c.shield != nil {
 			if command := c.shield(); command != nil {
-				c.report(p, c.mux.NewWindow(s, mux.Spawn{Command: command, Host: mux.LocalHost}))
+				c.report(p, c.mux.NewWindow(c.session, mux.Spawn{Command: command, Host: mux.LocalHost}))
 			}
 		}
 	case "stop-server":

@@ -55,8 +55,7 @@ type Options struct {
 	Hosts Hosts
 	// StopServer ends the server, and with it every session. keepRemote leaves the programs on other hosts running.
 	StopServer func(keepRemote bool)
-	// Shield is the command that has root keep the out-of-memory killer of Linux off the server. It is nil where
-	// the server needs none: on another system, or once the killer passes the server over.
+	// Shield is the command that has root keep the out-of-memory killer of Linux off the server.
 	Shield func() []string
 	// Light draws the bars for a terminal with a light background.
 	Light bool
