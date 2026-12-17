@@ -119,7 +119,7 @@ func (c *Client) mainMenu(p *tml.Program, where spot) {
 }
 
 // shieldLabel is the line that has root keep the out-of-memory killer off the server. sudo asks in a new window.
-const shieldLabel = "Keep the memory killer off gmux…"
+const shieldLabel = "Shield gmux…"
 
 // mainItems are the lines of the main menu.
 func (c *Client) mainItems() []menuItem {
