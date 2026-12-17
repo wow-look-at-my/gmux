@@ -176,10 +176,8 @@ func userSystemd(t *testing.T) bool {
 	require.NoError(t, err, "root kept no systemd running for this user: %s", out)
 	t.Cleanup(func() { rooted(`loginctl disable-linger "$1"`, me) })
 	t.Setenv("XDG_RUNTIME_DIR", run)
-	require.Eventually(t, gives, ttytest.Wait, 100*time.Millisecond, "the systemd of this user never gave a scope")
-	if t.Failed() {
-		t.Logf("systemd-run said: %s", said)
-	}
+	gave := assert.Eventually(t, gives, ttytest.Wait, 100*time.Millisecond)
+	require.True(t, gave, "the systemd of this user never gave a scope: %s", said)
 	return true
 }
 
