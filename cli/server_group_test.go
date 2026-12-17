@@ -139,22 +139,23 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 	assert.Equal(t, under+"/gmux-server", groupOf(t, pid), "the server runs on, in its own group")
 }
 
-// onRunner reports a runner of the project, by what a runner says of itself.
-func onRunner() bool { return os.Getenv("GITHUB_ACTIONS") == "true" || os.Getenv("CI") == "true" }
-
 // userSystemd makes the systemd of this user reachable for the test, and reports whether it gives a scope. A
 // runner of the project has a root that keeps that systemd running, so a runner with none fails the test.
 func userSystemd(t *testing.T) bool {
 	t.Helper()
+	// A machine that systemd runs, with a root that asks for no password, has all the test needs. It must work there.
+	init, _ := os.ReadFile("/proc/1/comm")
+	must := strings.TrimSpace(string(init)) == "systemd" && rooted("true")
 	if _, err := exec.LookPath("systemd-run"); err != nil {
-		if _, groups := os.Stat("/proc/self/cgroup"); groups == nil {
-			require.False(t, onRunner(), "a Linux runner has no systemd-run")
-		}
+		require.False(t, must, "systemd runs this machine, and it has no systemd-run: %v", err)
 		return false
 	}
 	run := "/run/user/" + strconv.Itoa(os.Getuid())
+	said := ""
 	gives := func() bool {
-		return exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "true").Run() == nil
+		out, err := exec.Command("systemd-run", "--user", "--scope", "--quiet", "--collect", "true").CombinedOutput()
+		said = string(out)
+		return err == nil
 	}
 	if os.Getenv("XDG_RUNTIME_DIR") == "" {
 		t.Setenv("XDG_RUNTIME_DIR", run)
@@ -162,15 +163,23 @@ func userSystemd(t *testing.T) bool {
 	if gives() {
 		return true
 	}
-	// A machine starts no systemd for a user who is not signed in, a runner of the project among them.
-	me := strconv.Itoa(os.Getuid())
-	if !rooted(`test "$(loginctl show-user "$1" -p Linger --value 2>/dev/null)" != yes && loginctl enable-linger "$1"`, me) {
-		require.False(t, onRunner(), "root kept no systemd running for the user of a runner")
+	if !must {
 		return false
 	}
+	// A machine starts no systemd for a user who is not signed in, a runner of the project among them.
+	me := strconv.Itoa(os.Getuid())
+	lingers := []string{"sh", "-c", `loginctl enable-linger "$1" 2>&1`, "sh", me}
+	if os.Getuid() != 0 {
+		lingers = append([]string{"sudo", "-n"}, lingers...)
+	}
+	out, err := exec.Command(lingers[0], lingers[1:]...).CombinedOutput()
+	require.NoError(t, err, "root kept no systemd running for this user: %s", out)
 	t.Cleanup(func() { rooted(`loginctl disable-linger "$1"`, me) })
 	t.Setenv("XDG_RUNTIME_DIR", run)
 	require.Eventually(t, gives, ttytest.Wait, 100*time.Millisecond, "the systemd of this user never gave a scope")
+	if t.Failed() {
+		t.Logf("systemd-run said: %s", said)
+	}
 	return true
 }
 
