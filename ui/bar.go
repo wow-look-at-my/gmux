@@ -48,13 +48,21 @@ func (c chip) record() map[string]sema.Value {
 	return fields
 }
 
-func records(chips []chip) sema.Value {
+// records is the cells as the screen reads them. A cell that asks for the user takes its lit look on every other
+// second, so it flashes.
+func (c *Client) records(chips []chip) sema.Value {
 	items := make([]map[string]sema.Value, 0, len(chips))
-	for _, c := range chips {
-		items = append(items, c.record())
+	for _, cell := range chips {
+		if c.lit && lights(cell.look) {
+			cell.look += ".lit"
+		}
+		items = append(items, cell.record())
 	}
 	return sema.RecordListValue(items)
 }
+
+// lights reports a look that flashes: that of a tab or of a cell of the group row that asks for the user.
+func lights(look string) bool { return look == "tab.alert" || look == "chip.group.alert" }
 
 // width is the cells a chip takes: its label, a cell of padding on each side, and the close cell with its gap.
 func (c chip) width() int {
@@ -233,11 +241,11 @@ func (c *Client) Props() tml.Props {
 	view := c.mux.View(c.session)
 	windows := append(c.tabs(info, c.width-plus.width()), plus)
 	props := tml.Props{
-		"groups":   records(c.groups(c.width - taken)),
+		"groups":   c.records(c.groups(c.width - taken)),
 		"menuLook": sema.StringValue(c.look(idMainMenu, "chip")),
-		"tabs":     records(windows),
+		"tabs":     c.records(windows),
 		"paneBars": c.paneBars(view),
-		"actions":  records(actions),
+		"actions":  c.records(actions),
 		"mode":     sema.StringValue(c.mode()),
 		"clock":    sema.StringValue(c.clock()),
 	}
