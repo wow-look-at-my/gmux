@@ -65,9 +65,9 @@ func TestRootMakesTheKillerNeverTakeTheServer(t *testing.T) {
 		return err == nil
 	}, ttytest.Wait, 20*time.Millisecond, "the server never answered")
 
-	// The shell waits until its score is set. What it starts then writes the score it took from the shell.
+	// What the shell starts at once writes the score it took from the shell.
 	_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: "work", Env: os.Environ(), Cols: 80, Rows: 24,
-		Command: []string{"/bin/sh", "-c", "sleep 0.3; cat /proc/self/oom_score_adj >" + wrote + "; sleep 600"}})
+		Command: []string{"/bin/sh", "-c", "cat /proc/self/oom_score_adj >" + wrote + "; sleep 600"}})
 	require.NoError(t, err)
 
 	// A root that asks nobody for a password: sudo with no terminal to ask on fails at once.

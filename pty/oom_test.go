@@ -48,10 +48,13 @@ func TestTheKillerTakesAProgramOfAPaneBeforeItsServer(t *testing.T) {
 	if !ok {
 		t.Skip("this system keeps no out-of-memory score")
 	}
-	// The shell waits until its score is set. What it starts then prints the score it took from the shell.
-	p, err := Start(shell("sleep 0.3; echo score=$(cat /proc/self/oom_score_adj)."))
+	// The shell has its score from its first instruction, so what it starts at once has it too.
+	p, err := Start(shell("read own </proc/self/oom_score_adj; echo own=$own. score=$(cat /proc/self/oom_score_adj)."))
 	require.NoError(t, err)
 	defer p.Close()
-	assert.Contains(t, drain(t, p), "score="+strconv.Itoa(offered(server))+".")
+	want := strconv.Itoa(offered(server))
+	assert.Contains(t, drain(t, p), "own="+want+". score="+want+".")
+	after, _ := oomScore("self")
+	assert.Equal(t, server, after, "this process has its own score again")
 	assert.Greater(t, offered(server), server)
 }

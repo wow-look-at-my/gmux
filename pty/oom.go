@@ -7,6 +7,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const (
@@ -44,16 +45,13 @@ func Score() (score int, shielded, ok bool) {
 // ScoreFile is the file that holds the score of a process.
 func ScoreFile(pid int) string { return oomPath(strconv.Itoa(pid)) }
 
-// Shield asks the killer to pass this process over. It returns the score the process has after that. shielded is
-// true when the killer never takes it. ok is false where the system keeps no score.
+// Shield asks the killer to pass this process over.
 func Shield() (score int, shielded, ok bool) {
 	now, ok := oomScore("self")
 	if !ok {
 		return 0, false, false
 	}
-	score = lowest(now, func(score int) error {
-		return os.WriteFile(oomPath("self"), []byte(strconv.Itoa(score)), 0)
-	})
+	score = lowest(now, setScore)
 	return score, score == oomFloor, true
 }
 
@@ -71,12 +69,29 @@ func lowest(now int, set func(score int) error) int {
 // offered is the score of a program of a pane, from the score of this process.
 func offered(server int) int { return min(oomCeiling, max(server, 0)+oomOffer) }
 
-// offer puts a program this process started ahead of it for the killer. What
-// the program starts takes the same score.
-func offer(pid int) {
+// oomMu lets one program start at a time while this process holds the score of a pane.
+var oomMu sync.Mutex
+
+// offer gives this process the score of a program of a pane, for the program it starts next. A program takes the
+// score of its parent, and so does all that it starts. The function it returns puts the own score back. A score
+// that something else set meanwhile, such as root, stays.
+func offer() (own func()) {
+	oomMu.Lock()
 	server, ok := oomScore("self")
-	if !ok {
-		return
+	raised := offered(server)
+	if !ok || setScore(raised) != nil {
+		oomMu.Unlock()
+		return func() {}
 	}
-	_ = os.WriteFile(oomPath(strconv.Itoa(pid)), []byte(strconv.Itoa(offered(server))), 0)
+	return func() {
+		defer oomMu.Unlock()
+		if now, ok := oomScore("self"); ok && now == raised {
+			_ = setScore(server)
+		}
+	}
+}
+
+// setScore sets the score of this process.
+func setScore(score int) error {
+	return os.WriteFile(oomPath("self"), []byte(strconv.Itoa(score)), 0)
 }
