@@ -55,6 +55,9 @@ type Options struct {
 	Hosts Hosts
 	// StopServer ends the server, and with it every session. keepRemote leaves the programs on other hosts running.
 	StopServer func(keepRemote bool)
+	// Shield is the command that has root keep the out-of-memory killer of Linux off the server. It is nil where
+	// the server needs none: on another system, or once the killer passes the server over.
+	Shield func() []string
 	// Light draws the bars for a terminal with a light background.
 	Light bool
 	// FixedTheme keeps the bars as Light says. Without it they follow the colour scheme the terminal reports.
@@ -130,6 +133,7 @@ type Client struct {
 	ask        *prompt
 	form       *hostForm
 	stopServer func(keepRemote bool)
+	shield     func() []string
 	help       bool
 	note       string
 	// noteUntil is when the note leaves the bar.
@@ -156,7 +160,7 @@ type Client struct {
 func New(opts Options) (*Client, error) {
 	c := &Client{
 		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, prs: opts.PRs, hosts: opts.Hosts, now: opts.Now,
-		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer,
+		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer, shield: opts.Shield,
 		// The program asks for these key reports as it takes the terminal.
 		out:  outer{keyboard: keys.Outer(0)},
 		pics: pictures{on: opts.Pictures},

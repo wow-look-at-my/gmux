@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -20,10 +21,40 @@ func (r *rig) whole(name string) {
 	assert.LessOrEqual(r.t, target.Rect.Y+target.Rect.H, r.height, "the %s ends on screen; it holds %q", name, labels)
 }
 
+// The main menu has a line that keeps the out-of-memory killer off the server, while the server needs it. The line
+// runs the command of the server in a new window, where sudo can ask.
+func TestTheMainMenuKeepsTheMemoryKillerOffTheServer(t *testing.T) {
+	r := newRig(t, 100, 24)
+	r.clickOn(idMainMenu)
+	assert.NotContains(t, r.menuLabels(), shieldLabel, "a server that needs nothing from root has no line")
+	r.keys("escape")
+
+	needed := true
+	r.client.shield = func() []string {
+		if !needed {
+			return nil
+		}
+		return []string{"/bin/sh", "-c", "echo shield-ran; exec cat"}
+	}
+	info, _ := r.mux.Info(r.session)
+	before := len(info.Windows)
+	r.clickOn(idMainMenu)
+	r.pick(shieldLabel)
+	info, _ = r.mux.Info(r.session)
+	require.Len(t, info.Windows, before+1, "the command runs in a window of its own")
+	r.eventually(func() bool { return strings.Contains(strings.Join(r.window(), "\n"), "shield-ran") },
+		"the window never showed the command")
+
+	needed = false
+	r.clickOn(idMainMenu)
+	assert.NotContains(t, r.menuLabels(), shieldLabel, "the line goes once the killer passes the server over")
+}
+
 func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 80, 24, mux.Config{Hosts: fake}, fake)
 	r.client.stopServer = func(bool) {}
+	r.client.shield = func() []string { return []string{"true"} }
 
 	// Every item that comes and goes is there: a second pane, a pane shown twice, panes typed into, a copied text.
 	require.NoError(t, r.mux.Split(r.session, layout.Columns, mux.Spawn{}))
@@ -38,7 +69,7 @@ func TestTheMenusFitAShortTerminalAtTheirLongest(t *testing.T) {
 
 	r.clickOn(idMainMenu)
 	assert.Equal(t, []string{
-		"Window", "Pane", "Tab", "Session", "Stopped panes", "Hosts", "Keyboard shortcuts", "Stop gmux",
+		"Window", "Pane", "Tab", "Session", "Stopped panes", "Hosts", "Keyboard shortcuts", shieldLabel, "Stop gmux",
 	}, r.menuLabels())
 	r.whole("main menu")
 	for _, line := range []string{"Window", "Tab", "Session", "Stopped panes", "Hosts", "Stop gmux"} {

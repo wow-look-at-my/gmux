@@ -118,6 +118,9 @@ func (c *Client) mainMenu(p *tml.Program, where spot) {
 	c.askRemote(p, open)
 }
 
+// shieldLabel is the line that has root keep the out-of-memory killer off the server. sudo asks in a new window.
+const shieldLabel = "Keep the memory killer off gmux…"
+
 // mainItems are the lines of the main menu.
 func (c *Client) mainItems() []menuItem {
 	items := []menuItem{
@@ -131,6 +134,9 @@ func (c *Client) mainItems() []menuItem {
 		items = append(items, submenu("Hosts", c.hostsItems()))
 	}
 	items = append(items, item("Keyboard shortcuts", "help"))
+	if c.shield != nil && c.shield() != nil {
+		items = append(items, item(shieldLabel, "shield"))
+	}
 	if c.stopServer != nil {
 		items = append(items, submenu("Stop gmux", c.stopItems()))
 	}

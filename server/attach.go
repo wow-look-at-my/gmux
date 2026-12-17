@@ -49,6 +49,7 @@ func (s *Server) attach(conn *net.UnixConn, reader *Reader, req Request, files [
 				s.Close()
 			}()
 		},
+		Shield: s.shield,
 	}
 	if s.stats != nil {
 		options.Stats = s.stats

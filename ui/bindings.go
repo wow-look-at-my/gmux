@@ -279,6 +279,12 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 		if ending := c.named(arg); ending != nil {
 			c.mux.KillSession(ending)
 		}
+	case "shield":
+		if c.shield != nil {
+			if command := c.shield(); command != nil {
+				c.report(p, c.mux.NewWindow(s, mux.Spawn{Command: command, Host: mux.LocalHost}))
+			}
+		}
 	case "stop-server":
 		if c.stopServer != nil {
 			c.stopServer(arg == "keep")
