@@ -53,6 +53,12 @@ var serverRunCmd = &cobra.Command{
 		}
 		logger.Printf("listening on %s", path)
 		shield(logger.Printf)
+		if group, err := pty.OwnGroup(); err == nil {
+			logger.Printf("the server and each pane have a control group of their own in %s", group)
+		} else if !errors.Is(err, os.ErrNotExist) {
+			// A system with no control groups, a Mac, has no such killer.
+			logger.Printf("a killer that takes a whole control group takes the server with the panes: %v", err)
+		}
 		return srv.Serve()
 	},
 }

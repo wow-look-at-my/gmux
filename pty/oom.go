@@ -72,19 +72,24 @@ func offered(server int) int { return min(oomCeiling, max(server, 0)+oomOffer) }
 // oomMu lets one program start at a time while this process holds the score of a pane.
 var oomMu sync.Mutex
 
-// offer gives this process the score of a program of a pane, for the program it starts next. A program takes the
-// score of its parent, and so does all that it starts. The function it returns puts the own score back. A score
+// offer gives this process the score of a program of a pane, for the program
+// it starts next. A program takes the score of its parent, and so does all
+// that it starts. The function it returns puts the own score back. A score
 // that something else set meanwhile, such as root, stays.
 func offer() (own func()) {
 	oomMu.Lock()
+	back := regroup()
 	server, ok := oomScore("self")
 	raised := offered(server)
 	if !ok || setScore(raised) != nil {
-		oomMu.Unlock()
-		return func() {}
+		return func() {
+			back()
+			oomMu.Unlock()
+		}
 	}
 	return func() {
 		defer oomMu.Unlock()
+		back()
 		if now, ok := oomScore("self"); ok && now == raised {
 			_ = setScore(server)
 		}
