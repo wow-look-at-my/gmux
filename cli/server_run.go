@@ -62,10 +62,10 @@ func shield(logf func(string, ...any)) {
 	score, shielded, ok := pty.Shield()
 	switch {
 	case !ok:
-	case shielded:
+	case shielded, shieldSelf():
 		logf("the out-of-memory killer passes this server over")
 	default:
-		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass the server over", score)
+		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass this server and every later one over", score)
 	}
 }
 

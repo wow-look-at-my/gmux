@@ -15,7 +15,7 @@ gmux session rename -t work job
 gmux session kill -t job
 gmux server kill              # end the server and every session
 gmux server upgrade           # run the gmux you just installed, and keep every session
-gmux server shield            # Linux: have root tell the out-of-memory killer never to take the server
+gmux server shield            # Linux: make the out-of-memory killer never take the server, now and at every start
 gmux version
 ```
 
@@ -194,7 +194,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 The binary is one portable executable. The tests run on Linux and on a Mac. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
 
-On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. `gmux server shield` goes further: it runs sudo, and the kernel then never takes the server, across every upgrade.
+On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. `gmux server shield` goes further. It runs sudo one time, installs a small helper of root with a sudo rule for you, and the kernel then never takes the server. Every server you start later shields itself through the helper and asks nothing. `--once` installs nothing, and `--remove` takes the helper away.
 
 ## Build
 
