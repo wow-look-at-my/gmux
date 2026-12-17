@@ -66,6 +66,7 @@ func Start(c Command) (*Pty, error) {
 		return nil, fmt.Errorf("pty: start %s: %w", c.Path, err)
 	}
 	p.proc = cmd.Process
+	offer(p.proc.Pid)
 	go p.wait()
 	return p, nil
 }
