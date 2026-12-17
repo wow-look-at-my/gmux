@@ -45,6 +45,8 @@ var menuFor = map[string]string{
 	"server control": shellOnly,
 	// An upgrade starts from the shell that installed the new gmux, and an attach from it does the same.
 	"server upgrade": shellOnly,
+	// Root sets the score of the server, and sudo asks for a password in the shell that ran it.
+	"server shield": shellOnly,
 	// These write to the shell that ran them.
 	"ghostty config": shellOnly,
 	"version":        shellOnly,

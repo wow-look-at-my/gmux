@@ -31,6 +31,19 @@ func oomScore(pid string) (score int, ok bool) {
 	return score, err == nil
 }
 
+// Floor is the score of a process the killer never takes.
+const Floor = oomFloor
+
+// Score is the score of this process. shielded is true when the killer never takes it. ok is false where the
+// system keeps no score.
+func Score() (score int, shielded, ok bool) {
+	score, ok = oomScore("self")
+	return score, ok && score == oomFloor, ok
+}
+
+// ScoreFile is the file that holds the score of a process.
+func ScoreFile(pid int) string { return oomPath(strconv.Itoa(pid)) }
+
 // Shield asks the killer to pass this process over. It returns the score the process has after that. shielded is
 // true when the killer never takes it. ok is false where the system keeps no score.
 func Shield() (score int, shielded, ok bool) {

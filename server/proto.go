@@ -45,6 +45,8 @@ const (
 	// OpVersion answers with the release the server was built as.
 	OpVersion = "version"
 	OpUpgrade = "upgrade"
+	// OpShield answers with the process id of the server, and the score the out-of-memory killer counts it at.
+	OpShield = "shield"
 	// OpMirrorAll shows every session of Host that no session shows yet. Output names the new sessions.
 	OpMirrorAll = "mirror-all"
 	// OpControl turns the connection into a control-mode session: a gmux on another host keeps its programs here.
