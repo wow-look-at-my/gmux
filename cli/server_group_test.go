@@ -139,11 +139,17 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 	assert.Equal(t, under+"/gmux-server", groupOf(t, pid), "the server runs on, in its own group")
 }
 
+// onRunner reports a runner of the project, by what a runner says of itself.
+func onRunner() bool { return os.Getenv("GITHUB_ACTIONS") == "true" || os.Getenv("CI") == "true" }
+
 // userSystemd makes the systemd of this user reachable for the test, and reports whether it gives a scope. A
 // runner of the project has a root that keeps that systemd running, so a runner with none fails the test.
 func userSystemd(t *testing.T) bool {
 	t.Helper()
 	if _, err := exec.LookPath("systemd-run"); err != nil {
+		if _, groups := os.Stat("/proc/self/cgroup"); groups == nil {
+			require.False(t, onRunner(), "a Linux runner has no systemd-run")
+		}
 		return false
 	}
 	run := "/run/user/" + strconv.Itoa(os.Getuid())
@@ -156,7 +162,7 @@ func userSystemd(t *testing.T) bool {
 	if gives() {
 		return true
 	}
-	if os.Getenv("GITHUB_ACTIONS") != "true" {
+	if !onRunner() {
 		return false
 	}
 	// A runner starts no systemd for the user that runs the job. Root keeps one running from here on.
