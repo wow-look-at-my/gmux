@@ -162,8 +162,7 @@ func userSystemd(t *testing.T) bool {
 	if gives() {
 		return true
 	}
-	// A machine starts no systemd for a user who is not signed in, a runner of the project among them. Root keeps
-	// one running for the time of the test, where root asks for no password.
+	// A machine starts no systemd for a user who is not signed in, a runner of the project among them.
 	me := strconv.Itoa(os.Getuid())
 	if !rooted(`test "$(loginctl show-user "$1" -p Linger --value 2>/dev/null)" != yes && loginctl enable-linger "$1"`, me) {
 		require.False(t, onRunner(), "root kept no systemd running for the user of a runner")
