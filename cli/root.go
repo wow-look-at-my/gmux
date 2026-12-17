@@ -119,6 +119,9 @@ func attach(cmd *cobra.Command, req server.Request) error {
 			again.Target = ""
 			resp, err = client.Attach(socket(), again, terminal())
 		}
+		if err != nil {
+			return fmt.Errorf("the server replaced itself, and the terminal did not come back to a session: %w", err)
+		}
 	}
 	if err != nil {
 		return err
