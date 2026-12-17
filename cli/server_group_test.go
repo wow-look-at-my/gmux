@@ -214,6 +214,10 @@ func TestAClientStartsTheServerInAScopeOfSystemd(t *testing.T) {
 	}
 	require.NoError(t, err)
 	scope := filepath.Join("/sys/fs/cgroup", filepath.Dir(group))
+	if _, err := os.Stat(scope); err != nil {
+		// A machine that keeps the older hierarchies shows this one a directory down.
+		scope = filepath.Join("/sys/fs/cgroup/unified", filepath.Dir(group))
+	}
 	var panes []string
 	require.Eventually(t, func() bool {
 		panes, _ = filepath.Glob(filepath.Join(scope, "gmux-pane-*"))
