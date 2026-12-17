@@ -71,10 +71,19 @@ func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
 	case <-time.After(ttytest.Wait):
 		t.Fatal("the server never handed over")
 	}
-	require.Eventually(t, func() bool {
+	if !assert.Eventually(t, func() bool {
 		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
 		return err == nil && len(resp.Sessions) == 1 && resp.Sessions[0].Attached == 1
-	}, ttytest.Wait, 20*time.Millisecond, "the terminal never attached to the next server")
+	}, ttytest.Wait, 20*time.Millisecond, "the terminal never attached to the next server") {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		ended := "the attach still runs"
+		select {
+		case out := <-done:
+			ended = "the attach ended with: " + out
+		default:
+		}
+		t.Fatalf("the server lists %+v (%v), and %s", resp.Sessions, err, ended)
+	}
 	h.reading("after-upgrade")
 	h.term.Send("\x02d")
 	assert.Equal(t, "[detached (from session second)]\n", h.await(done))
