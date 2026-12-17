@@ -65,7 +65,7 @@ func shield(logf func(string, ...any)) {
 	case shielded:
 		logf("the out-of-memory killer passes this server over")
 	default:
-		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first: only root may ask for less", score)
+		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first: the host lets this server ask for no less", score)
 	}
 }
 

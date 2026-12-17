@@ -193,7 +193,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 The binary is one portable executable. The tests run on Linux and on a Mac. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
 
-On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. A server that root runs is never taken. The server's log says which it got.
+On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. A server with the privilege to ask, such as one that root runs, is never taken. The server's log says which it got.
 
 ## Build
 
