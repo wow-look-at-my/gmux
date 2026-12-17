@@ -25,6 +25,10 @@ const helperEnv = "GMUX_TEST_SHIELD_HELPER"
 // TestMain lets the test binary stand in for gmux as the program that runs a server. A test has a server in a
 // process of its own.
 func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--help" {
+		// A server checks that the program it upgrades to starts.
+		os.Exit(0)
+	}
 	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" {
 		if helper := os.Getenv(helperEnv); helper != "" {
 			shieldHelper = helper
@@ -186,11 +190,14 @@ func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
 	socket, wrote, helper := filepath.Join(dir, "s.sock"), filepath.Join(dir, "score"), filepath.Join(dir, "gmux-shield")
 	require.NoError(t, os.WriteFile(helper, []byte(shieldScript), 0o755))
 
-	var log bytes.Buffer
+	logPath := filepath.Join(dir, "log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	defer logFile.Close()
 	srv := exec.Command(os.Args[0], "server", "run", "--socket", socket, "--no-stats")
 	srv.Env = append(os.Environ(), PRsEnv+"=off", "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
 		helperEnv+"="+helper)
-	srv.Stderr = &log
+	srv.Stderr = logFile
 	require.NoError(t, srv.Start())
 	t.Cleanup(func() {
 		_ = srv.Process.Kill()
@@ -238,4 +245,26 @@ func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
 		assert.Regexp(t, "root did not set the score|still counts the server", errOut.String())
 		assert.Equal(t, started, read())
 	}
+
+	// The server replaces its own program, as an upgrade does. The kernel keeps the score of a process across that.
+	outcome := "root set no score on this machine, and an upgrade changes nothing"
+	if started == "-1000" {
+		outcome = "root set the score of the server to -1000, and an upgrade keeps it"
+	}
+	t.Run(outcome, func(t *testing.T) {
+		_, err := server.Ask(socket, server.Request{Op: server.OpUpgrade, Exe: os.Args[0]})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			data, _ := os.ReadFile(logPath)
+			return strings.Count(string(data), "listening on") == 2
+		}, ttytest.Wait, 20*time.Millisecond, "the next server never took the socket")
+		resp, err := server.Ask(socket, server.Request{Op: server.OpShield})
+		require.NoError(t, err)
+		assert.Equal(t, strconv.Itoa(srv.Process.Pid)+" "+started, resp.Output, "the same process, with the score it had")
+		assert.Equal(t, started, read())
+		list, err := server.Ask(socket, server.Request{Op: server.OpList})
+		require.NoError(t, err)
+		require.Len(t, list.Sessions, 1, "the session came across")
+		assert.Equal(t, "work", list.Sessions[0].Name)
+	})
 }
