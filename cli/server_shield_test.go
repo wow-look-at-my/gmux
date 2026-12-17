@@ -177,13 +177,53 @@ func TestTheHelperOfRootRefusesAProcessOfAnotherUser(t *testing.T) {
 	}
 }
 
-// A server in a process of its own, with a program in a pane. The server shields itself through the helper of
-// root when it starts, and the program keeps the score of a pane. Where root sets no score, nothing claims it did.
-func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
-	t.Serial("the test puts a root that asks for no password in the place of sudo")
+// rootSetsScores reports whether root gives a process of this user the score that is never taken, with no password.
+// The runners of the project have such a root, so a runner with none fails the test.
+func rootSetsScores(t *testing.T) bool {
+	t.Helper()
 	if _, _, ok := pty.Score(); !ok {
 		t.Skip("this system keeps no out-of-memory score")
 	}
+	idle := exec.Command("sleep", "30")
+	require.NoError(t, idle.Start())
+	defer func() {
+		_ = idle.Process.Kill()
+		_, _ = idle.Process.Wait()
+	}()
+	argv := []string{"sh", "-c", shieldScript, "gmux-shield", strconv.Itoa(idle.Process.Pid)}
+	if os.Getuid() != 0 {
+		argv = append([]string{"sudo", "-n"}, argv...)
+	}
+	_ = exec.Command(argv[0], argv[1:]...).Run()
+	score, err := os.ReadFile(pty.ScoreFile(idle.Process.Pid))
+	require.NoError(t, err)
+	sets := strings.TrimSpace(string(score)) == "-1000"
+	if !sets {
+		require.NotEqual(t, "true", os.Getenv("GITHUB_ACTIONS"), "the root of a runner set no score: %s", score)
+	}
+	return sets
+}
+
+func TestRootSetsTheScoreOfAServerAsItStartsAndAnUpgradeKeepsIt(t *testing.T) {
+	t.Serial("the test puts a root that asks for no password in the place of sudo")
+	if !rootSetsScores(t) {
+		t.Skip("root sets no score on this machine")
+	}
+	serverThroughTheHelper(t, true)
+}
+
+func TestWhereRootSetsNoScoreNothingSaysItDid(t *testing.T) {
+	t.Serial("the test puts a root that sets no score in the place of sudo")
+	if rootSetsScores(t) {
+		t.Skip("root sets scores on this machine")
+	}
+	serverThroughTheHelper(t, false)
+}
+
+// serverThroughTheHelper runs a server in a process of its own, with a program in a pane. The server shields itself
+// through the helper of root when it starts, and the program keeps the score of a pane. exempt says whether root
+// sets a score on this machine.
+func serverThroughTheHelper(t *testing.T, exempt bool) {
 	dir, err := os.MkdirTemp("", "gmux")
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
@@ -220,10 +260,10 @@ func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
 	}
 	// The server asks root before it serves a session, so the score is set by the time a session is made.
 	started := read()
+	require.Equal(t, exempt, started == "-1000", "the server has the score %s", started)
 	pane := "300\n"
 	if started != "-1000" {
-		// The runners of the project have a root that sets the score. A machine with none says so and changes nothing.
-		require.NotEqual(t, "true", os.Getenv("GITHUB_ACTIONS"), "root set no score here: the server has %s", started)
+
 		now, err := strconv.Atoi(started)
 		require.NoError(t, err)
 		pane = strconv.Itoa(min(1000, max(now, 0)+300)) + "\n"
@@ -247,11 +287,7 @@ func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
 	}
 
 	// The server replaces its own program, as an upgrade does. The kernel keeps the score of a process across that.
-	outcome := "root set no score on this machine, and an upgrade changes nothing"
-	if started == "-1000" {
-		outcome = "root set the score of the server to -1000, and an upgrade keeps it"
-	}
-	t.Run(outcome, func(t *testing.T) {
+	{
 		_, err := server.Ask(socket, server.Request{Op: server.OpUpgrade, Exe: os.Args[0]})
 		require.NoError(t, err)
 		require.Eventually(t, func() bool {
@@ -266,5 +302,5 @@ func TestAServerShieldsItselfThroughTheHelperOfRoot(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, list.Sessions, 1, "the session came across")
 		assert.Equal(t, "work", list.Sessions[0].Name)
-	})
+	}
 }
