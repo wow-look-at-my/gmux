@@ -54,7 +54,8 @@ func OwnGroup() (string, error) {
 	if path == "" || path == "/" {
 		return "", errors.New("this process is in no control group of its own")
 	}
-	// A machine that keeps the older hierarchies beside this one shows it one directory down.
+	// A machine that keeps the older hierarchies beside this shows it one
+	// directory down.
 	for _, mount := range []string{groupMount, filepath.Join(groupMount, "unified")} {
 		dir := filepath.Join(mount, path)
 		if _, err := os.Stat(filepath.Join(dir, "cgroup.procs")); err == nil {
