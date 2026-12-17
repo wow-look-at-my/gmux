@@ -79,9 +79,10 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 	argv := []string{"sh", "-c", start, "sh", scope}
 	if os.Getuid() != 0 {
 		argv = append([]string{"sudo", "-n"}, argv...)
-		argv = append(argv, "sudo", "-n", "-u", "#"+strconv.Itoa(os.Getuid()))
+		// The program takes the place of the shell, so nothing but the server is in the scope.
+		argv = append(argv, "setpriv", "--reuid="+strconv.Itoa(os.Getuid()), "--regid="+strconv.Itoa(os.Getgid()), "--init-groups")
 	}
-	argv = append(argv, "env", PRsEnv+"=off", "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
+	argv = append(argv, "env", PRsEnv+"=off", "HOME="+dir, "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
 		os.Args[0], "server", "run", "--socket", socket, "--no-stats")
 	logFile, err := os.Create(logPath)
 	require.NoError(t, err)
