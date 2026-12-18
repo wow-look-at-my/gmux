@@ -198,11 +198,8 @@ The binary is one portable executable. The tests run on Linux and on a Mac. Wind
 
 On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. `gmux server shield` goes further. It runs sudo one time, installs a small helper of root with a sudo rule for you, and the kernel then never takes the server. Every server you start later shields itself through the helper and asks nothing. `--once` installs nothing, and `--remove` takes the helper away.
 
-<<<<<<< HEAD
 You rarely run it yourself. The Debian package installs the helper for every user. On any other install, the first attach from a terminal asks for the sudo password one time. `GMUX_SHIELD=off` keeps an attach from asking.
 
-=======
->>>>>>> origin/master
 While the server needs it, the main menu has the line "Shield gmux…", which runs the command in a new window.
 
 Some killers take a whole control group and not one process: systemd-oomd does. Where systemd gives the server a scope of its own, the server keeps to a control group of its own. The server starts each pane in another. Such a killer then takes the pane with the build. The server stays. The log of the server says whether it has that.
