@@ -15,6 +15,8 @@ export SHELL=/bin/sh
 export PS1='$ '
 # No test asks GitHub anything: fakegh turns the question on, with a gh of its own.
 export GMUX_PRS=off
+# No test asks root for anything.
+export GMUX_SHIELD=off
 unset GMUX
 
 gmux() { "$work/gmux" "$@"; }
