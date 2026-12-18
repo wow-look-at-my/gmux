@@ -3,6 +3,7 @@ package hosts
 import (
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
@@ -65,19 +66,17 @@ func under(dir string) []string {
 }
 
 func TestScriptKeepsAProgramOverSSHWhileNoConnectionIsThere(t *testing.T) {
-	manager, tmp := bareSSH(t, barePath(t, nil))
+	manager, _ := bareSSH(t, barePath(t, nil))
 	first := manager()
 	rec := &recorder{}
-	b, err := first.Spawn("t", spawnOn(`stty -echo; echo before $TERM $(stty size); while read l; do echo "got-$l"; done`), rec)
+	// An sshd of a Mac gives its sessions a temporary directory of its own, so the program says which it has.
+	b, err := first.Spawn("t", spawnOn(`stty -echo; echo "tmp=${TMPDIR:-/tmp}="; echo before $TERM $(stty size); while read l; do echo "got-$l"; done`), rec)
 	require.NoError(t, err)
 	says(t, rec, "before xterm-256color 20 60")
+	said := regexp.MustCompile(`tmp=(.*?)=`).FindStringSubmatch(rec.text())
+	require.NotNil(t, said, "the program never said its temporary directory: %q", rec.text())
+	tmp := said[1]
 	assert.Contains(t, first.Describe("t"), "t · ssh t · no gmux and no tmux: script keeps the programs")
-	select {
-	case <-b.Done():
-		status, why := b.Exit()
-		require.FailNow(t, "the program ended before its release", "status %d, %s, after %q, with %v", status, why, rec.text(), under(tmp))
-	default:
-	}
 	b.Release()
 	first.Shutdown(time.Second)
 

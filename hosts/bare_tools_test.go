@@ -39,8 +39,10 @@ func TestTheHolderOfAKeptProgramLeadsAGroupOfItsOwnOnAHostWithNoSetsid(t *testin
 
 func TestAHostKeepsAProgramWithAScriptThatTakesItsCommandAfterTheFile(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
-	if _, err := os.Stat("/proc/self/fd/0"); err != nil {
-		t.Skip("the stand-in for a script of BSD reads /proc, and a machine with no /proc has that script itself")
+	script, err := systemTool("script")
+	require.NoError(t, err)
+	if version, _ := exec.Command(script, "--version").Output(); !strings.Contains(string(version), "util-linux") {
+		t.Skip("the stand-in runs its command with a script of util-linux, and this machine has a script of BSD itself")
 	}
 	path := barePath(t, map[string]string{"script": bsdScript}, "script")
 	manager := bareManager(t, path)

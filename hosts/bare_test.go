@@ -460,10 +460,12 @@ func TestAHostGoesOnPastAKeeperThatStartsAndDoesNotComeUp(t *testing.T) {
 	rec := &recorder{}
 	b, err := m.Spawn("far", spawnOn(`echo up; exec cat`), rec)
 	require.NoError(t, err)
-	t.Cleanup(b.Close)
 	says(t, rec, "up")
 	assert.True(t, l.said("started and did not come up"), "the log says which keeper the host passed by")
 	assert.Contains(t, m.Describe("far"), "script keeps the programs", "the host went on to the next keeper that works")
+	b.Close()
+	ended(t, b)
+	keepsNothing(t)
 }
 
 func TestTheScriptsOfAHostAreOneLineThatAShellReads(t *testing.T) {
