@@ -56,8 +56,7 @@ type State struct {
 	Message string
 	// Prompt is set while the other side has not answered and the transport may wait for the user.
 	Prompt bool
-	// Status is the status the transport of a failed attempt exited with by itself. Minus one is a transport that
-	// the link ended, or that never ran.
+	// Status is the status the transport of a failed attempt exited with by itself.
 	Status int
 	// EverUp is set once the link was up.
 	EverUp bool

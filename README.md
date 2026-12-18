@@ -161,7 +161,9 @@ gmux pane share -t build --to work  # show it in a new window of work as well
 
 ## Remote hosts
 
-A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. The gmux on the host keeps the program alive in between, or its tmux when the host has no gmux. You do not say which: the host is asked. The host needs a gmux or tmux 3.0 or later on its `PATH` and nothing else: gmux installs and uploads nothing there.
+A pane can run its program on another host. gmux connects, keeps the connection. And connects again after a drop. The gmux on the host keeps the program alive in between, or its tmux when the host has no gmux that works. You do not say which: the host is asked, and gmux installs and uploads nothing there.
+
+A host with neither still works. Where it has `script`, as almost every Linux. Every Mac does, a small shell script keeps the program alive, and gmux picks its output up where the connection ended. Where it has not, the program runs in a plain ssh terminal and ends with the connection. `gmux host list` says which of these a host does.
 
 On a host with tmux, gmux keeps its programs in a tmux server of its own. A `tmux` you type in a pane there is your own tmux, with your own sessions.
 

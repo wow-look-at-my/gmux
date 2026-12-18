@@ -71,8 +71,7 @@ type host struct {
 	kind string
 	// skip is how many kinds of keeper a host that picks for itself passes by: its gmux, then its tmux too.
 	skip int
-	// spoke is set once the keeper of the connection there is now answered as one gmux can use. missed is set
-	// when a connection ended before that.
+	// spoke is set once the keeper of the connection.
 	spoke, missed bool
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
 	anchor string
