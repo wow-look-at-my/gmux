@@ -2,6 +2,8 @@
 
 package hosts
 
+import _ "embed"
+
 import (
 	"os"
 	"path/filepath"
@@ -11,15 +13,13 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// bsdScript is a script that takes its command after the file. It does not start on a named pipe, as the script of
-// a Mac does not. It runs the command with the script of this machine.
+// bsdScript is a script that takes its command after the file. It does not
+// start on a named pipe, as the script of a Mac does not.
 func bsdScript(t *testing.T) string {
 	t.Helper()
 	script, err := systemTool("script")
 	require.NoError(t, err)
-	return `[ "$1" = -q ] && [ "$2" = /dev/null ] && [ "$3" = sh ] && [ "$4" = -c ] || { echo "script: illegal option"; exit 1; }
-case $(readlink /proc/$$/fd/0) in pipe:*) ;; *) echo "script: tcgetattr/ioctl: Operation not supported on socket"; exit 1 ;; esac
-SHELL=/bin/sh exec ` + script + ` -qfec "$5" /dev/null`
+	return bsdScriptSh + script + ` -qfec "$5" /dev/null`
 }
 
 func TestAHostKeepsAProgramWithAScriptThatTakesItsCommandAfterTheFile(t *testing.T) {
@@ -46,3 +46,6 @@ func TestAHostKeepsAProgramWithAScriptThatTakesItsCommandAfterTheFile(t *testing
 	assert.Empty(t, why)
 	keepsNothing(t)
 }
+
+//go:embed testdata/bsd-script.sh
+var bsdScriptSh string
