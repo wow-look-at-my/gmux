@@ -275,7 +275,11 @@ func TestAKeptProgramWritesMoreThanOneFileHolds(t *testing.T) {
 	const size = 20 << 20
 	b, err := manager.Spawn("far", spawnOn(`stty -echo -onlcr; head -c `+strconv.Itoa(size)+` /dev/zero | tr '\0' x; echo the-end; exec cat`), rec)
 	require.NoError(t, err)
-	t.Cleanup(b.Close)
+	// The program keeps its output in the directory the test removes, so the host ends it first.
+	t.Cleanup(func() {
+		b.Close()
+		keepsNothing(t)
+	})
 	require.Eventually(t, func() bool { return strings.HasSuffix(strings.TrimSpace(rec.text()), "the-end") }, 6*wait, tick,
 		"the program never wrote all of its output")
 	text := rec.text()
@@ -293,7 +297,11 @@ func TestAKeptProgramIsFoundAgainWhereAFileOfItsOutputIsFull(t *testing.T) {
 	const size = 8 << 20
 	b, err := manager.Spawn("far", spawnOn(`stty -echo -onlcr; head -c `+strconv.Itoa(size)+` /dev/zero | tr '\0' x; exec cat`), rec)
 	require.NoError(t, err)
-	t.Cleanup(b.Close)
+	// The program keeps its output in the directory the test removes, so the host ends it first.
+	t.Cleanup(func() {
+		b.Close()
+		keepsNothing(t)
+	})
 	k := keptOf(t, manager)
 	require.Eventually(t, func() bool { return k.at() == size }, 6*wait, tick, "the program never wrote all of its output")
 	k.link.Disconnect()
