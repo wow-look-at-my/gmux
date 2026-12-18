@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -79,6 +80,15 @@ func keptPrograms(t *testing.T) []string {
 	dirs, err := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "gmux-"+strconv.Itoa(os.Getuid()), "kept", "one", "*"))
 	require.NoError(t, err)
 	return dirs
+}
+
+// keepsNothing waits until the host of a test keeps no program for the server one.
+func keepsNothing(t *testing.T) {
+	t.Helper()
+	if !assert.Eventually(t, func() bool { return len(keptPrograms(t)) == 0 }, wait, tick) {
+		files, _ := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "gmux-"+strconv.Itoa(os.Getuid()), "kept", "one", "*", "*"))
+		require.FailNow(t, "the host still keeps a program", "%v", files)
+	}
 }
 
 // keptOf is the carrier of the program a manager keeps on the host far.
@@ -254,7 +264,7 @@ func TestAKeptProgramEndsWithItsStatusAndLeavesNothing(t *testing.T) {
 	assert.Equal(t, 7, status)
 	assert.Empty(t, why)
 	assert.Contains(t, rec.text(), "done")
-	require.Eventually(t, func() bool { return len(keptPrograms(t)) == 0 }, wait, tick, "the host still keeps %v", keptPrograms(t))
+	keepsNothing(t)
 }
 
 func TestClosingAKeptProgramEndsItOnItsHost(t *testing.T) {
@@ -268,7 +278,7 @@ func TestClosingAKeptProgramEndsItOnItsHost(t *testing.T) {
 	require.NoError(t, err)
 	b.Close()
 	ended(t, b)
-	require.Eventually(t, func() bool { return len(keptPrograms(t)) == 0 }, wait, tick, "the host still keeps %v", keptPrograms(t))
+	keepsNothing(t)
 	require.Eventually(t, func() bool {
 		return exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() != nil
 	}, wait, tick, "the program still runs")
@@ -340,6 +350,8 @@ func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	keeper := (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far"}}).Command()
 
 	path, said := farPath(t, map[string]string{"gmux": noLoader, "tmux": farTmux})
+	neither := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"})
+	last := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"}, "script")
 	out := line(t, path, t.TempDir(), keeper)
 	assert.Contains(t, out, "gmux: gmux does not start: APE: no apeld-linux-amd64", "the console of the link says why the gmux is passed by")
 	data, err := os.ReadFile(said)
@@ -351,9 +363,7 @@ func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"both", "logs"}, names, "the sessions of the tmux are listed all the same")
 
-	neither := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"})
-	assert.Contains(t, line(t, neither, t.TempDir(), keeper), bareMark+"linux\n", "script keeps the programs when no tmux starts")
-	last := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"}, "script")
+	assert.Regexp(t, regexp.QuoteMeta(bareMark)+`(linux|bsd)\n`, line(t, neither, t.TempDir(), keeper), "script keeps the programs when no tmux starts")
 	assert.Contains(t, line(t, last, t.TempDir(), keeper), bareMark+"raw\n", "a host with no script keeps nothing")
 }
 

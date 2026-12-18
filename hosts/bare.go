@@ -123,6 +123,9 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 		for {
 			select {
 			case cmd := <-b.cmds:
+				if cmd != "list" {
+					h.logf("DEBUG %s: keeper <- %s", h.cfg.Name, cmd)
+				}
 				if _, err := io.WriteString(out, cmd+"\n"); err != nil {
 					cancel()
 					return
