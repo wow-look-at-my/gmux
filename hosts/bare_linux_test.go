@@ -13,18 +13,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// bsdScript is a script that takes its command after the file. It does not
-// start on a named pipe, as the script of a Mac does not.
-func bsdScript(t *testing.T) string {
-	t.Helper()
-	script, err := systemTool("script")
-	require.NoError(t, err)
-	return bsdScriptSh + script + ` -qfec "$5" /dev/null`
-}
-
 func TestAHostKeepsAProgramWithAScriptThatTakesItsCommandAfterTheFile(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
-	path := barePath(t, map[string]string{"script": bsdScript(t)}, "script")
+	path := barePath(t, map[string]string{"script": bsdScript}, "script")
 	manager := bareManager(t, path)
 	m := newMux(t, manager)
 	_, p := bareSession(t, m, `stty -echo; echo up; read l; echo "got-$l"; exit 7`)
@@ -47,5 +38,8 @@ func TestAHostKeepsAProgramWithAScriptThatTakesItsCommandAfterTheFile(t *testing
 	keepsNothing(t)
 }
 
+// bsdScript is a script that takes its command after the file. It does not start on a named pipe, as the script of
+// a Mac does not. It runs the command with the script of this machine.
+//
 //go:embed testdata/bsd-script.sh
-var bsdScriptSh string
+var bsdScript string
