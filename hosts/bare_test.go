@@ -264,6 +264,8 @@ func TestDisconnectingAHostDropsTheConnectionOfAKeptProgramToo(t *testing.T) {
 	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
 	p.Input([]byte("back\r"))
 	shows(t, p, "got-back")
+	// The end of the test closes the pane, and only a keeper that is up takes the end of its program.
+	require.Eventually(t, func() bool { return slices.Contains(manager.Up(), "far") }, wait, tick)
 }
 
 func TestAKeptProgramWritesMoreThanOneFileHolds(t *testing.T) {
