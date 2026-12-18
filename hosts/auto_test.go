@@ -110,7 +110,7 @@ func runs(t *testing.T, path, said string, argv []string) []string {
 }
 
 func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
-	keeper := (&host{cfg: Host{Name: "far"}}).Command()
+	keeper := (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far"}}).Command()
 	mirror := func(target string) []string {
 		return (&host{cfg: Host{Name: "far"}, mirror: &mirrorTarget{target: target}}).Command()
 	}
@@ -134,8 +134,8 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
-		"windows": autoWindows("gmux"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
+		"keeper": autoKeeper("gmux", "one"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
+		"windows": autoWindows("gmux", "one"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
 	}
 	for name, argv := range lines {
 		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)

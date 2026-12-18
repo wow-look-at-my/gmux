@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -64,6 +65,10 @@ type host struct {
 	packed bool
 	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
 	clipboard bool
+	// bare is the connection there is now to the keeper of a host with no gmux and no tmux.
+	bare *bareConn
+	// kind is what the last connection found such a host to be: bareKept or bareRaw. Empty is a gmux or a tmux.
+	kind string
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
 	anchor string
 	// retired is set once the manager let go of a keeper that keeps nothing.
@@ -101,7 +106,7 @@ func (h *host) Command() []string {
 		if h.mirror != nil {
 			return autoMirror(h.mirror.target)
 		}
-		return autoKeeper(h.cfg.session())
+		return autoKeeper(h.cfg.session(), h.m.o.Owner)
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -125,6 +130,14 @@ var errMirrorDone = errors.New("tmux ended the mirror: the session ended, or a c
 
 // Run speaks control mode over one connection.
 func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
+	if h.cfg.auto() && h.mirror == nil {
+		// A host that picked for itself and has neither a gmux nor a tmux says so first.
+		first := bufio.NewReader(in)
+		if kind, ok := bareKind(first); ok {
+			return h.runBare(ctx, first, out, up, kind)
+		}
+		in = first
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c := tmuxctl.New(notes{h: h})
@@ -141,7 +154,7 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		cancel()
 	}
 	h.mu.Lock()
-	h.client, h.ready, h.end, h.session, h.packed = c, false, end, "", false
+	h.client, h.ready, h.end, h.session, h.packed, h.kind = c, false, end, "", false, ""
 	h.mu.Unlock()
 	err := c.Run(ctx, in, out, func() {
 		up()
@@ -305,6 +318,10 @@ func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
 	}
 	var fresh []*remote
 	for _, r := range remotes {
+		if r.carried() != nil {
+			// The program started while the host had no tmux, and runs outside it.
+			continue
+		}
 		if f, ok := owned[r.key]; ok {
 			r.rebind(c, f.window, f.pane, f.cols, f.rows)
 			delete(owned, r.key)

@@ -18,11 +18,18 @@ func (m *Manager) Adopt(name, key string, spawn mux.RemoteSpawn, sink mux.Sink) 
 		f    found
 		c    *tmuxctl.Client
 		bind bool
+		kind string
 	)
 	h, err := m.keep(name, func(h *host) {
 		r = newRemote(h, key, spawn, sink)
 		r.started = true
 		h.remotes = append(h.remotes, r)
+		if h.bare != nil {
+			// A host with no tmux has no window to bind: the program's own connection finds it.
+			kind = h.bare.kind
+			delete(h.orphans, key)
+			return
+		}
 		// A window the connection there is now already found for the program binds at once.
 		var orphan bool
 		f, orphan = h.orphans[key]
@@ -35,8 +42,11 @@ func (m *Manager) Adopt(name, key string, spawn mux.RemoteSpawn, sink mux.Sink) 
 		return nil, err
 	}
 	h.poke()
-	if bind {
+	switch {
+	case bind:
 		r.rebind(c, f.window, f.pane, f.cols, f.rows)
+	case kind != "":
+		r.carry(kind)
 	}
 	return r, nil
 }

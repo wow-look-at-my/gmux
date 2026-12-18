@@ -73,9 +73,6 @@ func joint(before, after string) string {
 // shLib is the functions every line of this file starts with.
 var shLib = oneLine(libSh) + "; "
 
-// bareKeeper is the end of a keeper line on a host with no gmux and no tmux.
-func bareKeeper() string { return shLib + oneLine(keeperSh) }
-
 // keptLine is the command of one connection to a program that a host keeps with script.
 func keptLine(owner string) []string {
 	holder, tramp := shLib+oneLine(holderSh), oneLine(trampSh)

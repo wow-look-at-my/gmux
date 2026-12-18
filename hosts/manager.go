@@ -154,6 +154,7 @@ func (m *Manager) Spawn(name string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.
 		r       *remote
 		c       *tmuxctl.Client
 		session string
+		kind    string
 	)
 	h, err := m.keep(name, func(h *host) {
 		r = newRemote(h, newKey(), spawn, sink)
@@ -161,13 +162,19 @@ func (m *Manager) Spawn(name string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.
 		if h.ready {
 			c, session = h.client, h.session
 		}
+		if h.bare != nil {
+			kind = h.bare.kind
+		}
 	})
 	if err != nil {
 		return nil, err
 	}
 	h.poke()
-	if c != nil {
+	switch {
+	case c != nil:
 		r.start(c, session)
+	case kind != "":
+		r.carry(kind)
 	}
 	return r, nil
 }
@@ -377,6 +384,12 @@ func (m *Manager) Describe(name string) string {
 	}
 	if h.packed {
 		parts = append(parts, "zstd")
+	}
+	switch h.kind {
+	case bareKept:
+		parts = append(parts, "no gmux and no tmux: script keeps the programs")
+	case bareRaw:
+		parts = append(parts, "no gmux, no tmux and no script: a program ends with its connection")
 	}
 	message := h.state.Message
 	if h.state.Phase == link.Up && !h.ready && h.mirror == nil {

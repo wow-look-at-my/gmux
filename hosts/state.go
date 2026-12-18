@@ -54,13 +54,15 @@ func (h *host) tell() {
 		}
 		h.mu.Lock()
 		info := h.info()
-		sinks := make([]mux.Sink, 0, len(h.remotes))
-		for _, r := range h.remotes {
-			sinks = append(sinks, r.sink)
-		}
+		remotes := append([]*remote(nil), h.remotes...)
 		h.mu.Unlock()
-		for _, sink := range sinks {
-			sink.Link(info)
+		for _, r := range remotes {
+			// A program with a connection of its own shows that one.
+			if c := r.carried(); c != nil {
+				r.sink.Link(c.info(info))
+				continue
+			}
+			r.sink.Link(info)
 		}
 	}
 }

@@ -78,7 +78,7 @@ func served(t *testing.T, dir, program string, tmux func(args ...string) (string
 	assert.Contains(t, line(t, path, dir, (&host{cfg: cfg, mirror: &mirrorTarget{target: "work"}}).Command()), "%begin",
 		"the mirror speaks control mode with the server")
 
-	line(t, path, dir, (&host{cfg: cfg}).Command())
+	line(t, path, dir, (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: cfg}).Command())
 	anchor, err := tmux("-L", keeperSocket, "list-panes", "-t", "=gmux", "-F", "#{pane_start_command}")
 	require.NoError(t, err, "the keeper made its session: %s", anchor)
 	assert.Contains(t, anchor, program+" wait-for gmux-anchor")
@@ -142,10 +142,10 @@ func TestASessionAnEarlierKeeperLeftOnTheDefaultSocketStaysThere(t *testing.T) {
 		require.NoError(t, os.Symlink(bin, filepath.Join(path, "tmux")))
 
 		cfg := Host{Name: "far", Kind: "local"}
-		line(t, path, dir, (&host{cfg: cfg}).Command())
+		line(t, path, dir, (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: cfg}).Command())
 		out, err = tmux("-L", keeperSocket, "has-session", "-t", "=gmux")
 		require.Error(t, err, "the keeper made no second session: %s", out)
-		windows := line(t, path, dir, autoWindows("gmux"))
+		windows := line(t, path, dir, autoWindows("gmux", "one"))
 		assert.Equal(t, 1, strings.Count(windows, "\n"), "the keeper took the session it had: %q", windows)
 	})
 }

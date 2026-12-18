@@ -130,7 +130,8 @@ const keptAny = `keptdir "$1"; kp=; for d in "$b"/*/; do if [ -d "$d" ]; then kp
 // user runs in a pane meets no server of gmux.
 func keeperBin(session string) string {
 	return tmuxBin() + `if [ -n "$t" ] && "$t" has-session -t =` + session +
-		` 2>/dev/null; then L=default; else L=` + keeperSocket + `; t=$(tmuxbin "$L"); fi; `
+		// A socket with no server names no tmux. The tmux of the user's sessions then stays.
+		` 2>/dev/null; then L=default; else L=` + keeperSocket + `; k=$(tmuxbin "$L"); if [ -n "$k" ]; then t=$k; fi; fi; `
 }
 
 // autoMirror attaches to a session of a host: the session of that name in its gmux, else the one in its tmux.
