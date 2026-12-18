@@ -1,5 +1,4 @@
-# The keeper of a host with no gmux and no tmux. $1 is the server that asks.
-# It says what the host can do.
+# The keeper of a host with no gmux and no tmux. $1 is the server that asks. It says what the host can do.
 
 keptdir "$1"
 # The kind is linux or bsd, or raw and why the host keeps no program.

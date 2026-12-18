@@ -191,7 +191,10 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 }
 
 // bareSays is what a host with no gmux and no tmux does with a program, for a person.
-func bareSays(kind string) string {
+func bareSays(kind, why string) string {
+	if kind == bareRaw && why != "" {
+		return "a program there ends with its connection, because " + why
+	}
 	if kind == bareRaw {
 		return "a program there ends with its connection"
 	}
