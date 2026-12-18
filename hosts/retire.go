@@ -62,10 +62,11 @@ func (h *host) retireKeeper(wait time.Duration) {
 	h.flush(wait)
 	h.mu.Lock()
 	reached := h.state.EverUp || h.state.Phase == link.Connecting || h.state.Phase == link.Up
-	id, released, gmux := h.anchor, h.released, h.gmux || h.cfg.Gmux
+	id, released, gmux, bare := h.anchor, h.released, h.gmux || h.cfg.Gmux, h.kind != ""
 	h.mu.Unlock()
 	h.close()
-	if gmux || !reached || released {
+	// Only tmux has a session of gmux's to take away.
+	if gmux || bare || !reached || released {
 		return
 	}
 	if err := unanchor(h.cfg, id, wait); err != nil {
@@ -76,6 +77,9 @@ func (h *host) retireKeeper(wait time.Duration) {
 // flush waits up to a deadline for tmux to take every command sent on the connection there is now, and reports
 // whether it took them. tmux answers in order, so an answer to a last command means it took everything before it.
 func (h *host) flush(deadline time.Duration) bool {
+	if b := h.conn(); b != nil {
+		return b.flush(deadline)
+	}
 	c := h.connection()
 	if c == nil {
 		return false

@@ -33,8 +33,9 @@ type Server struct {
 	configs         []string
 }
 
-// Start starts an sshd that takes a key of the test's own. A machine with no OpenSSH fails the test.
-func Start(t testing.TB) *Server {
+// Start starts an sshd that takes a key of the test's own. A machine with no OpenSSH fails the test. Each line
+// given goes into the server's config, such as a SetEnv that gives its sessions a PATH of the test's own.
+func Start(t testing.TB, lines ...string) *Server {
 	t.Helper()
 	_, err := os.Stat(sshd)
 	require.NoError(t, err, "this test drives a real sshd: install openssh-server")
@@ -58,12 +59,12 @@ func Start(t testing.TB) *Server {
 	known := fmt.Sprintf("[127.0.0.1]:%d %s", s.Port, hostPub)
 	require.NoError(t, os.WriteFile(s.KnownHosts, []byte(known), 0o600))
 	config := filepath.Join(dir, "sshd_config")
-	require.NoError(t, os.WriteFile(config, []byte(strings.Join([]string{
+	require.NoError(t, os.WriteFile(config, []byte(strings.Join(append(append([]string{
 		"Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
 		"AuthorizedKeysFile " + filepath.Join(dir, "authorized_keys"), "PidFile " + filepath.Join(dir, "sshd.pid"),
 		"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "StrictModes no",
-		"UsePAM no", "",
-	}, "\n")), 0o600))
+		"UsePAM no",
+	}, lines...), ""), "\n")), 0o600))
 	// sshd run by root needs its privilege separation directory. Run by anyone else, it serves only that user.
 	if os.Getuid() == 0 {
 		_ = os.MkdirAll("/run/sshd", 0o755)

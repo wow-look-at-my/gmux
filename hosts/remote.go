@@ -39,6 +39,8 @@ type remote struct {
 	process           mux.Process
 	closed            bool
 	settleTimer       *time.Timer
+	// carrier runs the program on a host with no gmux and no tmux. It is nil on any other host.
+	carrier carrier
 	// resyncs counts the resyncs tmux has not answered yet.
 	resyncs int
 
@@ -62,6 +64,10 @@ func (r *remote) Write(b []byte) error {
 	if r.finished {
 		r.mu.Unlock()
 		return errors.New("the program has ended")
+	}
+	if c := r.carrier; c != nil {
+		r.mu.Unlock()
+		return c.write(b)
 	}
 	if !r.started {
 		if len(r.queued)+len(b) <= queueLimit {
@@ -96,6 +102,11 @@ func (r *remote) Resize(cols, rows int) {
 		return
 	}
 	r.cols, r.rows = cols, rows
+	if c := r.carrier; c != nil {
+		r.mu.Unlock()
+		c.resize(cols, rows)
+		return
+	}
 	bound, window := r.bound, r.window
 	if bound {
 		if r.settleTimer != nil {
@@ -124,7 +135,13 @@ func (r *remote) Close() {
 	}
 	r.closed = true
 	bound, started, window, pane := r.bound, r.started, r.window, r.pane
+	c := r.carrier
 	r.mu.Unlock()
+	if c != nil {
+		c.end()
+		r.finish(-1, "closed")
+		return
+	}
 	if r.h.mirror != nil {
 		// A pane of a mirror shares its window with others: only the pane goes, and tmux reports the new structure.
 		if c := r.h.connection(); c != nil && bound {
@@ -163,16 +180,21 @@ func (r *remote) Exit() (int, string) {
 
 func (r *remote) Process() mux.Process {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-	return r.process
+	c := r.carrier
+	process := r.process
+	r.mu.Unlock()
+	if c != nil {
+		return c.process()
+	}
+	return process
 }
 
 func (r *remote) Host() string { return r.h.cfg.Name }
 
 func (r *remote) Key() string { return r.key }
 
-// Answers is false: tmux answers the program's queries itself.
-func (r *remote) Answers() bool { return false }
+// Answers is false where tmux answers the program's queries itself.
+func (r *remote) Answers() bool { return r.carried() != nil }
 
 // AnswersClipboard reports whether tmux on the host answers a program that
 // asks what the clipboard holds.
@@ -193,7 +215,11 @@ func (r *remote) finish(status int, why string) {
 	if r.settleTimer != nil {
 		r.settleTimer.Stop()
 	}
+	c := r.carrier
 	r.mu.Unlock()
+	if c != nil {
+		c.stop()
+	}
 	r.h.forget(r)
 	close(r.done)
 }

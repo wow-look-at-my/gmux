@@ -22,7 +22,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
 - `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
 - `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
-- `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use.
+- `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use. `hosts/sh/` holds the shell scripts of a host with no gmux and no tmux.
 - `layout/` — the split tree of one window and its geometry. Pure.
 - `keys/` — tml input values back into the bytes a program reads.
 - `mux/` — sessions, windows, panes. `Mux.mu` guards the structure and each `Pane` guards its screen. Take `Mux.mu` first.
@@ -44,7 +44,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 
 - A watcher given to `Mux.Watch` must not block and must not call back into the multiplexer.
 - `mux` imports no host code: a remote program is a `Backend` from `mux.Hosts`. Lock order: `Mux.mu`, a pane, a host, a remote program. A backend calls its `Sink` with none of its own locks held.
-- gmux writes nothing on a remote host. It sets options only on its own session and windows, and a mirror sets none on the user's session.
+- gmux installs nothing on a remote host. It sets options only on its own session and windows, and a mirror sets none on the user's session. Only a host with no gmux and no tmux gets files. They hold the output of each program that script keeps there. They are in a directory of the user, and they go when the program is over (`hosts/sh/`).
 - Never send `refresh-client -A '%P:off'`: it crashes tmux. A resync pauses and continues the pane.
 - A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
@@ -107,7 +107,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - `localBackend.freeze` keeps output from the screen once the screen is copied. That output crosses an upgrade as `SavedPane.Late`. The reader stops where the host can interrupt a read. Where it cannot, output read in the last moment before the exec is lost.
 - The server follows each host the user has a connection to (`server/follow.go`). Such a host has a link that is up, or an ssh command in the foreground of a local pane reaches it (`mux.Jobs`, `hosts.FromSSH`). At a fixed interval `Manager.Follow` shows each session the host did not have at the last look. A session the user closed stays closed while the host keeps it.
 - `Hosts.MirrorAll` shows each session of a host that no session shows yet, of its gmux and of its tmux. "Connect to a host…" and `gmux host mirror` call it. "Connect to a host…" always ends on the host. With nothing new to show it goes to a session that is on the host, or starts one there (`Client.mirrored`).
-- A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux when it has one, else its tmux. The screen never asks which a host has.
+- A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.go`). One `sh -c` line on the host runs its gmux, else its tmux. A program that is there and does not start counts as not there, and the line goes on to the next. The host also goes on past a keeper that started and ended with no answer more than once in a row (`host.passBy`). It does that only before any of its programs starts. The screen never asks which a host has.
+- A host with neither still runs programs (`hosts/bare.go`). With `script`, each program has a holder that outlives the connection. A link of its own reads the output from the offset this server has (`hosts/kept.go`). With no `script`, the program runs on the terminal of a connection of its own, and ends with it (`hosts/raw.go`). The scripts of such a host are files in `hosts/sh/`, joined into one line.
 - The sessions menu lists the sessions of each host that is up after the local ones (`ui/remote.go`). It draws from a cache and never waits: an answer from a host draws the open menu again. A session a mirror shows is listed once, with `@host`.
 - A pane target is a session, `SESSION:WINDOW` or `%PANE` (`Mux.FindPane`). `pane send` and `pane capture` take one. `pane list` prints both forms, and `--json` on it and on `session list` is the form a script reads.
 - `pane wait` answers with the first bell or notification after it starts (`server/panes.go`). A pane counts its bells (`PaneLine.Bells`), for a script that must not miss one between a pair of waits.

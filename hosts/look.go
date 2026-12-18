@@ -186,7 +186,8 @@ func probe(cfg Host) error {
 	if failed != nil {
 		return lookError(cfg.Name, failed)
 	}
-	if cfg.auto() && strings.TrimSpace(out) == "gmux" {
+	if said := strings.TrimSpace(out); cfg.auto() && (said == "gmux" || said == probedShell) {
+		// A host with neither still runs programs: script keeps them, or they end with their connection.
 		return nil
 	}
 	version, ok := strings.CutPrefix(strings.TrimSpace(out), "tmux ")
@@ -199,8 +200,9 @@ func probe(cfg Host) error {
 	return nil
 }
 
-// holdsOurs reports whether gmux's session on a tmux host holds a window of this server: a program a keeper takes
-// back. A gmux host is not asked, and holds none.
+// holdsOurs reports whether a host holds a program of this server that a keeper takes back. This covers a
+// window of gmux's session in its tmux, or a program it keeps with script. A gmux host is not asked, and holds
+// none.
 func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	if cfg.Gmux {
 		return false, nil
@@ -208,14 +210,12 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	var out string
 	var failed *link.OnceError
 	if cfg.auto() {
-		out, failed = once(cfg, sessionsWait, autoWindows(cfg.session()))
+		out, failed = once(cfg, sessionsWait, autoWindows(cfg.session(), m.o.Owner))
 	} else {
 		out, failed = look(cfg, sessionsWait, "list-windows", "-t", "="+cfg.session(), "-F", "#{"+tagOption+"}")
 	}
-	if failed != nil {
-		if noServer(failed.Stderr) || strings.Contains(failed.Stderr, "can't find session") {
-			return false, nil
-		}
+	// A tmux with no server, or with no session of gmux's, holds no window. The line still listed the rest.
+	if failed != nil && !noServer(failed.Stderr) && !strings.Contains(failed.Stderr, "can't find session") {
 		return false, lookError(cfg.Name, failed)
 	}
 	for _, tag := range strings.Split(out, "\n") {

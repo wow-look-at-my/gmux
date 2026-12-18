@@ -7,6 +7,7 @@ package link
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -19,6 +20,9 @@ type Driver interface {
 	// Run speaks the protocol until the connection ends. in is the remote command's output and out is its input.
 	Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error
 }
+
+// ErrAgain is what a driver's Run returns when the other side ended a connection that worked.
+var ErrAgain = errors.New("the other side ended the connection: the next one starts at once")
 
 // Phase is where a link is in its life.
 type Phase uint8
@@ -52,6 +56,8 @@ type State struct {
 	Message string
 	// Prompt is set while the other side has not answered and the transport may wait for the user.
 	Prompt bool
+	// Status is the status the transport of a failed attempt exited with by itself.
+	Status int
 	// EverUp is set once the link was up.
 	EverUp bool
 }
@@ -204,7 +210,7 @@ func (l *Link) startLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{
 		link: l, prev: l.last, ctx: ctx, cancel: cancel,
-		finished: make(chan struct{}), inSignal: make(chan struct{}, 1),
+		finished: make(chan struct{}), inSignal: make(chan struct{}, 1), status: -1,
 	}
 	l.cur, l.last = a, a
 	l.setLocked(s)
@@ -239,7 +245,11 @@ func (l *Link) finish(a *attempt, failure Failure, message string) {
 		return
 	}
 	l.cur = nil
-	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
+	if a.again {
+		l.startLocked()
+		return
+	}
+	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp, Status: a.status}
 	if !a.up {
 		// The link was down before this attempt too.
 		s.Since = l.state.Since

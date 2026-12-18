@@ -35,6 +35,19 @@ func (t Transport) Command(remote []string) []string {
 	return nil
 }
 
+// Terminal is the argv that runs a remote command on a terminal. An "ssh" transport asks the host for one, and
+// leaves every byte the user types to the command. Any other transport runs the command on the caller's terminal.
+func (t Transport) Terminal(remote []string) []string {
+	if t.Kind != "ssh" {
+		return t.Command(remote)
+	}
+	argv := append(t.ssh(), "-tt", "-e", "none", t.Dest, "--")
+	for _, word := range remote {
+		argv = append(argv, quote(word))
+	}
+	return argv
+}
+
 // ssh is the ssh command with the options gmux adds.
 func (t Transport) ssh() []string {
 	argv := []string{"ssh"}

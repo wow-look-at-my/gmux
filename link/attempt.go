@@ -42,8 +42,12 @@ type attempt struct {
 
 	// The link's lock guards these.
 	up, wrote, running bool
-	pid                int
-	tail               []byte
+	// status is what the transport exited with by itself, else minus one.
+	status int
+	// again is set when the driver asked for the next attempt at once.
+	again bool
+	pid   int
+	tail  []byte
 
 	inMu     sync.Mutex
 	in       []byte
@@ -173,6 +177,9 @@ wait:
 	}
 	l.mu.Lock()
 	a.running = false
+	if exited {
+		a.status = p.status
+	}
 	l.mu.Unlock()
 	p.master.Close()
 	<-readDone
@@ -194,8 +201,13 @@ wait:
 		return Unknown, cut("wait for the transport: " + p.waitErr.Error())
 	case noAnswer:
 		return Network, "no answer"
-	case protocol:
+	case protocol && !errors.Is(runErr, ErrAgain):
 		return Protocol, said
+	case l.isUp(a) && errors.Is(runErr, ErrAgain):
+		l.mu.Lock()
+		a.again = true
+		l.mu.Unlock()
+		return None, ""
 	case l.isUp(a):
 		// A connection that worked and then ended is a network failure.
 		return Network, or(line, "the connection ended")
