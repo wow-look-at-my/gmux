@@ -178,5 +178,9 @@ func (w *raw) info(keeper mux.LinkInfo) mux.LinkInfo {
 
 func (w *raw) listed(keptEntry, bool) {}
 
+func (w *raw) connect() {}
+
+func (w *raw) disconnect() {}
+
 // lost ends the connection of a host that stopped answering. The program ends with it.
 func (w *raw) lost() { w.end() }

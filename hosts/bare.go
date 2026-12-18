@@ -38,6 +38,10 @@ type carrier interface {
 	info(keeper mux.LinkInfo) mux.LinkInfo
 	// listed takes what the keeper said about the program. found is false for a program it did not list.
 	listed(entry keptEntry, found bool)
+	// connect starts the connection to the program again after disconnect stopped it. A carrier whose connection
+	// is its terminal does neither: the program ends with that connection.
+	connect()
+	disconnect()
 	// lost says that the keeper's connection stopped answering.
 	lost()
 }
@@ -245,15 +249,24 @@ func (h *host) carryAll(kind string) {
 	}
 }
 
-// lostBare tells each carrier that the keeper stopped answering.
-func (h *host) lostBare() {
+// carriers are the carriers of the programs of the host.
+func (h *host) carriers() []carrier {
 	h.mu.Lock()
 	remotes := append([]*remote(nil), h.remotes...)
 	h.mu.Unlock()
+	var all []carrier
 	for _, r := range remotes {
 		if c := r.carried(); c != nil {
-			c.lost()
+			all = append(all, c)
 		}
+	}
+	return all
+}
+
+// lostBare tells each carrier that the keeper stopped answering.
+func (h *host) lostBare() {
+	for _, c := range h.carriers() {
+		c.lost()
 	}
 }
 

@@ -116,6 +116,7 @@ Such a host still runs programs (`hosts/bare.go`). The order is: its gmux, its t
   ```
 - Each program has a carrier (`carrier` in `hosts/bare.go`). `remote` hands its calls to it. The pane's own screen answers the program, since no tmux does.
 - A host that keeps a program with script stays such a host while it keeps one, also after it got a tmux (`keptAny`).
+- `Manager.Disconnect` drops the link of each kept program with the host's own, and `Manager.Connect` starts them again. A program on a plain shell keeps its connection, because the program ends with it.
 
 ### script keeps a program
 

@@ -133,6 +133,11 @@ func (k *kept) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	if err1 != nil || err2 != nil || from > total {
 		return fmt.Errorf("%s answered %q", k.r.h.cfg.Name, answer)
 	}
+	if verb == "run" {
+		// The connection takes input before the link says that it is up, so no key is lost between the two.
+		k.typeInto(out)
+		defer k.typeInto(nil)
+	}
 	up()
 	if err := k.begin(br, from, total); err != nil {
 		return err
@@ -146,8 +151,6 @@ func (k *kept) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		return nil
 	}
 	started := time.Now()
-	k.typeInto(out)
-	defer k.typeInto(nil)
 	before := k.at()
 	err = k.copy(br, -1)
 	if ctx.Err() != nil {
@@ -356,6 +359,9 @@ func (k *kept) changed(s link.State) {
 	switch {
 	case s.Phase == link.Up:
 		k.downAt = time.Time{}
+	case s.Phase == link.Idle:
+		// A link the user stopped is down for good, and the pane says so at once.
+		k.downAt = time.Time{}
 	case k.state.Phase == link.Up:
 		k.downAt = time.Now()
 		time.AfterFunc(keptGrace, k.r.h.poke)
@@ -375,10 +381,12 @@ func (k *kept) info(mux.LinkInfo) mux.LinkInfo {
 	prompting := s.Prompt && !k.promptAt.IsZero() && time.Since(k.promptAt) >= promptGrace
 	info.Prompt = prompting
 	switch {
-	case s.Phase == link.Up, !k.downAt.IsZero() && time.Since(k.downAt) < keptGrace && !prompting:
+	case s.Phase == link.Up:
 		info.State = mux.LinkUp
 	case s.Phase == link.Idle || prompting:
 		info.State = mux.LinkWaiting
+	case !k.downAt.IsZero() && time.Since(k.downAt) < keptGrace:
+		info.State = mux.LinkUp
 	case s.EverUp || s.Failure != link.None:
 		info.State = mux.LinkStale
 	default:
@@ -406,6 +414,10 @@ func (k *kept) listed(entry keptEntry, found bool) {
 		k.done(-1, "what kept the program on "+k.r.h.cfg.Name+" is gone")
 	}
 }
+
+func (k *kept) connect() { k.link.Connect() }
+
+func (k *kept) disconnect() { k.link.Disconnect() }
 
 // lost starts the link again: a connection whose host stopped answering can stay open with nothing on it.
 func (k *kept) lost() {
