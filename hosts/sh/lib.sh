@@ -50,18 +50,24 @@ scriptkind() {
 		}
 	done
 	# The input of the test is a pipe, as the input of a kept program is. A Mac refuses /dev/null there.
-	if : | script -qfec true /dev/null >/dev/null 2>&1
-	then
+	# What the command prints is the proof. A script can run its command and still end with a status of its own.
+	e=$(: | script -qfec 'echo gmux-ok' /dev/null 2>&1)
+	case $e in
+	*gmux-ok*)
 		printf linux
 		return 0
-	fi
-	if e=$(: | script -q /dev/null true 2>&1 >/dev/null)
-	then
+		;;
+	esac
+	e=$(: | script -q /dev/null echo gmux-ok 2>&1)
+	r=$?
+	case $e in
+	*gmux-ok*)
 		printf bsd
 		return 0
-	fi
+		;;
+	esac
 	set -f
 	set -- $e
-	printf 'raw its script does not start: %s' "$*"
+	printf 'raw its script does not start, with status %s: %s' "$r" "$*"
 	return 1
 }
