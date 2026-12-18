@@ -83,7 +83,7 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 
 | Line | What it runs on the host |
 | --- | --- |
-| `autoKeeper` | `gmux server control` when the host has a `gmux`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. |
+| `autoKeeper` | `gmux server control` when the host has a `gmux`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. Else the keeper of a host with neither. |
 | `autoMirror` | `gmux server control --attach S` when the gmux there lists `S`. Else `tmux attach-session -t =S`. |
 | `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
 | `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
@@ -91,10 +91,36 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 - gmux keeps its session on the tmux socket `gmux` (`keeperSocket`). The default socket stays the user's. A session that an earlier keeper left on the default socket stays there (`keeperBin`). A mirror and the list of sessions read the default socket.
 - The tmux of a socket is the program of the tmux server that listens on it, when one runs (`tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`, or the one in a user or Homebrew bin directory (`binDirs`). `unanchor` uses the same program (`autoUnanchor`).
 - The gmux of such a host is the `gmux` on the `PATH` or else the program of the listening gmux server socket. The host also is else the one in a user or Homebrew bin directory (`gmuxBin`). A line that finds that socket exports `GMUX_SOCKET`, which a non-interactive ssh session frequently leaves out.
-- `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`).
+- A program counts only when it starts. `gmuxruns` asks a gmux for its help text, and `tmuxruns` asks a tmux for its version. One that fails is passed by, and the line goes on to the next place and then to the next kind. The line writes why on its standard error, which is the console of the link.
+- `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`). A host with neither program has no sessions. That is no failure.
 - The link learns what answered from the version (`host.gmux`). A mirror gets its floating panes and tabs then (`mux.MirrorHas`).
 - `Gmux` in an entry forces the gmux, and `Tmux` names the command. Such a host runs that command with no `sh`.
 - ssh gets `Compression=no` only for a host with `Gmux` set.
+
+## A host with no gmux and no tmux
+
+Such a host still runs programs (`hosts/bare.go`). The order is: its gmux, its tmux, `script`, a plain shell.
+
+- The keeper line ends in `sh/keeper.sh`. Its first line is `%gmux-bare 1 KIND`. `linux` and `bsd` name the `script` the host has, and `raw` is a host with no `script` or without a tool the scripts need. `host.Run` reads that line before tmux's protocol starts.
+- The keeper then answers commands, a line each. The beat sends `list`, and a keeper that stops answering ends the connection as a tmux does.
+- Each program has a carrier (`carrier` in `hosts/bare.go`). `remote` hands its calls to it. The pane's own screen answers the program, since no tmux does.
+- A host that keeps a program with script stays such a host while it keeps one, also after it got a tmux (`keptAny`).
+
+### script keeps a program
+
+- `sh/kept.sh` is one connection to one program, on a link of its own (`hosts/kept.go`). Its first input line is `start KEY OFFSET COLS ROWS` and the program, or `attach KEY OFFSET COLS ROWS`. All after that is the program's output, and its input is the keys.
+- A word of the program reaches the host as `printf` escapes (`encode`), so no login shell reads it.
+- `sh/holder.sh` outlives the connection. It runs the program under `script`, and `split` cuts the output into files of a fixed size. The holder keeps the newest files. `sh/tramp.sh` runs inside the terminal, sizes it and becomes the program.
+- The holder is the foreground of the connection that started it. The reader is the background job. A background job of a shell ignores the interrupt key, and the program inherits that.
+- The directory is `$TMPDIR/gmux-UID/kept/OWNER/KEY`, for the user only. It goes when the program is over and this server has all its output, and when the pane closes.
+- The reader's offset is this server's (`kept.offset`). A connection ends when the file it reads is full, or the program is over. `Run` then returns `link.ErrAgain`. The link starts the next connection at once, from that offset. No byte comes more than one time, and none is lost while the host still has it.
+- A pane with no screen yet takes the kept output as its content (`Sink.Replace`). Nothing in it is answered. That is the case after a new server took the program back.
+- Input in the moment between a pair of connections waits (`keptGrace`). Input while the link is down is dropped, as for tmux.
+
+### A plain shell
+
+- A host with no `script` keeps nothing (`hosts/raw.go`). The program runs on a terminal of this machine: `link.Transport.Terminal`, which is `ssh -tt -e none` for an ssh host. ssh asks its questions in the pane.
+- The program ends with its connection. A new server finds none of them, and a pane of such a program ends with its reason.
 
 ## gmux on both ends
 
