@@ -6,6 +6,7 @@ import (
 	_ "embed"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/user"
@@ -59,10 +60,18 @@ func installShield() error {
 	if !userRule.MatchString(who.Username) {
 		return fmt.Errorf("sudo takes no rule for a user named %q", who.Username)
 	}
-	rule := who.Username + " ALL=(root) NOPASSWD: " + shieldHelper
-	line := `umask 022; mkdir -p "$(dirname "$1")" && printf %s "$3" >"$1" && chmod 755 "$1" && ` +
+	return writeShield(who.Username, true)
+}
+
+// everyUser is the name sudo reads as each user of the machine.
+const everyUser = "ALL"
+
+// writeShield writes the helper, and a rule that lets who run it. The helper shields only a process of its asker.
+func writeShield(who string, ask bool) error {
+	rule := who + " ALL=(root) NOPASSWD: " + shieldHelper
+	line := `umask 022; mkdir -p "$(dirname "$1")" "$(dirname "$2")" && printf %s "$3" >"$1" && chmod 755 "$1" && ` +
 		`printf '%s\n' "$4" >"$2.new" && chmod 440 "$2.new" && visudo -cf "$2.new" >/dev/null && mv "$2.new" "$2"`
-	return asRoot(true, "sh", "-c", line, "sh", shieldHelper, shieldRule, shieldScript, rule)
+	return asRoot(ask, "sh", "-c", line, "sh", shieldHelper, shieldRule, shieldScript, rule)
 }
 
 // shieldInstalled reports whether the helper of this gmux is in place.
@@ -98,7 +107,41 @@ func serverScore() (pid, score int, err error) {
 	return pid, score, err
 }
 
-var serverShieldFlags struct{ once, remove bool }
+// shieldServer has root give the running server the score that is never taken. install puts the helper in place
+// first, so each later server shields itself.
+func shieldServer(out io.Writer, install bool) error {
+	pid, score, err := serverScore()
+	if err != nil {
+		return err
+	}
+	if install && !shieldInstalled() {
+		if err := installShield(); err != nil {
+			return fmt.Errorf("root did not install the helper: %w", err)
+		}
+	}
+	if score != pty.Floor {
+		set := []string{"sh", "-c", shieldScript, "gmux-shield", strconv.Itoa(pid)}
+		if shieldInstalled() {
+			set = []string{shieldHelper, strconv.Itoa(pid)}
+		}
+		if err := asRoot(true, set...); err != nil {
+			return fmt.Errorf("root did not set the score of the server: %w", err)
+		}
+		if _, score, err = serverScore(); err != nil {
+			return err
+		}
+		if score != pty.Floor {
+			return errors.New("the kernel still counts the server at " + strconv.Itoa(score) + ": this machine lets nobody set its score")
+		}
+	}
+	fmt.Fprintln(out, "the out-of-memory killer never takes the server now")
+	if shieldInstalled() {
+		fmt.Fprintln(out, "every server you start from now on shields itself")
+	}
+	return nil
+}
+
+var serverShieldFlags struct{ once, remove, system bool }
 
 var serverShieldCmd = &cobra.Command{
 	Use:   "shield",
@@ -109,7 +152,10 @@ and a sudo rule that lets you run it with no password. It then shields the runni
 later shields itself through the helper, and asks nothing. The programs in the panes stay the first ones the killer
 takes.
 
---once installs nothing and shields only the running server. --remove takes the helper and the rule away.`,
+--once installs nothing and shields only the running server. --remove takes the helper and the rule away.
+--system is for the install of a package: run as root, it installs the helper with a rule for every user.
+
+The first attach from a terminal asks for this one time. GMUX_SHIELD=off keeps an attach from asking.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
 		if serverShieldFlags.remove {
@@ -119,40 +165,21 @@ takes.
 			fmt.Fprintln(cmd.OutOrStdout(), "a server you start from now on asks root for nothing")
 			return nil
 		}
-		pid, score, err := serverScore()
-		if err != nil {
-			return err
+		if serverShieldFlags.system {
+			// The install of a package runs this as root, with no server and no terminal.
+			if err := writeShield(everyUser, false); err != nil {
+				return fmt.Errorf("the helper is not installed, which takes root: %w", err)
+			}
+			fmt.Fprintln(cmd.OutOrStdout(), "every server on this machine shields itself from now on")
+			return nil
 		}
-		if !serverShieldFlags.once && !shieldInstalled() {
-			if err := installShield(); err != nil {
-				return fmt.Errorf("root did not install the helper: %w", err)
-			}
-		}
-		if score != pty.Floor {
-			set := []string{"sh", "-c", shieldScript, "gmux-shield", strconv.Itoa(pid)}
-			if shieldInstalled() {
-				set = []string{shieldHelper, strconv.Itoa(pid)}
-			}
-			if err := asRoot(true, set...); err != nil {
-				return fmt.Errorf("root did not set the score of the server: %w", err)
-			}
-			if _, score, err = serverScore(); err != nil {
-				return err
-			}
-			if score != pty.Floor {
-				return errors.New("the kernel still counts the server at " + strconv.Itoa(score) + ": this machine lets nobody set its score")
-			}
-		}
-		fmt.Fprintln(cmd.OutOrStdout(), "the out-of-memory killer never takes the server now")
-		if shieldInstalled() {
-			fmt.Fprintln(cmd.OutOrStdout(), "every server you start from now on shields itself")
-		}
-		return nil
+		return shieldServer(cmd.OutOrStdout(), !serverShieldFlags.once)
 	},
 }
 
 func init() {
 	serverShieldCmd.Flags().BoolVar(&serverShieldFlags.once, "once", false, "install nothing: shield only the running server")
 	serverShieldCmd.Flags().BoolVar(&serverShieldFlags.remove, "remove", false, "take away the helper and the sudo rule")
+	serverShieldCmd.Flags().BoolVar(&serverShieldFlags.system, "system", false, "as root, install the helper for every user and ask no server")
 	serverCmd.AddCommand(serverShieldCmd)
 }

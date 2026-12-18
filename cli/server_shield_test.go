@@ -35,6 +35,8 @@ func TestMain(m *testing.M) {
 		}
 		os.Exit(Execute(os.Args[1:], os.Stdout, os.Stderr))
 	}
+	// No test asks root for anything but the ones that put a root of their own in the place of sudo.
+	os.Setenv(ShieldEnv, "off")
 	os.Exit(m.Run())
 }
 
@@ -153,6 +155,12 @@ func TestTheInstallWritesTheHelperAndARuleSudoAccepts(t *testing.T) {
 	assert.Equal(t, os.FileMode(0o440), info.Mode().Perm(), "sudo reads only a rule nobody else may write")
 	_, err = os.Stat(rule + ".new")
 	assert.ErrorIs(t, err, os.ErrNotExist)
+
+	// The rule of a package names every user, and sudo's checker takes it too.
+	require.NoError(t, writeShield(everyUser, false))
+	written, err = os.ReadFile(rule)
+	require.NoError(t, err)
+	assert.Equal(t, "ALL ALL=(root) NOPASSWD: "+helper+"\n", string(written))
 }
 
 func TestTheHelperOfRootRefusesAProcessOfAnotherUser(t *testing.T) {

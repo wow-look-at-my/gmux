@@ -106,6 +106,7 @@ func attach(cmd *cobra.Command, req server.Request) error {
 		req.Env = os.Environ()
 	}
 	follow(cmd)
+	offerShield(cmd)
 	resp, err := client.Attach(socket(), req, terminal())
 	for err == nil && resp.Exit == server.ExitRestart {
 		// The server replaced itself with another gmux. Its socket stayed open, and the session is still there.

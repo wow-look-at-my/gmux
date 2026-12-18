@@ -43,6 +43,15 @@ jobs:
           GMUX_TEST_TMUX: ${{ runner.temp }}/tmux-3.0a/bin/tmux:${{ runner.temp }}/tmux-3.2a/bin/tmux:${{ runner.temp }}/tmux-3.8/bin/tmux
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+          # The Debian package runs these as root: the helper that keeps Linux's out-of-memory killer off the server.
+          install-args: |
+            server
+            shield
+            --system
+          remove-args: |
+            server
+            shield
+            --remove
 
   # Every test on a Mac, as the cosmo APE a mac downloads: ptys, the attach over a unix socket.
   macos:
