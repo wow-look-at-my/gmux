@@ -425,6 +425,7 @@ func TestAHostWithNoScriptRunsAProgramThatEndsWithItsConnection(t *testing.T) {
 func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
 	noLoader := `echo "APE: no apeld-linux-amd64 on this host, and nowhere to put the embedded one" >&2; exit 121`
+	outsideBinDirs(t)
 	keeper := (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far"}}).Command()
 
 	path, said := farPath(t, map[string]string{"gmux": noLoader, "tmux": farTmux})

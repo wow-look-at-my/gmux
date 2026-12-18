@@ -57,7 +57,7 @@ scriptkind() {
 		return 0
 		;;
 	esac
-	e=$(: | script -q /dev/null echo gmux-ok 2>&1)
+	e=$(: | script -q /dev/null sh -c 'echo gmux-ok' 2>&1)
 	r=$?
 	case $e in
 	*gmux-ok*)
