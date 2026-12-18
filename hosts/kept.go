@@ -134,7 +134,7 @@ func (k *kept) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		return fmt.Errorf("%s answered %q", k.r.h.cfg.Name, answer)
 	}
 	if verb == "run" {
-		// The connection takes input before the link says that it is up, so no key is lost between the two.
+		// The connection takes input before the link says that it is up, so no key is lost between both.
 		k.typeInto(out)
 		defer k.typeInto(nil)
 	}
