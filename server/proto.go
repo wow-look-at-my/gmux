@@ -296,6 +296,9 @@ func Dial(path string) (*net.UnixConn, error) {
 	return conn, nil
 }
 
+// ErrDropped is the error of a request whose connection the server closed with no answer.
+var ErrDropped = errors.New("the server closed the connection")
+
 // Ask sends one request and reads its answer. A failure the server reports comes back as an error.
 func Ask(path string, req Request) (Response, error) {
 	conn, err := Dial(path)
@@ -308,7 +311,7 @@ func Ask(path string, req Request) (Response, error) {
 	}
 	var resp Response
 	if err := NewReader(conn).Read(&resp); err != nil {
-		return Response{}, fmt.Errorf("the server closed the connection: %w", err)
+		return Response{}, fmt.Errorf("%w: %w", ErrDropped, err)
 	}
 	if resp.Error != "" {
 		return resp, errors.New(resp.Error)

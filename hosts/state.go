@@ -22,9 +22,55 @@ func (h *host) changed(s link.State) {
 		h.promptAt = time.Time{}
 	}
 	h.state = s
+	passed := h.passBy(s)
 	h.mu.Unlock()
+	if passed != "" {
+		h.logf("%s: its %s started and did not come up (%s): the next try goes on without it", h.cfg.Name, passed, s.Message)
+	}
 	h.poke()
 }
+
+// passBy makes the next try of a host that picks for itself pass by the
+// keeper that failed: its gmux, then its tmux. It does so only for a keeper
+// that the host ran and that ended before it answered as one gmux can use. A
+// host that holds a program some keeper started keeps to that keeper, where
+// the program is. The caller holds the host's lock. It returns the keeper it passes by.
+func (h *host) passBy(s link.State) string {
+	if s.Phase != link.Retrying || !h.missed {
+		return ""
+	}
+	h.missed = false
+	ran := s.Failure == link.Protocol || s.Failure == link.Missing || s.Failure == link.Unknown
+	if h.cfg.Transport().Kind == "ssh" {
+		// ssh ends with a status of its own when it is the connection that failed.
+		ran = s.Failure == link.Protocol || s.Status >= 0 && s.Status != sshFailed
+	}
+	if !ran || h.skip >= len(keeperKinds) || len(h.kills) > 0 || len(h.orphans) > 0 {
+		return ""
+	}
+	for _, r := range h.remotes {
+		r.mu.Lock()
+		started := r.started
+		r.mu.Unlock()
+		if started {
+			return ""
+		}
+	}
+	// One failure can be chance. A keeper is passed by when it missed again with no answer between.
+	if h.misses++; h.misses < missLimit {
+		return ""
+	}
+	h.misses = 0
+	failed := keeperKinds[h.skip]
+	h.skip++
+	return failed
+}
+
+// missLimit is how many times in a row a keeper misses before its host passes it by.
+const missLimit = 2
+
+// keeperKinds are the keepers a host that picks for itself tries before script, in order.
+var keeperKinds = []string{"gmux", "tmux"}
 
 // drew asks the panes of the host for a frame: the console drew something.
 func (h *host) drew() {
@@ -54,13 +100,15 @@ func (h *host) tell() {
 		}
 		h.mu.Lock()
 		info := h.info()
-		sinks := make([]mux.Sink, 0, len(h.remotes))
-		for _, r := range h.remotes {
-			sinks = append(sinks, r.sink)
-		}
+		remotes := append([]*remote(nil), h.remotes...)
 		h.mu.Unlock()
-		for _, sink := range sinks {
-			sink.Link(info)
+		for _, r := range remotes {
+			// A program with a connection of its own shows that one.
+			if c := r.carried(); c != nil {
+				r.sink.Link(c.info(info))
+				continue
+			}
+			r.sink.Link(info)
 		}
 	}
 }

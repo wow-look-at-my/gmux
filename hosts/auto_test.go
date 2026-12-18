@@ -20,7 +20,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 	dir = t.TempDir()
 	said = filepath.Join(dir, "said")
 	for _, tool := range []string{"sh", "sed", "grep", "id", "awk", "ls", "readlink"} {
-		path, err := exec.LookPath(tool)
+		path, err := systemTool(tool)
 		require.NoError(t, err)
 		require.NoError(t, os.Symlink(path, filepath.Join(dir, tool)))
 	}
@@ -84,9 +84,10 @@ func TestAHostNobodyDescribedListsTheSessionsOfItsGmuxAndOfItsTmux(t *testing.T)
 	require.NoError(t, autoManager(t, onlyGmux).Connect("far"), "a host with a gmux needs no tmux")
 
 	neither, _ := farPath(t, nil)
-	_, err = autoManager(t, neither).Sessions("far")
-	require.ErrorContains(t, err, "far did not answer")
-	require.Error(t, autoManager(t, neither).Connect("far"))
+	names, err = autoManager(t, neither).Sessions("far")
+	require.NoError(t, err)
+	assert.Empty(t, names, "a host with neither has no sessions")
+	require.NoError(t, autoManager(t, neither).Connect("far"), "a host with neither still runs a program")
 }
 
 // runs is what the programs of a host were started with when a host's command ran there.
@@ -110,7 +111,7 @@ func runs(t *testing.T, path, said string, argv []string) []string {
 }
 
 func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
-	keeper := (&host{cfg: Host{Name: "far"}}).Command()
+	keeper := (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far"}}).Command()
 	mirror := func(target string) []string {
 		return (&host{cfg: Host{Name: "far"}, mirror: &mirrorTarget{target: target}}).Command()
 	}
@@ -129,13 +130,14 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 	onlyTmux, said := farPath(t, map[string]string{"tmux": farTmux})
 	assert.Equal(t, "tmux -L gmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor", last(runs(t, onlyTmux, said, keeper)))
-	assert.Equal(t, []string{"tmux -u -C attach-session -t =logs"}, runs(t, onlyTmux, said, mirror("logs")))
+	assert.Equal(t, []string{"tmux -V", "tmux -u -C attach-session -t =logs"}, runs(t, onlyTmux, said, mirror("logs")),
+		"the line asks the tmux whether it starts, then runs it")
 }
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
-		"windows": autoWindows("gmux"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
+		"keeper": autoKeeper("gmux", "one", 0), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
+		"windows": autoWindows("gmux", "one"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
 	}
 	for name, argv := range lines {
 		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)

@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -13,7 +14,6 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
-	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
@@ -64,6 +64,18 @@ type host struct {
 	packed bool
 	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
 	clipboard bool
+	// bare is the connection there is now to the keeper of a host with no gmux and no tmux.
+	bare *bareConn
+	// kind is what the last connection found such a host to be: bareKept or bareRaw. Empty is a gmux or a tmux.
+	kind string
+	// skip is how many kinds of keeper a host that picks for itself passes by: its gmux, then its tmux too.
+	skip int
+	// spoke is set once the keeper of this connection answered as a keeper gmux can use.
+	spoke bool
+	// misses counts the connections in a row that ended before their keeper answered.
+	misses int
+	// missed is set when a connection ended before its keeper answered.
+	missed bool
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
 	anchor string
 	// retired is set once the manager let go of a keeper that keeps nothing.
@@ -101,7 +113,10 @@ func (h *host) Command() []string {
 		if h.mirror != nil {
 			return autoMirror(h.mirror.target)
 		}
-		return autoKeeper(h.cfg.session())
+		h.mu.Lock()
+		skip := h.skip
+		h.mu.Unlock()
+		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip)
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -125,6 +140,14 @@ var errMirrorDone = errors.New("tmux ended the mirror: the session ended, or a c
 
 // Run speaks control mode over one connection.
 func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
+	if h.cfg.auto() && h.mirror == nil {
+		// A host that picked for itself and has neither a gmux nor a tmux says so first.
+		first := bufio.NewReader(in)
+		if kind, why, ok := bareKind(first); ok {
+			return h.runBare(ctx, first, out, up, kind, why)
+		}
+		in = first
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	c := tmuxctl.New(notes{h: h})
@@ -141,13 +164,17 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		cancel()
 	}
 	h.mu.Lock()
-	h.client, h.ready, h.end, h.session, h.packed = c, false, end, "", false
+	h.client, h.ready, h.end, h.session, h.packed, h.kind, h.spoke = c, false, end, "", false, "", false
 	h.mu.Unlock()
 	err := c.Run(ctx, in, out, func() {
 		up()
 		h.handshake(c)
 	})
 	h.dropped(c)
+	h.mu.Lock()
+	// A keeper that ended before it answered may be one this host cannot use. changed decides.
+	h.missed = h.cfg.auto() && h.mirror == nil && !h.spoke
+	h.mu.Unlock()
 	if h.mirror != nil {
 		h.mu.Lock()
 		exited := h.mirror.exited
@@ -201,7 +228,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.mu.Lock()
-		h.version, h.session, h.gmux, h.clipboard = version, session, gmux, clipboard
+		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
 		if h.mirror == nil {
 			h.anchor = session
 		}
@@ -264,132 +291,6 @@ func (h *host) pauses() bool {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	return tmuxctl.Pauses(h.version)
-}
-
-// found is a window of this server that a connection found on the host.
-type found struct {
-	window, pane string
-	cols, rows   int
-}
-
-// claim matches the windows on the host with the programs this server keeps there. A program finds its window
-// again by its tag. A started program whose window is gone ended while the host was out of reach. A program that
-// has not started yet starts now.
-func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
-	owned := map[string]found{}
-	prefix := h.m.o.Owner + "/"
-	for _, line := range lines {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 5 {
-			continue
-		}
-		key, ok := strings.CutPrefix(fields[2], prefix)
-		if !ok {
-			continue
-		}
-		cols, _ := strconv.Atoi(fields[3])
-		rows, _ := strconv.Atoi(fields[4])
-		owned[key] = found{window: fields[0], pane: fields[1], cols: cols, rows: rows}
-	}
-	h.mu.Lock()
-	remotes := append([]*remote(nil), h.remotes...)
-	kills := h.kills
-	h.kills = nil
-	h.mu.Unlock()
-
-	for _, key := range kills {
-		if f, ok := owned[key]; ok {
-			_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", f.window})
-			delete(owned, key)
-		}
-	}
-	var fresh []*remote
-	for _, r := range remotes {
-		if f, ok := owned[r.key]; ok {
-			r.rebind(c, f.window, f.pane, f.cols, f.rows)
-			delete(owned, r.key)
-			continue
-		}
-		r.mu.Lock()
-		started := r.started
-		r.starting = false
-		r.mu.Unlock()
-		if started {
-			r.finish(-1, "the program ended while its host was out of reach")
-			continue
-		}
-		fresh = append(fresh, r)
-	}
-	h.settle(c, owned)
-	h.poke()
-	for _, r := range fresh {
-		r.start(c, session)
-	}
-	go h.beat(c, session)
-	// A connection that only had ends of programs to deliver leaves nothing to keep.
-	h.retireIfIdle()
-}
-
-// beat reads the host's panes every second: what each program runs and where, and which have died. A connection
-// whose tmux stops answering ends, and the link starts it again.
-func (h *host) beat(c *tmuxctl.Client, session string) {
-	ticker := time.NewTicker(beat)
-	defer ticker.Stop()
-	var mu sync.Mutex
-	answered := time.Now()
-	for {
-		select {
-		case <-ticker.C:
-		case <-h.stop:
-			return
-		}
-		if h.current() != c {
-			return
-		}
-		mu.Lock()
-		silent := time.Since(answered)
-		mu.Unlock()
-		if silent > h.m.o.BeatLimit {
-			h.fail(c, errDrop)
-			return
-		}
-		_ = c.Send(func(r []tmuxctl.Result) {
-			mu.Lock()
-			answered = time.Now()
-			mu.Unlock()
-			if !r[0].Err {
-				h.panes(c, r[0].Lines)
-			}
-		}, tmuxctl.Cmd{"list-panes", "-s", "-t", session, "-F", paneFormat})
-	}
-}
-
-// panes takes what tmux said about each pane.
-func (h *host) panes(c *tmuxctl.Client, lines []string) {
-	for _, line := range lines {
-		fields := strings.Split(line, "\t")
-		if len(fields) != 5 {
-			continue
-		}
-		number, ok := tmuxctl.PaneID(fields[0])
-		if !ok {
-			continue
-		}
-		r := h.byNumber(number)
-		if r == nil {
-			continue
-		}
-		r.mu.Lock()
-		r.process = mux.Process{Name: fields[1], Dir: fields[2]}
-		window := r.window
-		r.mu.Unlock()
-		if fields[3] == "1" && h.mirror == nil {
-			// A dead pane stays only where something set remain-on-exit, so this side ends it.
-			status, _ := strconv.Atoi(fields[4])
-			_ = c.Send(nil, tmuxctl.Cmd{"kill-window", "-t", window})
-			r.finish(status, "")
-		}
-	}
 }
 
 // dropped forgets a connection that ended. Its ids name nothing on the next one.

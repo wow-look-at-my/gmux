@@ -68,6 +68,21 @@ farhost() {
 	gmux host add "$1" --local >/dev/null
 }
 
+# barehost registers a host with no word about what runs there, on a machine whose gmux and tmux do not start.
+# With a second argument, its script does not start either.
+barehost() {
+	mkdir -p "$work/bin" "$work/home"
+	for program in gmux tmux ${2:+script}; do
+		printf '#!/bin/sh\necho "%s: no loader on this host" >&2\nexit 121\n' "$program" >"$work/bin/$program"
+		chmod +x "$work/bin/$program"
+	done
+	PATH="$work/bin:$PATH"
+	HOME="$work/home"
+	TMPDIR="$work"
+	export PATH HOME TMPDIR
+	gmux host add "$1" --local >/dev/null
+}
+
 # fakegh puts a gh on the PATH that answers every question with the answer the Go tests read. It makes $work/app a
 # checkout of a branch of the first repository in that answer. No git runs, and nothing leaves this machine.
 fakegh() {

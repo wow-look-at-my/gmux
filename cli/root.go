@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"time"
 
 	"github.com/spf13/cobra"
 	"github.com/spf13/pflag"
@@ -165,9 +166,22 @@ func upgrade(exe string) error {
 		return err
 	}
 	// The socket stays open through the change, so this waits for the next server, or for this after a failure.
-	_, err := server.Ask(socket(), server.Request{Op: server.OpVersion})
-	return err
+	deadline := time.Now().Add(upgradeWait)
+	for {
+		_, err := server.Ask(socket(), server.Request{Op: server.OpVersion})
+		if !errors.Is(err, server.ErrDropped) || time.Now().After(deadline) {
+			return err
+		}
+		time.Sleep(upgradeRetry)
+	}
 }
+
+const (
+	// upgradeWait is how long an upgrade waits for a server that answers.
+	upgradeWait = 10 * time.Second
+	// upgradeRetry is the time between a dropped question and the next.
+	upgradeRetry = 20 * time.Millisecond
+)
 
 // describe fills in what a new session takes from the place the command runs: the environment. The directory, and
 // the size of the terminal when there is one.
