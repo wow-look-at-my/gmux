@@ -1,5 +1,5 @@
-// kept.go holds the carrier of a program that a host keeps with script. One link of its own, which reads the
-// program's output from the offset this server has, and types into the program.
+// kept.go holds the carrier of a program that a host keeps with script. The carrier has a link of its own. It
+// reads the program's output from the offset this server has, and types into the program.
 
 package hosts
 

@@ -49,8 +49,8 @@ func oneLine(script string) string {
 	return b.String()
 }
 
-// joint is what stands between a couple of lines of a script on one line: a blank. This holds where the first
-// line opens a list, else the end of a command.
+// joint is what stands between a line of a script and the next, once they are one line. After a line that opens a
+// list it is a blank. After any other line it ends the command.
 func joint(before, after string) string {
 	switch {
 	case strings.HasSuffix(before, "!"):

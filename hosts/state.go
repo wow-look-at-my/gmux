@@ -27,7 +27,6 @@ func (h *host) changed(s link.State) {
 	if passed != "" {
 		h.logf("%s: its %s started and did not come up (%s): the next try goes on without it", h.cfg.Name, passed, s.Message)
 	}
-
 	h.poke()
 }
 
