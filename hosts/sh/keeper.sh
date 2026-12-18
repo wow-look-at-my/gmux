@@ -67,7 +67,7 @@ do
 	size)
 		t=
 		read t 2>/dev/null <"$b/$2/tty"
-		[ -n "$t" ] && stty rows "$4" cols "$3" <"$t" 2>/dev/null
+		[ -n "$t" ] && stty rows "$4" cols "$3" 2>/dev/null <"$t"
 		;;
 	kill)
 		d=$b/$2

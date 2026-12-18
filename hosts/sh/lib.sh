@@ -3,9 +3,8 @@
 # S is how many bytes of the output of a program one file holds.
 S=8388608
 
-# keptdir sets b to the directory of the programs that the server $1 keeps. Only the user reads it.
+# keptdir sets b to the directory of the programs that the server $1 keeps.
 keptdir() {
-	umask 077
 	u=$(id -u) || exit 1
 	top=${TMPDIR:-/tmp}
 	top=${top%/}/gmux-$u

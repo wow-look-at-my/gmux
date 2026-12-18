@@ -7,6 +7,7 @@ package link
 
 import (
 	"context"
+	"errors"
 	"io"
 	"sync"
 	"time"
@@ -19,6 +20,9 @@ type Driver interface {
 	// Run speaks the protocol until the connection ends. in is the remote command's output and out is its input.
 	Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error
 }
+
+// ErrAgain is what a driver's Run returns when the other side ended a connection that worked.
+var ErrAgain = errors.New("the other side ended the connection: the next one starts at once")
 
 // Phase is where a link is in its life.
 type Phase uint8
@@ -239,6 +243,10 @@ func (l *Link) finish(a *attempt, failure Failure, message string) {
 		return
 	}
 	l.cur = nil
+	if a.again {
+		l.startLocked()
+		return
+	}
 	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
 	if !a.up {
 		// The link was down before this attempt too.

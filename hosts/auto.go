@@ -25,7 +25,7 @@ func inBinDirs(program string) string {
 		dirs[i] = shQuote(dir)
 	}
 	return `for d in ` + strings.Join(dirs, " ") + `; do if [ -x "$d/` + program +
-		`" ]; then printf %s "$d/` + program + `"; return 0; fi; done; `
+		`" ]; then ` + program + `runs "$d/` + program + `" && return 0; fi; done; `
 }
 
 // The shell lines have no line break and no exclamation mark: a login shell that is csh reads both in its own way.
@@ -50,7 +50,10 @@ const (
 	// binDirs and close it. It prints the tmux of the socket it is given. This covers the program of the server on
 	// that socket, else the tmux on the PATH, else the one in a user bin directory. Only a client of the server's
 	// own version is sure to speak to it. Linux alone names the program of a socket, in /proc.
-	tmuxFunc = `tmuxbin() { u=$(id -u 2>/dev/null); d=${TMUX_TMPDIR:-/tmp}; ` +
+	// A tmux that is there and does not start is no tmux of the host: the line goes on to the next one.
+	tmuxFunc = `tmuxruns() { if "$1" -V >/dev/null 2>&1 </dev/null; then printf %s "$1"; return 0; fi; ` +
+		`echo "tmux: $1 does not start" >&2; return 1; }; ` +
+		`tmuxbin() { u=$(id -u 2>/dev/null); d=${TMUX_TMPDIR:-/tmp}; ` +
 		`d=$(cd "$d" 2>/dev/null && pwd -P) || d=${TMUX_TMPDIR:-/tmp}; s=${d%/}/tmux-$u/$1; ` +
 		`if [ -n "$u" ] && [ -S "$s" ] && [ -r /proc/net/unix ]; then ` +
 		// Its line ends in its path.
@@ -62,9 +65,9 @@ const (
 		`if [ -n "$e" ] && [ -x "$e" ]; then printf %s "$e"; return 0; fi; ` +
 		// A program whose file is gone still runs from its process.
 		`if [ -x "/proc/$p/exe" ]; then printf %s "/proc/$p/exe"; return 0; fi; fi; fi; fi; ` +
-		`if command -v tmux >/dev/null 2>&1; then printf tmux; return 0; fi; ` +
+		`if command -v tmux >/dev/null 2>&1; then tmuxruns tmux && return 0; fi; ` +
 		`if [ -n "$HOME" ]; then for d in "$HOME/.local/bin" "$HOME/bin"; do ` +
-		`if [ -x "$d/tmux" ]; then printf %s "$d/tmux"; return 0; fi; done; fi; `
+		`if [ -x "$d/tmux" ]; then tmuxruns "$d/tmux" && return 0; fi; done; fi; `
 
 	// gmuxBinShell sets g to the gmux of the host and exports GMUX_SOCKET. The server listens on a socket whose
 	// directory a non-interactive ssh session often leaves out, such as /run/user/$UID. When XDG_RUNTIME_DIR is
@@ -78,10 +81,13 @@ const (
 		`for s in $(awk -v u="/gmux-$u/default.sock" '$4 == "00010000" && substr($0, length($0) - length(u) + 1) == u { print $NF }' /proc/net/unix 2>/dev/null); do ` +
 		`if [ -S "$s" ]; then printf %s "$s"; return 0; fi; done; fi; fi; }; ` +
 		`gs=$(gmuxsock); if [ -n "$gs" ] && [ -z "$GMUX_SOCKET" ]; then GMUX_SOCKET=$gs; export GMUX_SOCKET; fi; ` +
-		`gmuxbin() { if command -v gmux >/dev/null 2>&1; then printf gmux; return 0; fi; ` +
-		`if [ -n "$gs" ]; then b=$(sockbin "$gs") && { printf %s "$b"; return 0; }; fi; ` +
+		// A gmux that is there and does not start is no gmux of the host. The console of the link says why.
+		`gmuxruns() { if e=$("$1" --help 2>&1 >/dev/null </dev/null); then printf %s "$1"; return 0; fi; ` +
+		`echo "gmux: $1 does not start: $e" >&2; return 1; }; ` +
+		`gmuxbin() { if command -v gmux >/dev/null 2>&1; then gmuxruns gmux && return 0; fi; ` +
+		`if [ -n "$gs" ]; then b=$(sockbin "$gs") && gmuxruns "$b" && return 0; fi; ` +
 		`if [ -n "$HOME" ]; then for d in "$HOME/.local/bin" "$HOME/bin" "$HOME/go/bin"; do ` +
-		`if [ -x "$d/gmux" ]; then printf %s "$d/gmux"; return 0; fi; done; fi; `
+		`if [ -x "$d/gmux" ]; then gmuxruns "$d/gmux" && return 0; fi; done; fi; `
 
 	// gmuxNamesFunc prints the sessions a user made in the gmux of the host. An older gmux has only its plain listing.
 	gmuxNamesFunc = `names() { "$g" session list --names 2>/dev/null || "$g" session list 2>/dev/null | ` +
@@ -106,11 +112,18 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 
 // autoKeeper starts the keeper of a host. The gmux there keeps the programs, unless tmux there holds the session
 // of an earlier keeper.
-func autoKeeper(session string) []string {
-	return sh(gmuxBin() + keeperBin(session) + `if [ -n "$g" ]; then if [ -n "$t" ] && "$t" -L "$L" has-session -t =` + session +
-		` 2>/dev/null; then :; else exec "$g" server control; fi; fi; ` + needTmux +
-		`exec "$t" -L "$L" -u -C new-session -A -s ` + session + ` -n gmux "$t" wait-for gmux-anchor`)
+// A host with neither keeps the programs with script, and a host with no script keeps none. A host that still
+// keeps a program with script stays with it. The first argument of the line names the server.
+func autoKeeper(session, owner string) []string {
+	tmux := `exec "$t" -L "$L" -u -C new-session -A -s ` + session + ` -n gmux "$t" wait-for gmux-anchor`
+	return append(sh(shLib+gmuxBin()+keeperBin(session)+
+		`if [ -n "$t" ] && "$t" -L "$L" has-session -t =`+session+` 2>/dev/null; then `+tmux+`; fi; `+keptAny+
+		`if [ -z "$kp" ]; then if [ -n "$g" ]; then exec "$g" server control; fi; if [ -n "$t" ]; then `+tmux+`; fi; fi; `+
+		oneLine(keeperSh)), "gmux", owner)
 }
+
+// keptAny sets kp on a host that keeps a program of the server with script.
+const keptAny = `keptdir "$1"; kp=; for d in "$b"/*/; do if [ -d "$d" ]; then kp=1; fi; done; `
 
 // keeperBin sets L to the socket of gmux's session on a host, and t to the
 // tmux of that socket. The session is on a socket of its own, so the tmux a
@@ -134,18 +147,27 @@ func autoSessions() []string {
 	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() + "found=; " +
 		`if [ -n "$g" ]; then found=1; names | sed "s/^/` + gmuxMark + `/"; fi; ` +
 		`if [ -n "$t" ]; then found=1; if out=$("$t" list-sessions -F "#{session_name}"); then ` +
-		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi; ` +
-		`test -n "$found" || { echo "the host has no gmux and no tmux on its PATH" >&2; exit 127; }`)
+		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)
 }
 
-// autoProbe prints gmux on a host with a gmux, else the version of the tmux that keeps gmux's session.
+// probedShell is what autoProbe prints on a host with no gmux and no tmux.
+const probedShell = "shell"
+
+// autoProbe prints gmux on a host with a gmux, else the version of the tmux that keeps gmux's session, else
+// probedShell.
 func autoProbe(session string) []string {
-	return sh(gmuxBin() + `if [ -n "$g" ]; then echo gmux; else ` + keeperBin(session) + needTmux + `v=$("$t" -V) || exit $?; echo "tmux ${v#* }"; fi`)
+	return sh(gmuxBin() + `if [ -n "$g" ]; then echo gmux; else ` + keeperBin(session) +
+		`if [ -n "$t" ]; then v=$("$t" -V) || exit $?; echo "tmux ${v#* }"; else echo ` + probedShell + `; fi; fi`)
 }
 
-// autoWindows prints the tag of each window of gmux's session in the tmux of a host. A host with no tmux has none.
-func autoWindows(session string) []string {
-	return sh(keeperBin(session) + `[ -n "$t" ] || exit 0; exec "$t" -L "$L" list-windows -t =` + session + ` -F "#{` + tagOption + `}"`)
+// autoWindows prints the tag of each window of gmux's session in the tmux of a host. Then one for each program
+// the host keeps with script. A tmux that fails ends the line with its status. The first argument of the line
+// names the server.
+func autoWindows(session, owner string) []string {
+	return append(sh(shLib+keeperBin(session)+
+		`r=0; if [ -n "$t" ]; then "$t" -L "$L" list-windows -t =`+session+` -F "#{`+tagOption+`}" || r=$?; fi; `+
+		`keptdir "$1"; for d in "$b"/*/; do if [ -d "$d" ]; then k=${d%/}; k=${k##*/}; `+
+		`case $k in *.*) ;; *) echo "$1/$k" ;; esac; fi; done; exit $r`), "gmux", owner)
 }
 
 // autoUnanchor runs kill in the tmux of a host when guard is true in the session target names. A host with no

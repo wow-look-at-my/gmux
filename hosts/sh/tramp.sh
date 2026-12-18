@@ -4,6 +4,7 @@ stty sane 2>/dev/null
 stty $GMUX_KEEP_SIZE 2>/dev/null
 tty >"$GMUX_KEEP_D/tty"
 echo $$ >"$GMUX_KEEP_D/pid"
+umask "$GMUX_KEEP_UMASK"
 SHELL=$GMUX_KEEP_SHELL
 export SHELL
 if [ -n "$GMUX_KEEP_DIR" ]
@@ -21,7 +22,7 @@ do
 	unset "GMUX_KEEP_A$i"
 	i=$((i + 1))
 done
-unset GMUX_KEEP_N GMUX_KEEP_D GMUX_KEEP_KIND GMUX_KEEP_SIZE GMUX_KEEP_SHELL GMUX_KEEP_T GMUX_KEEP_DIR
+unset GMUX_KEEP_N GMUX_KEEP_D GMUX_KEEP_KIND GMUX_KEEP_SIZE GMUX_KEEP_SHELL GMUX_KEEP_T GMUX_KEEP_DIR GMUX_KEEP_UMASK
 exec 3<&-
 if [ $# -eq 0 ]
 then

@@ -1,6 +1,9 @@
 # One connection to a kept program. $1 is the server that asks. H is the holder, and T is what runs in the terminal.
 
 keptdir "$1"
+# Only the user reads what a program wrote. The program gets the mask of the user again.
+GMUX_KEEP_UMASK=$(umask)
+umask 077
 
 say() {
 	printf '%%gmux-shell 1 %s\n' "$*"
@@ -11,7 +14,7 @@ attach() {
 	then
 		t=
 		read t 2>/dev/null <"$D/tty"
-		[ -n "$t" ] && stty rows "$rows" cols "$cols" <"$t" 2>/dev/null
+		[ -n "$t" ] && stty rows "$rows" cols "$cols" 2>/dev/null <"$t"
 	fi
 	bs=0
 	read bs 2>/dev/null <"$D/base"
@@ -136,7 +139,7 @@ GMUX_KEEP_KIND=$kind
 GMUX_KEEP_SIZE="rows $rows cols $cols"
 GMUX_KEEP_SHELL=${SHELL:-/bin/sh}
 GMUX_KEEP_T=$T
-export GMUX_KEEP_N GMUX_KEEP_D GMUX_KEEP_KIND GMUX_KEEP_SIZE GMUX_KEEP_SHELL GMUX_KEEP_T GMUX_KEEP_DIR
+export GMUX_KEEP_N GMUX_KEEP_D GMUX_KEEP_KIND GMUX_KEEP_SIZE GMUX_KEEP_SHELL GMUX_KEEP_T GMUX_KEEP_DIR GMUX_KEEP_UMASK
 new=1
 ( attach ) &
 exec >/dev/null 2>&1 </dev/null 3<&-
