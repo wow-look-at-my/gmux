@@ -48,6 +48,23 @@ func (h *harness) replacing(version string) chan *server.Server {
 	return next
 }
 
+// shows waits until one client shows the session of that name.
+func (h *harness) shows(name string) {
+	h.t.Helper()
+	require.Eventually(h.t, func() bool {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		if err != nil {
+			return false
+		}
+		for _, s := range resp.Sessions {
+			if s.Name == name && s.Attached == 1 {
+				return true
+			}
+		}
+		return false
+	}, ttytest.Wait, 20*time.Millisecond, "no client ever showed %s", name)
+}
+
 func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
 	h := newHarness(t)
 	next := h.replacing("54")
@@ -57,11 +74,12 @@ func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
 	h.ok("session", "new", "-d", "-s", "first")
 	h.ok("session", "new", "-d", "-s", "second")
 	done := h.background("session", "attach", "-t", "first")
-	h.reading("in-first")
+	// A terminal with no program on it yet repeats what is typed, so the test asks the server who is attached.
+	h.shows("first")
 	// The session the terminal attached to ends, and the terminal moves to the other.
 	_, err = server.Ask(h.socket, server.Request{Op: server.OpKillSession, Target: "first"})
 	require.NoError(t, err)
-	h.reading("in-second")
+	h.shows("second")
 
 	_, err = server.Ask(h.socket, server.Request{Op: server.OpUpgrade, Exe: starts})
 	require.NoError(t, err)
@@ -71,10 +89,19 @@ func TestAnUpgradeShowsTheSessionTheTerminalShowedLast(t *testing.T) {
 	case <-time.After(ttytest.Wait):
 		t.Fatal("the server never handed over")
 	}
-	require.Eventually(t, func() bool {
+	if !assert.Eventually(t, func() bool {
 		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
 		return err == nil && len(resp.Sessions) == 1 && resp.Sessions[0].Attached == 1
-	}, ttytest.Wait, 20*time.Millisecond, "the terminal never attached to the next server")
+	}, ttytest.Wait, 20*time.Millisecond, "the terminal never attached to the next server") {
+		resp, err := server.Ask(h.socket, server.Request{Op: server.OpList})
+		ended := "the attach still runs"
+		select {
+		case out := <-done:
+			ended = "the attach ended with: " + out
+		default:
+		}
+		t.Fatalf("the server lists %+v (%v), and %s", resp.Sessions, err, ended)
+	}
 	h.reading("after-upgrade")
 	h.term.Send("\x02d")
 	assert.Equal(t, "[detached (from session second)]\n", h.await(done))

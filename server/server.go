@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -18,6 +19,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/keys"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/prs"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/stats"
 	"github.com/wow-look-at-my/go-tmux/ui"
 	"github.com/wow-look-at-my/tml"
@@ -408,6 +410,12 @@ func (s *Server) answer(req Request) (Response, error) {
 		return Response{}, nil
 	case OpVersion:
 		return Response{Output: s.opts.Version}, nil
+	case OpShield:
+		score, _, ok := pty.Score()
+		if !ok {
+			return Response{}, errors.New("this system has no out-of-memory killer to keep off the server")
+		}
+		return Response{Output: strconv.Itoa(os.Getpid()) + " " + strconv.Itoa(score)}, nil
 	case OpUpgrade:
 		return Response{}, checkUpgrade(req.Exe)
 	case OpHosts:

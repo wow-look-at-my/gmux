@@ -12,6 +12,7 @@ import (
 	"github.com/spf13/cobra"
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/server"
 	"github.com/wow-look-at-my/go-tmux/terminfo"
 )
@@ -51,8 +52,27 @@ var serverRunCmd = &cobra.Command{
 			return err
 		}
 		logger.Printf("listening on %s", path)
+		shield(logger.Printf)
+		if group, err := pty.OwnGroup(); err == nil {
+			logger.Printf("the server and each pane have a control group of their own in %s", group)
+		} else if !errors.Is(err, pty.ErrNoGroups) {
+			// A system with no control groups, a Mac, has no such killer.
+			logger.Printf("a killer that takes a whole control group takes the server with the panes: %v", err)
+		}
 		return srv.Serve()
 	},
+}
+
+// shield asks the out-of-memory killer of the host to pass the server over, and says in the log what it got.
+func shield(logf func(string, ...any)) {
+	score, shielded, ok := pty.Shield()
+	switch {
+	case !ok:
+	case shielded, shieldSelf():
+		logf("the out-of-memory killer passes this server over")
+	default:
+		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass this server and every later one over", score)
+	}
 }
 
 // installEntry builds the richer terminfo entry and returns its directory. A test replaces it.

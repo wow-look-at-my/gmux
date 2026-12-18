@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/tml/input"
 )
 
@@ -189,6 +190,21 @@ func TestSocketPath(t *testing.T) {
 	uidDir := filepath.Join(base, strconv.Itoa(os.Getuid()))
 	require.NoError(t, os.Mkdir(uidDir, 0o700))
 	assert.Equal(t, filepath.Join(uidDir, "gmux", "default.sock"), SocketPath("", ""))
+}
+
+func TestTheShieldCommandIsTheServersOwnProgramOnItsOwnSocket(t *testing.T) {
+	srv := New(Options{Socket: "/the/socket", NoStats: true, NoPRs: true})
+	command := srv.shield()
+	if _, shielded, ok := pty.Score(); !ok || shielded {
+		assert.Nil(t, command, "a server the killer passes over, or one with no such killer, needs no command")
+		return
+	}
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	require.Len(t, command, 5)
+	assert.Equal(t, []string{"/bin/sh", "-c"}, command[:2])
+	assert.Contains(t, command[2], `"$0" -S "$1" server shield`)
+	assert.Equal(t, []string{exe, "/the/socket"}, command[3:])
 }
 
 func TestLookupReadsAnEnvironmentList(t *testing.T) {

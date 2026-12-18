@@ -39,7 +39,33 @@ func Start(socket, exe string) error {
 	}
 	defer log.Close()
 	// The program goes through a shell, because a portable executable is one a shell can start on every host.
-	cmd := exec.Command("/bin/sh", "-c", `exec "$0" "$@"`, exe, "server", "run", "--socket", socket)
+	argv := []string{"/bin/sh", "-c", `exec "$0" "$@"`, exe, "server", "run", "--socket", socket}
+	var failed error
+	for _, argv := range [][]string{scoped(argv), argv} {
+		if argv == nil {
+			continue
+		}
+		if failed = launch(socket, log, argv); failed == nil {
+			return nil
+		}
+	}
+	return failed
+}
+
+// scoped is the command that starts argv in a systemd scope of its own, where
+// the server makes a control group. This holds for itself and one for each
+// pane. It is nil on a machine with no systemd-run.
+func scoped(argv []string) []string {
+	run, err := exec.LookPath("systemd-run")
+	if err != nil {
+		return nil
+	}
+	return append([]string{run, "--user", "--scope", "--quiet", "--collect", "-p", "Delegate=yes", "--"}, argv...)
+}
+
+// launch starts a server with a command, and waits until it answers on the socket.
+func launch(socket string, log *os.File, argv []string) error {
+	cmd := exec.Command(argv[0], argv[1:]...)
 	cmd.Stdout, cmd.Stderr = log, log
 	cmd.Dir = "/"
 	// A session of its own keeps the server alive when the terminal that started it closes.
@@ -60,6 +86,8 @@ func Start(socket, exe string) error {
 		case err := <-exited:
 			return fmt.Errorf("the server did not start (%v); see %s.log", err, socket)
 		case <-deadline:
+			// A command that never became a server must not become one later, beside the next try.
+			_ = cmd.Process.Kill()
 			return fmt.Errorf("the server did not answer within %s; see %s.log", startWait, socket)
 		case <-time.After(time.Millisecond):
 		}

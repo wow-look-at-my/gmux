@@ -1,0 +1,306 @@
+package cli
+
+import (
+	"bytes"
+	"os"
+	"os/exec"
+	"os/user"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/hosts"
+	"github.com/wow-look-at-my/go-tmux/internal/ttytest"
+	"github.com/wow-look-at-my/go-tmux/pty"
+	"github.com/wow-look-at-my/go-tmux/server"
+)
+
+// helperEnv names the helper of root for a test binary that stands in for gmux.
+const helperEnv = "GMUX_TEST_SHIELD_HELPER"
+
+// TestMain lets the test binary stand in for gmux as the program that runs a server. A test has a server in a
+// process of its own.
+func TestMain(m *testing.M) {
+	if len(os.Args) == 2 && os.Args[1] == "--help" {
+		// A server checks that the program it upgrades to starts.
+		os.Exit(0)
+	}
+	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" {
+		if helper := os.Getenv(helperEnv); helper != "" {
+			shieldHelper = helper
+		}
+		os.Exit(Execute(os.Args[1:], os.Stdout, os.Stderr))
+	}
+	os.Exit(m.Run())
+}
+
+// helperIn puts the helper and the sudo rule in a directory of the test. It returns both paths.
+func helperIn(t *testing.T, dir string) (helper, rule string) {
+	oldHelper, oldRule := shieldHelper, shieldRule
+	shieldHelper, shieldRule = filepath.Join(dir, "libexec", "gmux-shield"), filepath.Join(dir, "sudoers.d", "gmux-shield")
+	t.Cleanup(func() { shieldHelper, shieldRule = oldHelper, oldRule })
+	return shieldHelper, shieldRule
+}
+
+// rootCall is one command root was asked to run, and whether sudo could ask for a password.
+type rootCall struct {
+	ask  bool
+	argv []string
+}
+
+// rootWrites puts a root in the place of sudo that installs the helper where the test keeps it and sets no score.
+// It returns what root was asked to run.
+func rootWrites(t *testing.T) *[]rootCall {
+	ran := &[]rootCall{}
+	old := asRoot
+	asRoot = func(ask bool, argv ...string) error {
+		*ran = append(*ran, rootCall{ask, argv})
+		if len(argv) > 6 && argv[0] == "sh" && argv[4] == shieldHelper {
+			if err := os.MkdirAll(filepath.Dir(shieldHelper), 0o755); err != nil {
+				return err
+			}
+			return os.WriteFile(shieldHelper, []byte(argv[6]), 0o755)
+		}
+		return nil
+	}
+	t.Cleanup(func() { asRoot = old })
+	return ran
+}
+
+// rootNeverAsks puts a root in the place of sudo that asks nobody for a password: sudo with no password to hand
+// fails at once.
+func rootNeverAsks(t *testing.T) {
+	old := asRoot
+	asRoot = func(_ bool, argv ...string) error {
+		if os.Getuid() != 0 {
+			argv = append([]string{"sudo", "-n"}, argv...)
+		}
+		return exec.Command(argv[0], argv[1:]...).Run()
+	}
+	t.Cleanup(func() { asRoot = old })
+}
+
+func TestShieldInstallsTheHelperOfRootAndHasItShieldTheServer(t *testing.T) {
+	h := newHarness(t)
+	helper, rule := helperIn(t, t.TempDir())
+	ran := rootWrites(t)
+	h.ok("session", "new", "-d", "-s", "work")
+
+	score, shielded, ok := pty.Score()
+	if !ok {
+		h.fails("no out-of-memory killer", "server", "shield")
+		assert.Empty(t, *ran)
+		return
+	}
+	who, err := user.Current()
+	require.NoError(t, err)
+	pid := strconv.Itoa(os.Getpid())
+	if shielded {
+		assert.Contains(t, h.ok("server", "shield"), "every server you start from now on shields itself")
+		require.Len(t, *ran, 1, "a server that is never taken needs only the helper")
+	} else {
+		// The root of the test sets no score, so the command says what the kernel still counts.
+		h.fails("still counts the server at "+strconv.Itoa(score), "server", "shield")
+		require.Len(t, *ran, 2)
+		// The server of the harness runs in this process.
+		assert.Equal(t, rootCall{true, []string{helper, pid}}, (*ran)[1], "the helper sets the score")
+	}
+	install := (*ran)[0]
+	assert.True(t, install.ask, "sudo may ask for the password when the user runs the command")
+	assert.Equal(t, []string{helper, rule, shieldScript, who.Username + " ALL=(root) NOPASSWD: " + helper}, install.argv[4:])
+	assert.Contains(t, install.argv[2], "visudo -cf", "sudo checks the rule before it takes its place")
+
+	*ran = nil
+	if !shielded {
+		h.fails("still counts the server", "server", "shield", "--once")
+		assert.Equal(t, []rootCall{{true, []string{helper, pid}}}, *ran, "a helper that is there is not installed again")
+	}
+	*ran = nil
+	assert.Contains(t, h.ok("server", "shield", "--remove"), "asks root for nothing")
+	assert.Equal(t, []rootCall{{true, []string{"rm", "-f", helper, rule}}}, *ran)
+}
+
+// The install line runs for real, as this user, into a directory of the test. sudo's own checker reads the rule.
+func TestTheInstallWritesTheHelperAndARuleSudoAccepts(t *testing.T) {
+	t.Serial("the test puts a root that is this user in the place of sudo")
+	helper, rule := helperIn(t, t.TempDir())
+	require.NoError(t, os.MkdirAll(filepath.Dir(rule), 0o755))
+	old := asRoot
+	asRoot = func(_ bool, argv ...string) error {
+		out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		return nil
+	}
+	t.Cleanup(func() { asRoot = old })
+
+	assert.False(t, shieldInstalled())
+	require.NoError(t, installShield())
+	assert.True(t, shieldInstalled(), "the helper holds the script of this gmux")
+	info, err := os.Stat(helper)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm())
+	who, err := user.Current()
+	require.NoError(t, err)
+	written, err := os.ReadFile(rule)
+	require.NoError(t, err)
+	assert.Equal(t, who.Username+" ALL=(root) NOPASSWD: "+helper+"\n", string(written))
+	info, err = os.Stat(rule)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o440), info.Mode().Perm(), "sudo reads only a rule nobody else may write")
+	_, err = os.Stat(rule + ".new")
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+func TestTheHelperOfRootRefusesAProcessOfAnotherUser(t *testing.T) {
+	if _, _, ok := pty.Score(); !ok {
+		t.Skip("this system keeps no out-of-memory score")
+	}
+	run := func(asker string, args ...string) (string, int) {
+		cmd := exec.Command("/bin/sh", append([]string{"-c", shieldScript, "gmux-shield"}, args...)...)
+		cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "SUDO_UID=" + asker}
+		out, err := cmd.CombinedOutput()
+		exit, _ := err.(*exec.ExitError)
+		require.NotNil(t, exit, "the helper took %v: %s", args, out)
+		return string(out), exit.ExitCode()
+	}
+	// No user of a machine has this number, so no process is this user's.
+	out, code := run("4000000000", strconv.Itoa(os.Getpid()))
+	assert.Equal(t, 3, code, out)
+	assert.Contains(t, out, "is not yours")
+	for _, bad := range []string{"", "self", "1; reboot", "../1"} {
+		out, code = run("4000000000", bad)
+		assert.Equal(t, 2, code, "%q: %s", bad, out)
+	}
+}
+
+// rootSetsScores reports whether root gives a process of this user the score that is never taken, with no password.
+// The runners of the project have such a root, so a runner with none fails the test.
+func rootSetsScores(t *testing.T) bool {
+	t.Helper()
+	if _, _, ok := pty.Score(); !ok {
+		t.Skip("this system keeps no out-of-memory score")
+	}
+	idle := exec.Command("sleep", "30")
+	require.NoError(t, idle.Start())
+	defer func() {
+		_ = idle.Process.Kill()
+		_, _ = idle.Process.Wait()
+	}()
+	argv := []string{"sh", "-c", shieldScript, "gmux-shield", strconv.Itoa(idle.Process.Pid)}
+	if os.Getuid() != 0 {
+		argv = append([]string{"sudo", "-n"}, argv...)
+	}
+	_ = exec.Command(argv[0], argv[1:]...).Run()
+	score, err := os.ReadFile(pty.ScoreFile(idle.Process.Pid))
+	require.NoError(t, err)
+	sets := strings.TrimSpace(string(score)) == "-1000"
+	if !sets {
+		require.NotEqual(t, "true", os.Getenv("GITHUB_ACTIONS"), "the root of a runner set no score: %s", score)
+	}
+	return sets
+}
+
+func TestRootSetsTheScoreOfAServerAsItStartsAndAnUpgradeKeepsIt(t *testing.T) {
+	t.Serial("the test puts a root that asks for no password in the place of sudo")
+	if !rootSetsScores(t) {
+		t.Skip("root sets no score on this machine")
+	}
+	serverThroughTheHelper(t, true)
+}
+
+func TestWhereRootSetsNoScoreNothingSaysItDid(t *testing.T) {
+	t.Serial("the test puts a root that sets no score in the place of sudo")
+	if rootSetsScores(t) {
+		t.Skip("root sets scores on this machine")
+	}
+	serverThroughTheHelper(t, false)
+}
+
+// serverThroughTheHelper runs a server in a process of its own, with a program in a pane. The server shields itself
+// through the helper of root when it starts, and the program keeps the score of a pane. exempt says whether root
+// sets a score on this machine.
+func serverThroughTheHelper(t *testing.T, exempt bool) {
+	dir, err := os.MkdirTemp("", "gmux")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket, wrote, helper := filepath.Join(dir, "s.sock"), filepath.Join(dir, "score"), filepath.Join(dir, "gmux-shield")
+	require.NoError(t, os.WriteFile(helper, []byte(shieldScript), 0o755))
+
+	logPath := filepath.Join(dir, "log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	defer logFile.Close()
+	srv := exec.Command(os.Args[0], "server", "run", "--socket", socket, "--no-stats")
+	srv.Env = append(os.Environ(), PRsEnv+"=off", "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
+		helperEnv+"="+helper)
+	srv.Stderr = logFile
+	require.NoError(t, srv.Start())
+	t.Cleanup(func() {
+		_ = srv.Process.Kill()
+		_, _ = srv.Process.Wait()
+	})
+	require.Eventually(t, func() bool {
+		_, err := server.Ask(socket, server.Request{Op: server.OpVersion})
+		return err == nil
+	}, ttytest.Wait, 20*time.Millisecond, "the server never answered")
+
+	// What the shell starts at once writes the score it took from the shell.
+	_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: "work", Env: os.Environ(), Cols: 80, Rows: 24,
+		Command: []string{"/bin/sh", "-c", "cat /proc/self/oom_score_adj >" + wrote + "; sleep 600"}})
+	require.NoError(t, err)
+
+	read := func() string {
+		score, err := os.ReadFile(pty.ScoreFile(srv.Process.Pid))
+		require.NoError(t, err)
+		return strings.TrimSpace(string(score))
+	}
+	// The server asks root before it serves a session, so the score is set by the time a session is made.
+	started := read()
+	require.Equal(t, exempt, started == "-1000", "the server has the score %s", started)
+	pane := "300\n"
+	if started != "-1000" {
+
+		now, err := strconv.Atoi(started)
+		require.NoError(t, err)
+		pane = strconv.Itoa(min(1000, max(now, 0)+300)) + "\n"
+	}
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(wrote)
+		return string(data) == pane
+	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane never had the score %q", pane)
+
+	// The command agrees with the kernel about the same server.
+	rootNeverAsks(t)
+	var out, errOut bytes.Buffer
+	code := Execute([]string{"-S", socket, "server", "shield", "--once"}, &out, &errOut)
+	if started == "-1000" {
+		require.Equal(t, 0, code, errOut.String())
+		assert.Contains(t, out.String(), "never takes the server")
+	} else {
+		require.Equal(t, 1, code)
+		assert.Regexp(t, "root did not set the score|still counts the server", errOut.String())
+		assert.Equal(t, started, read())
+	}
+
+	// The server replaces its own program, as an upgrade does. The kernel keeps the score of a process across that.
+	{
+		_, err := server.Ask(socket, server.Request{Op: server.OpUpgrade, Exe: os.Args[0]})
+		require.NoError(t, err)
+		require.Eventually(t, func() bool {
+			data, _ := os.ReadFile(logPath)
+			return strings.Count(string(data), "listening on") == 2
+		}, ttytest.Wait, 20*time.Millisecond, "the next server never took the socket")
+		resp, err := server.Ask(socket, server.Request{Op: server.OpShield})
+		require.NoError(t, err)
+		assert.Equal(t, strconv.Itoa(srv.Process.Pid)+" "+started, resp.Output, "the same process, with the score it had")
+		assert.Equal(t, started, read())
+		list, err := server.Ask(socket, server.Request{Op: server.OpList})
+		require.NoError(t, err)
+		require.Len(t, list.Sessions, 1, "the session came across")
+		assert.Equal(t, "work", list.Sessions[0].Name)
+	}
+}

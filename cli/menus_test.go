@@ -26,6 +26,7 @@ var menuFor = map[string]string{
 	"pane share":      "Pane › Also show in",
 	"pane state":      "Stopped panes › This pane › Add it to the list, and Done: take it off the list",
 	"server kill":     "Stop gmux",
+	"server shield":   "Shield gmux…",
 	"session attach":  "Session, and Sessions on… for a session of a host",
 	"session kill":    "Session › End this session, and Disconnect for a session of a host",
 	"session list":    "Session, with the sessions of each host that is up",
@@ -45,6 +46,7 @@ var menuFor = map[string]string{
 	"server control": shellOnly,
 	// An upgrade starts from the shell that installed the new gmux, and an attach from it does the same.
 	"server upgrade": shellOnly,
+
 	// These write to the shell that ran them.
 	"ghostty config": shellOnly,
 	"version":        shellOnly,

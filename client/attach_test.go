@@ -352,6 +352,49 @@ func TestStartRunsAServerThatOutlivesTheCall(t *testing.T) {
 	require.NoError(t, Start(socket, "/nonexistent/program"))
 }
 
+// fakeSystemdRun puts a systemd-run with the given body first on the PATH. It writes its arguments to the file the
+// test gets back.
+func fakeSystemdRun(t *testing.T, body string) (said string) {
+	t.Helper()
+	dir := t.TempDir()
+	said = filepath.Join(dir, "said")
+	script := "#!/bin/sh\necho \"$*\" >>" + said + "\n" + body + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "systemd-run"), []byte(script), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	return said
+}
+
+func TestStartAsksSystemdForAScopeOfTheServersOwn(t *testing.T) {
+	t.Serial("the test sets the PATH of the process")
+	said := fakeSystemdRun(t, `while [ "$1" != "--" ]; do shift; done; shift; exec "$@"`)
+	socket := filepath.Join(socketDir(t), "scoped.sock")
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, Start(socket, exe))
+	defer server.Ask(socket, server.Request{Op: server.OpKillServer})
+
+	asked, err := os.ReadFile(said)
+	require.NoError(t, err)
+	assert.Equal(t, "--user --scope --quiet --collect -p Delegate=yes -- /bin/sh -c exec \"$0\" \"$@\" "+exe+" server run --socket "+socket+"\n",
+		string(asked), "the server starts in a scope it may make control groups in")
+}
+
+func TestStartRunsTheServerAsItIsWhereSystemdGivesNoScope(t *testing.T) {
+	t.Serial("the test sets the PATH of the process")
+	said := fakeSystemdRun(t, `echo "Failed to connect to bus" >&2; exit 1`)
+	socket := filepath.Join(socketDir(t), "plain.sock")
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	require.NoError(t, Start(socket, exe))
+	defer server.Ask(socket, server.Request{Op: server.OpKillServer})
+
+	asked, err := os.ReadFile(said)
+	require.NoError(t, err)
+	assert.Equal(t, 1, strings.Count(string(asked), "\n"), "systemd was asked one time")
+	_, err = server.Ask(socket, server.Request{Op: server.OpList})
+	require.NoError(t, err, "the server answers all the same")
+}
+
 func TestStartReportsAServerThatDoesNotCome(t *testing.T) {
 	socket := filepath.Join(socketDir(t), "never.sock")
 	err := Start(socket, "/bin/false")

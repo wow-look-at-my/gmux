@@ -115,6 +115,14 @@ func attach(cmd *cobra.Command, req server.Request) error {
 			again = server.Request{Target: resp.Session, Light: req.Light, FixedTheme: req.FixedTheme, Env: req.Env}
 		}
 		resp, err = client.Attach(socket(), again, terminal())
+		if err != nil && resp.Session == "" && again.Target != "" {
+			// The session ended as the server changed. The terminal shows the one that was used last.
+			again.Target = ""
+			resp, err = client.Attach(socket(), again, terminal())
+		}
+		if err != nil {
+			return fmt.Errorf("the server replaced itself, and the terminal did not come back to a session: %w", err)
+		}
 	}
 	if err != nil {
 		return err
