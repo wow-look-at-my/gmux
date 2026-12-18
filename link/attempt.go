@@ -45,7 +45,7 @@ type attempt struct {
 	// again is set when the driver asked for the next attempt at once.
 	again bool
 	pid   int
-	tail               []byte
+	tail  []byte
 
 	inMu     sync.Mutex
 	in       []byte
