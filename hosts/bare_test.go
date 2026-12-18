@@ -11,6 +11,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -282,17 +283,18 @@ func TestClosingAKeptProgramEndsItOnItsHost(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
 	manager := bareManager(t, barePath(t, nil))
 	rec := &recorder{}
-	b, err := manager.Spawn("far", spawnOn(`echo up; echo $$ >"$HOME/pid"; exec sleep 1000`), rec)
+	b, err := manager.Spawn("far", spawnOn(`echo $$ >"$HOME/pid"; echo up; exec sleep 1000`), rec)
 	require.NoError(t, err)
 	says(t, rec, "up")
-	pid, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "pid"))
+	said, err := os.ReadFile(filepath.Join(os.Getenv("HOME"), "pid"))
 	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(said)))
+	require.NoError(t, err)
+	require.NoError(t, syscall.Kill(pid, 0), "the program runs before the pane closes")
 	b.Close()
 	ended(t, b)
 	keepsNothing(t)
-	require.Eventually(t, func() bool {
-		return exec.Command("kill", "-0", strings.TrimSpace(string(pid))).Run() != nil
-	}, wait, tick, "the program still runs")
+	require.Eventually(t, func() bool { return syscall.Kill(pid, 0) != nil }, wait, tick, "the program still runs")
 }
 
 func TestAServerHearsOfTheKeptProgramsNoPaneHolds(t *testing.T) {
