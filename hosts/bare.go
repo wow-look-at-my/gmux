@@ -91,22 +91,24 @@ func (b *bareConn) flush(deadline time.Duration) bool {
 }
 
 // bareKind reads the first line of a keeper, when it is the line of a host with no gmux and no tmux.
-func bareKind(in *bufio.Reader) (string, bool) {
+func bareKind(in *bufio.Reader) (kind, why string, ok bool) {
 	if head, err := in.Peek(len(bareMark)); err != nil || string(head) != bareMark {
-		return "", false
+		return "", "", false
 	}
 	line, err := in.ReadString('\n')
 	if err != nil {
-		return "", false
+		return "", "", false
 	}
-	if strings.TrimSpace(strings.TrimPrefix(line, bareMark)) == bareRaw {
-		return bareRaw, true
+	// A host that keeps no program says why after the kind.
+	said, why, _ := strings.Cut(strings.TrimSpace(strings.TrimPrefix(line, bareMark)), " ")
+	if said == bareRaw {
+		return bareRaw, why, true
 	}
-	return bareKept, true
+	return bareKept, "", true
 }
 
 // runBare speaks to the keeper of a host with no gmux and no tmux until the connection ends.
-func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up func(), kind string) error {
+func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up func(), kind, why string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	b := &bareConn{h: h, kind: kind, cmds: make(chan string, bareQueue), heard: make(chan struct{}, 1)}
@@ -118,7 +120,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 	h.mu.Unlock()
 	defer h.droppedBare(b)
 	up()
-	h.logf("%s: the host has no gmux and no tmux that starts: %s", h.cfg.Name, bareSays(kind))
+	h.logf("%s: the host has no gmux and no tmux that starts: %s", h.cfg.Name, bareSays(kind, why))
 	for _, key := range kills {
 		b.send("kill " + key)
 	}

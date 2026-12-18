@@ -112,7 +112,7 @@ start) ;;
 	;;
 esac
 kind=$(scriptkind) || {
-	say fail the host has no script command that keeps a program
+	say fail "${kind#raw }"
 	exit 0
 }
 rm -rf "$D.new"

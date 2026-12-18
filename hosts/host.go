@@ -143,8 +143,8 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	if h.cfg.auto() && h.mirror == nil {
 		// A host that picked for itself and has neither a gmux nor a tmux says so first.
 		first := bufio.NewReader(in)
-		if kind, ok := bareKind(first); ok {
-			return h.runBare(ctx, first, out, up, kind)
+		if kind, why, ok := bareKind(first); ok {
+			return h.runBare(ctx, first, out, up, kind, why)
 		}
 		in = first
 	}

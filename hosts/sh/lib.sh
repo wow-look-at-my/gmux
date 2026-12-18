@@ -40,21 +40,28 @@ dec() {
 }
 
 # scriptkind prints linux for a script that takes a command after -c, and bsd for one that takes it after the file.
-# It fails on a host that cannot keep a program.
+# On a host that cannot keep a program it prints raw and the reason, and fails.
 scriptkind() {
 	for c in script mkfifo split tail stty cat wc
 	do
-		command -v $c >/dev/null 2>&1 || return 1
+		command -v $c >/dev/null 2>&1 || {
+			printf 'raw the host has no %s' "$c"
+			return 1
+		}
 	done
-	if script -qfec true /dev/null >/dev/null 2>&1 </dev/null
+	# The input of the test is a pipe, as the input of a kept program is. A Mac refuses /dev/null there.
+	if : | script -qfec true /dev/null >/dev/null 2>&1
 	then
 		printf linux
 		return 0
 	fi
-	if script -q /dev/null true >/dev/null 2>&1 </dev/null
+	if e=$(: | script -q /dev/null true 2>&1 >/dev/null)
 	then
 		printf bsd
 		return 0
 	fi
+	set -f
+	set -- $e
+	printf 'raw its script does not start: %s' "$*"
 	return 1
 }

@@ -440,7 +440,7 @@ func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	assert.Equal(t, []string{"both", "logs"}, names, "the sessions of the tmux are listed all the same")
 
 	assert.Regexp(t, regexp.QuoteMeta(bareMark)+`(linux|bsd)\n`, line(t, neither, t.TempDir(), keeper), "script keeps the programs when no tmux starts")
-	assert.Contains(t, line(t, last, t.TempDir(), keeper), bareMark+"raw\n", "a host with no script keeps nothing")
+	assert.Contains(t, line(t, last, t.TempDir(), keeper), bareMark+"raw the host has no script\n", "a host with no script keeps nothing, and says why")
 }
 
 func TestAHostGoesOnPastAKeeperThatStartsAndDoesNotComeUp(t *testing.T) {

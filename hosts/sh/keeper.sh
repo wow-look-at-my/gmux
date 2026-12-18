@@ -2,9 +2,9 @@
 # It says what the host can do.
 
 keptdir "$1"
-kind=raw
-k=$(scriptkind) && kind=$k
-printf '%%gmux-bare 1 %s\n' "$kind"
+# The kind is linux or bsd, or raw and why the host keeps no program.
+kind=$(scriptkind)
+printf '%%gmux-bare 1 %s\n' "${kind:-raw}"
 
 front() {
 	p=
