@@ -112,7 +112,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 	b := &bareConn{h: h, kind: kind, cmds: make(chan string, bareQueue), heard: make(chan struct{}, 1)}
 	h.mu.Lock()
 	h.client, h.end, h.session, h.packed, h.gmux, h.version = nil, nil, "", false, false, ""
-	h.bare, h.kind, h.ready, h.spoke = b, kind, true, true
+	h.bare, h.kind, h.ready, h.spoke, h.misses = b, kind, true, true, 0
 	kills := h.kills
 	h.kills = nil
 	h.mu.Unlock()

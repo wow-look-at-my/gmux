@@ -47,6 +47,20 @@ attach() {
 		nx=$D/out.$(seg $((si + 1)))
 		over=$st
 		[ -e "$D/status" ] && over=1
+		if [ -e "$f" ]
+		then
+			:
+		else
+			# The host took the file away, or split has not made it yet.
+			bs=0
+			read bs 2>/dev/null <"$D/base"
+			# A reader that fell behind ends here. The client comes again with its offset and hears what is gone.
+			[ "$si" -lt "$bs" ] && break
+			[ -n "$over" ] && break
+			[ -n "$ip" ] && kill -0 "$ip" 2>/dev/null || break
+			sleep 1
+			continue
+		fi
 		if [ -e "$nx" ]
 		then
 			tail -c +$((so + 1)) "$f"
@@ -141,7 +155,12 @@ GMUX_KEEP_SHELL=${SHELL:-/bin/sh}
 GMUX_KEEP_T=$T
 export GMUX_KEEP_N GMUX_KEEP_D GMUX_KEEP_KIND GMUX_KEEP_SIZE GMUX_KEEP_SHELL GMUX_KEEP_T GMUX_KEEP_DIR GMUX_KEEP_UMASK
 new=1
-( attach ) &
+# sshd keeps a connection open while its first process runs, and that process is the holder's parent.
+# So the reader ends that process when it is done, and the client sees the end of the output.
+(
+	attach
+	kill $$ 2>/dev/null
+) &
 exec >/dev/null 2>&1 </dev/null 3<&-
 if command -v setsid >/dev/null 2>&1
 then

@@ -283,6 +283,52 @@ func TestAKeptProgramWritesMoreThanOneFileHolds(t *testing.T) {
 	says(t, rec, "more")
 }
 
+func TestAKeptProgramIsFoundAgainWhereAFileOfItsOutputIsFull(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	manager := bareManager(t, barePath(t, nil))
+	rec := &recorder{}
+	// The program fills one file to its last byte and waits, so the next file is not there yet.
+	const size = 8 << 20
+	b, err := manager.Spawn("far", spawnOn(`stty -echo -onlcr; head -c `+strconv.Itoa(size)+` /dev/zero | tr '\0' x; exec cat`), rec)
+	require.NoError(t, err)
+	t.Cleanup(b.Close)
+	k := keptOf(t, manager)
+	require.Eventually(t, func() bool { return k.at() == size }, 6*wait, tick, "the program never wrote all of its output")
+	k.link.Disconnect()
+	require.Eventually(t, func() bool { return k.link.State().Phase == link.Idle }, wait, tick)
+	k.link.Connect()
+	require.Eventually(t, func() bool {
+		_ = b.Write([]byte("more\n"))
+		return strings.Contains(rec.text(), "more")
+	}, wait, 20*tick, "the program was not found again at the end of a full file")
+	assert.Equal(t, size, strings.Count(rec.text(), "x"), "every byte came one time")
+}
+
+func TestAProgramWhoseHolderIsGoneEndsAndLeavesNothing(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	manager := bareManager(t, barePath(t, nil))
+	rec := &recorder{}
+	b, err := manager.Spawn("far", spawnOn(`echo up; exec sleep 1000`), rec)
+	require.NoError(t, err)
+	says(t, rec, "up")
+	dirs := keptPrograms(t)
+	require.Len(t, dirs, 1)
+	// The holder writes its own process there before it starts script.
+	require.Eventually(t, func() bool {
+		_, err := os.Stat(filepath.Join(dirs[0], "spid"))
+		return err == nil
+	}, wait, tick)
+	said, err := os.ReadFile(filepath.Join(dirs[0], "holder"))
+	require.NoError(t, err)
+	pid, err := strconv.Atoi(strings.TrimSpace(string(said)))
+	require.NoError(t, err)
+	// The holder runs in a session of its own, so the end of that whole group is the end of what keeps the program.
+	require.NoError(t, syscall.Kill(-pid, syscall.SIGKILL))
+	_, why := ended(t, b)
+	assert.Contains(t, why, "is gone")
+	keepsNothing(t)
+}
+
 func TestAKeptProgramEndsWithItsStatusAndLeavesNothing(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
 	manager := bareManager(t, barePath(t, nil))

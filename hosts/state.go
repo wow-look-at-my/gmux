@@ -56,10 +56,18 @@ func (h *host) passBy(s link.State) string {
 			return ""
 		}
 	}
+	// One failure can be chance. A keeper is passed by when it missed again with no answer between.
+	if h.misses++; h.misses < missLimit {
+		return ""
+	}
+	h.misses = 0
 	failed := keeperKinds[h.skip]
 	h.skip++
 	return failed
 }
+
+// missLimit is how many times in a row a keeper misses before its host passes it by.
+const missLimit = 2
 
 // keeperKinds are the keepers a host that picks for itself tries before script, in order.
 var keeperKinds = []string{"gmux", "tmux"}

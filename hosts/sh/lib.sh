@@ -11,6 +11,14 @@ keptdir() {
 	b=$top/kept/$1
 }
 
+# holds reports a directory whose program runs, or left its status for the server to read.
+holds() {
+	[ -e "$1/status" ] && return 0
+	hp=
+	read hp 2>/dev/null <"$1/holder"
+	[ -n "$hp" ] && kill -0 "$hp" 2>/dev/null
+}
+
 # seg prints the suffix that split gives the file of an index.
 seg() {
 	i=$1

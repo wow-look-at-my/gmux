@@ -23,6 +23,9 @@ const (
 	keptGrace = 2 * time.Second
 	// keptAgain is how long a connection must last, when it brought no output, for the next one to start at once.
 	keptAgain = time.Second
+	// keptReplay is the most output a host has kept when a pane with no screen takes it: sh/lib.sh keeps files of
+	// a fixed size, and the holder keeps the newest of them.
+	keptReplay = 64 << 20
 )
 
 // kept is the carrier of a program that a host keeps with script.
@@ -144,7 +147,7 @@ func (k *kept) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	}
 	if verb == "exit" {
 		// The program is over, so the host sends the rest of its output and no more.
-		if err := k.copy(br, total-k.at()); err != nil {
+		if err := k.copy(br, max(0, total-k.at())); err != nil {
 			return err
 		}
 		k.done(status, "")
@@ -187,6 +190,12 @@ func (k *kept) begin(br *bufio.Reader, from, total int64) error {
 				r.h.cfg.Name, from-have)))
 		}
 		return nil
+	}
+	if total-from > keptReplay {
+		k.mu.Lock()
+		k.fresh = true
+		k.mu.Unlock()
+		return fmt.Errorf("%s says it kept %d bytes of output, and a host keeps %d at most", r.h.cfg.Name, total-from, keptReplay)
 	}
 	old := make([]byte, total-from)
 	if _, err := io.ReadFull(br, old); err != nil {

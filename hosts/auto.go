@@ -119,14 +119,17 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 // started and did not come up.
 func autoKeeper(session, owner string, skip int) []string {
 	tmux := `exec "$t" -L "$L" -u -C new-session -A -s ` + session + ` -n gmux "$t" wait-for gmux-anchor`
-	return append(sh(shLib+gmuxBin()+keeperBin(session)+`case "$2" in 1) g= ;; 2) g=; t= ;; esac; `+
-		`if [ -n "$t" ] && "$t" -L "$L" has-session -t =`+session+` 2>/dev/null; then `+tmux+`; fi; `+keptAny+
+	// A tmux that holds the session of an earlier keeper is tried on every connection: its programs are there.
+	return append(sh(shLib+gmuxBin()+keeperBin(session)+
+		`if [ -n "$t" ] && "$t" -L "$L" has-session -t =`+session+` 2>/dev/null; then `+tmux+`; fi; `+
+		`case "$2" in 1) g= ;; 2) g=; t= ;; esac; `+keptAny+
 		`if [ -z "$kp" ]; then if [ -n "$g" ]; then exec "$g" server control; fi; if [ -n "$t" ]; then `+tmux+`; fi; fi; `+
 		oneLine(keeperSh)), "gmux", owner, strconv.Itoa(min(skip, len(keeperKinds))))
 }
 
 // keptAny sets kp on a host that keeps a program of the server with script.
-const keptAny = `keptdir "$1"; kp=; for d in "$b"/*/; do if [ -d "$d" ]; then kp=1; fi; done; `
+const keptAny = `keptdir "$1"; kp=; for d in "$b"/*/; do if [ -d "$d" ]; then k=${d%/}; k=${k##*/}; case $k in *.*) ;; *) ` +
+	`if holds "$d"; then kp=1; else rm -rf "$d"; fi ;; esac; fi; done; `
 
 // keeperBin sets L to the socket of gmux's session on a host, and t to the
 // tmux of that socket. The session is on a socket of its own, so the tmux a

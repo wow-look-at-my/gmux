@@ -1,5 +1,7 @@
 # Runs inside the terminal that script made. It sizes the terminal, says where it is, and becomes the program.
 
+# A pane that closed before the program started left this.
+[ -e "$GMUX_KEEP_D/drop" ] && exit 0
 stty sane 2>/dev/null
 stty $GMUX_KEEP_SIZE 2>/dev/null
 tty >"$GMUX_KEEP_D/tty"

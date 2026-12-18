@@ -44,6 +44,14 @@ do
 			k=${d%/}
 			k=${k##*/}
 			case $k in
+			*.new)
+				# A start that ended before it was done left this.
+				if [ -e "$d/holder" ]
+				then
+					holds "$d" || rm -rf "$d"
+				fi
+				continue
+				;;
 			*.*) continue ;;
 			esac
 			if [ -e "$d/status" ]
@@ -56,7 +64,7 @@ do
 			read hp 2>/dev/null <"$d/holder"
 			if [ -n "$hp" ] && kill -0 "$hp" 2>/dev/null
 			then
-				echo "$k run $(front "$d")"
+				printf '%s run %s\n' "$k" "$(front "$d")"
 			else
 				echo "$k dead"
 			fi
@@ -80,6 +88,8 @@ do
 			p=
 			read p 2>/dev/null <"$d/spid"
 			[ -n "$p" ] && kill "$p" 2>/dev/null
+			# Only a holder takes its directory away. One that is gone left it here.
+			holds "$d" || rm -rf "$d"
 		fi
 		;;
 	esac

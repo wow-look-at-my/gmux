@@ -72,6 +72,8 @@ type host struct {
 	skip int
 	// spoke is set once the keeper of this connection answered as a keeper gmux can use.
 	spoke bool
+	// misses counts the connections in a row that ended before their keeper answered.
+	misses int
 	// missed is set when a connection ended before its keeper answered.
 	missed bool
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
@@ -226,7 +228,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.mu.Lock()
-		h.version, h.session, h.gmux, h.clipboard, h.spoke = version, session, gmux, clipboard, true
+		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
 		if h.mirror == nil {
 			h.anchor = session
 		}

@@ -78,6 +78,24 @@ func TestScriptKeepsAProgramOverSSHWhileNoConnectionIsThere(t *testing.T) {
 	require.Eventually(t, func() bool { return len(keptIn(t, tmp)) == 0 }, wait, tick, "the host still keeps the program")
 }
 
+func TestAKeptProgramOverSSHWritesMoreThanOneFileHolds(t *testing.T) {
+	manager, _ := bareSSH(t, barePath(t, nil))
+	m := manager()
+	rec := &recorder{}
+	const size = 20 << 20
+	b, err := m.Spawn("t", spawnOn(`stty -echo -onlcr; head -c `+strconv.Itoa(size)+` /dev/zero | tr '\0' x; echo the-end; exec cat`), rec)
+	require.NoError(t, err)
+	t.Cleanup(b.Close)
+	// sshd holds the connection that started the program open while the holder runs. The reader has to end it.
+	require.Eventually(t, func() bool { return strings.HasSuffix(strings.TrimSpace(rec.text()), "the-end") }, 6*wait, tick,
+		"the program never wrote all of its output")
+	assert.Equal(t, size, strings.Count(rec.text(), "x"), "every byte came one time")
+	require.Eventually(t, func() bool {
+		_ = b.Write([]byte("more\n"))
+		return strings.Contains(rec.text(), "more")
+	}, wait, 20*tick, "the program takes no input after its output went on to a next file")
+}
+
 func TestAPlainShellOverSSHRunsOnATerminalOfTheHost(t *testing.T) {
 	manager, tmp := bareSSH(t, barePath(t, nil, "script"))
 	m := manager()
