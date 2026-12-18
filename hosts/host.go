@@ -69,6 +69,11 @@ type host struct {
 	bare *bareConn
 	// kind is what the last connection found such a host to be: bareKept or bareRaw. Empty is a gmux or a tmux.
 	kind string
+	// skip is how many kinds of keeper a host that picks for itself passes by: its gmux, then its tmux too.
+	skip int
+	// spoke is set once the keeper of the connection there is now answered as one gmux can use. missed is set
+	// when a connection ended before that.
+	spoke, missed bool
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
 	anchor string
 	// retired is set once the manager let go of a keeper that keeps nothing.
@@ -106,7 +111,10 @@ func (h *host) Command() []string {
 		if h.mirror != nil {
 			return autoMirror(h.mirror.target)
 		}
-		return autoKeeper(h.cfg.session(), h.m.o.Owner)
+		h.mu.Lock()
+		skip := h.skip
+		h.mu.Unlock()
+		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip)
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -154,13 +162,17 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		cancel()
 	}
 	h.mu.Lock()
-	h.client, h.ready, h.end, h.session, h.packed, h.kind = c, false, end, "", false, ""
+	h.client, h.ready, h.end, h.session, h.packed, h.kind, h.spoke = c, false, end, "", false, "", false
 	h.mu.Unlock()
 	err := c.Run(ctx, in, out, func() {
 		up()
 		h.handshake(c)
 	})
 	h.dropped(c)
+	h.mu.Lock()
+	// A keeper that ended before it answered may be one this host cannot use. changed decides.
+	h.missed = h.cfg.auto() && h.mirror == nil && !h.spoke
+	h.mu.Unlock()
 	if h.mirror != nil {
 		h.mu.Lock()
 		exited := h.mirror.exited
@@ -214,7 +226,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.mu.Lock()
-		h.version, h.session, h.gmux, h.clipboard = version, session, gmux, clipboard
+		h.version, h.session, h.gmux, h.clipboard, h.spoke = version, session, gmux, clipboard, true
 		if h.mirror == nil {
 			h.anchor = session
 		}

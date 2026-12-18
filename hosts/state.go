@@ -22,9 +22,50 @@ func (h *host) changed(s link.State) {
 		h.promptAt = time.Time{}
 	}
 	h.state = s
+	passed := h.passBy(s)
 	h.mu.Unlock()
+	if passed != "" {
+		h.logf("%s: its %s started and did not come up (%s): the next try goes on without it", h.cfg.Name, passed, s.Message)
+	}
+
+
+
 	h.poke()
 }
+
+// passBy makes the next try of a host that picks for itself pass by the
+// keeper that failed: its gmux, then its tmux. It does so only for a keeper
+// that the host ran and that ended before it answered as one gmux can use. A
+// host that holds a program some keeper started keeps to that keeper, where
+// the program is. The caller holds the host's lock. It returns the keeper it passes by.
+func (h *host) passBy(s link.State) string {
+	if s.Phase != link.Retrying || !h.missed {
+		return ""
+	}
+	h.missed = false
+	ran := s.Failure == link.Protocol || s.Failure == link.Missing || s.Failure == link.Unknown
+	if h.cfg.Transport().Kind == "ssh" {
+		// ssh ends with a status of its own when it is the connection that failed.
+		ran = s.Failure == link.Protocol || s.Status >= 0 && s.Status != sshFailed
+	}
+	if !ran || h.skip >= len(keeperKinds) || len(h.kills) > 0 || len(h.orphans) > 0 {
+		return ""
+	}
+	for _, r := range h.remotes {
+		r.mu.Lock()
+		started := r.started
+		r.mu.Unlock()
+		if started {
+			return ""
+		}
+	}
+	failed := keeperKinds[h.skip]
+	h.skip++
+	return failed
+}
+
+// keeperKinds are the keepers a host that picks for itself tries before script, in order.
+var keeperKinds = []string{"gmux", "tmux"}
 
 // drew asks the panes of the host for a frame: the console drew something.
 func (h *host) drew() {

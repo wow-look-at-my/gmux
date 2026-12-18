@@ -20,7 +20,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 	dir = t.TempDir()
 	said = filepath.Join(dir, "said")
 	for _, tool := range []string{"sh", "sed", "grep", "id", "awk", "ls", "readlink"} {
-		path, err := exec.LookPath(tool)
+		path, err := systemTool(tool)
 		require.NoError(t, err)
 		require.NoError(t, os.Symlink(path, filepath.Join(dir, tool)))
 	}
@@ -136,7 +136,7 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one"), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
+		"keeper": autoKeeper("gmux", "one", 0), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
 		"windows": autoWindows("gmux", "one"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
 	}
 	for name, argv := range lines {

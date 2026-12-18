@@ -42,6 +42,8 @@ type attempt struct {
 
 	// The link's lock guards these.
 	up, wrote, running bool
+	// status is what the transport exited with by itself, else minus one.
+	status int
 	// again is set when the driver asked for the next attempt at once.
 	again bool
 	pid   int
@@ -175,6 +177,9 @@ wait:
 	}
 	l.mu.Lock()
 	a.running = false
+	if exited {
+		a.status = p.status
+	}
 	l.mu.Unlock()
 	p.master.Close()
 	<-readDone

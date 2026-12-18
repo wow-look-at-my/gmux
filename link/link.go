@@ -56,6 +56,9 @@ type State struct {
 	Message string
 	// Prompt is set while the other side has not answered and the transport may wait for the user.
 	Prompt bool
+	// Status is the status the transport of a failed attempt exited with by itself. Minus one is a transport that
+	// the link ended, or that never ran.
+	Status int
 	// EverUp is set once the link was up.
 	EverUp bool
 }
@@ -208,7 +211,7 @@ func (l *Link) startLocked() {
 	ctx, cancel := context.WithCancel(context.Background())
 	a := &attempt{
 		link: l, prev: l.last, ctx: ctx, cancel: cancel,
-		finished: make(chan struct{}), inSignal: make(chan struct{}, 1),
+		finished: make(chan struct{}), inSignal: make(chan struct{}, 1), status: -1,
 	}
 	l.cur, l.last = a, a
 	l.setLocked(s)
@@ -247,7 +250,7 @@ func (l *Link) finish(a *attempt, failure Failure, message string) {
 		l.startLocked()
 		return
 	}
-	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp}
+	s := State{Phase: Retrying, Failure: failure, Message: message, EverUp: l.state.EverUp, Status: a.status}
 	if !a.up {
 		// The link was down before this attempt too.
 		s.Since = l.state.Since

@@ -109,7 +109,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 	b := &bareConn{h: h, kind: kind, cmds: make(chan string, bareQueue), heard: make(chan struct{}, 1)}
 	h.mu.Lock()
 	h.client, h.end, h.session, h.packed, h.gmux, h.version = nil, nil, "", false, false, ""
-	h.bare, h.kind, h.ready = b, kind, true
+	h.bare, h.kind, h.ready, h.spoke = b, kind, true, true
 	kills := h.kills
 	h.kills = nil
 	h.mu.Unlock()
@@ -123,9 +123,6 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 		for {
 			select {
 			case cmd := <-b.cmds:
-				if cmd != "list" {
-					h.logf("DEBUG %s: keeper <- %s", h.cfg.Name, cmd)
-				}
 				if _, err := io.WriteString(out, cmd+"\n"); err != nil {
 					cancel()
 					return
@@ -312,6 +309,23 @@ func (r *remote) carried() carrier {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return r.carrier
+}
+
+// recarry takes away a carrier that could not start the program, and runs the program as a host that keeps
+// nothing does.
+func (r *remote) recarry(old *kept) {
+	r.mu.Lock()
+	if r.carrier != carrier(old) || r.finished || r.started {
+		r.mu.Unlock()
+		return
+	}
+	r.carrier = nil
+	old.mu.Lock()
+	r.queued, old.queued = old.queued, nil
+	old.mu.Unlock()
+	r.mu.Unlock()
+	old.stop()
+	r.carry(bareRaw)
 }
 
 // carry gives the program a carrier of the kind its host has, when it has none. A program an earlier server

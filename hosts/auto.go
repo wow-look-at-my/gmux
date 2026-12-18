@@ -5,6 +5,7 @@ package hosts
 
 import (
 	"github.com/wow-look-at-my/go-containers/set"
+	"strconv"
 	"strings"
 )
 
@@ -114,12 +115,14 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 // of an earlier keeper.
 // A host with neither keeps the programs with script, and a host with no script keeps none. A host that still
 // keeps a program with script stays with it. The first argument of the line names the server.
-func autoKeeper(session, owner string) []string {
+// skip is how many of them the line passes by: the gmux, then the tmux too. The client counts up when one of them
+// started and did not come up.
+func autoKeeper(session, owner string, skip int) []string {
 	tmux := `exec "$t" -L "$L" -u -C new-session -A -s ` + session + ` -n gmux "$t" wait-for gmux-anchor`
-	return append(sh(shLib+gmuxBin()+keeperBin(session)+
+	return append(sh(shLib+gmuxBin()+keeperBin(session)+`case "$2" in 1) g= ;; 2) g=; t= ;; esac; `+
 		`if [ -n "$t" ] && "$t" -L "$L" has-session -t =`+session+` 2>/dev/null; then `+tmux+`; fi; `+keptAny+
 		`if [ -z "$kp" ]; then if [ -n "$g" ]; then exec "$g" server control; fi; if [ -n "$t" ]; then `+tmux+`; fi; fi; `+
-		oneLine(keeperSh)), "gmux", owner)
+		oneLine(keeperSh)), "gmux", owner, strconv.Itoa(min(skip, len(keeperKinds))))
 }
 
 // keptAny sets kp on a host that keeps a program of the server with script.

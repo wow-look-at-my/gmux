@@ -110,8 +110,10 @@ func (k *kept) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 		k.r.finish(-1, "the program ended while its host was out of reach")
 		return nil
 	case "fail":
+		// A host that cannot keep this program still runs it, on the terminal of a connection.
 		up()
-		k.r.finish(-1, rest)
+		k.r.h.logf("%s: script keeps no program there (%s): the program ends with its connection", k.r.h.cfg.Name, rest)
+		k.r.recarry(k)
 		return nil
 	case "run", "exit":
 	default:

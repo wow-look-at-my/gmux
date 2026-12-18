@@ -27,6 +27,17 @@ var (
 	optionalTools = []string{"setsid", "perl"}
 )
 
+// systemTool is a program in a system directory of this machine. A stand-in earlier on the PATH is not the host's.
+func systemTool(name string) (string, error) {
+	for _, dir := range []string{"/usr/bin", "/bin", "/usr/sbin", "/sbin"} {
+		path := filepath.Join(dir, name)
+		if info, err := os.Stat(path); err == nil && !info.IsDir() && info.Mode()&0o111 != 0 {
+			return path, nil
+		}
+	}
+	return exec.LookPath(name)
+}
+
 // barePath makes the PATH of a host with neither a gmux nor a tmux, but for the programs given. It has the tools
 // of a plain machine, less those named in without.
 func barePath(t *testing.T, programs map[string]string, without ...string) string {
@@ -36,7 +47,7 @@ func barePath(t *testing.T, programs map[string]string, without ...string) strin
 		if slices.Contains(without, tool) {
 			continue
 		}
-		path, err := exec.LookPath(tool)
+		path, err := systemTool(tool)
 		if err != nil && slices.Contains(optionalTools, tool) {
 			continue
 		}
@@ -367,9 +378,29 @@ func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	assert.Contains(t, line(t, last, t.TempDir(), keeper), bareMark+"raw\n", "a host with no script keeps nothing")
 }
 
+func TestAHostGoesOnPastAKeeperThatStartsAndDoesNotComeUp(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	gmux := `case "$1" in --help) ;; *) echo "gmux: its server does not start" >&2; exit 1 ;; esac`
+	tmux := `case "$1" in -V) echo tmux 3.4 ;; *) echo "tmux: its server does not start" >&2; exit 1 ;; esac`
+	autoManager(t, barePath(t, map[string]string{"gmux": gmux, "tmux": tmux}))
+	l := &logs{t: t}
+	m := New(Options{
+		Registry: func() (Registry, error) { return Registry{Hosts: []Host{{Name: "far", Kind: "local"}}}, nil },
+		Owner:    "one", Retry: 100 * time.Millisecond, Logf: l.logf,
+	})
+	t.Cleanup(func() { m.Shutdown(time.Second) })
+	rec := &recorder{}
+	b, err := m.Spawn("far", spawnOn(`echo up; exec cat`), rec)
+	require.NoError(t, err)
+	t.Cleanup(b.Close)
+	says(t, rec, "up")
+	assert.True(t, l.said("started and did not come up"), "the log says which keeper the host passed by")
+	assert.Contains(t, m.Describe("far"), "script keeps the programs", "the host went on to the next keeper that works")
+}
+
 func TestTheScriptsOfAHostAreOneLineThatAShellReads(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one"), "windows": autoWindows("gmux", "one"), "kept": keptLine("one"),
+		"keeper": autoKeeper("gmux", "one", 0), "windows": autoWindows("gmux", "one"), "kept": keptLine("one"),
 		"raw": rawLine("/tmp", []string{"A=b"}, []string{"sh"}),
 	}
 	for name, argv := range lines {
