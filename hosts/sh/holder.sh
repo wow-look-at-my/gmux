@@ -23,7 +23,22 @@ cl=$!
 	then
 		SHELL=/bin/sh sh -c 'echo $$ >spid; exec script -qfec "$GMUX_KEEP_T" /dev/null'
 	else
-		sh -c 'echo $$ >spid; exec script -q /dev/null sh -c "$GMUX_KEEP_T"'
+		# This script must read a pipe. It does not start on a named pipe.
+		{
+			cat <&3 &
+			echo $! >feed
+			wait
+		} | {
+			sh -c 'echo $$ >spid; exec script -q /dev/null sh -c "$GMUX_KEEP_T"'
+			r=$?
+			until [ -s feed ]
+			do
+				sleep 1
+			done
+			read f <feed
+			kill "$f" 2>/dev/null
+			exit $r
+		}
 	fi <&3 2>&1
 	echo $? >rc
 } | split -b "$S" -a 4 - out.
