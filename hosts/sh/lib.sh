@@ -50,7 +50,6 @@ scriptkind() {
 		}
 	done
 	# The input of the test is a pipe, as the input of a kept program is. A Mac refuses /dev/null there.
-	# What the command prints is the proof. A script can run its command and still end with a status of its own.
 	e=$(: | script -qfec 'echo gmux-ok' /dev/null 2>&1)
 	case $e in
 	*gmux-ok*)
