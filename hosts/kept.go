@@ -23,8 +23,7 @@ const (
 	keptGrace = 2 * time.Second
 	// keptAgain is how long a connection must last, when it brought no output, for the next one to start at once.
 	keptAgain = time.Second
-	// keptReplay is the most output a host has kept when a pane with no screen takes it: sh/lib.sh keeps files of
-	// a fixed size, and the holder keeps the newest of them.
+	// keptReplay is the most output a host has kept when a pane.
 	keptReplay = 64 << 20
 )
 
