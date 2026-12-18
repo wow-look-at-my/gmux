@@ -46,6 +46,24 @@ func keptIn(t *testing.T, tmp string) []string {
 	return dirs
 }
 
+// under lists the files under a directory, for the message of a test that fails. A small file is with its text.
+func under(dir string) []string {
+	var files []string
+	_ = filepath.Walk(dir, func(path string, info os.FileInfo, err error) error {
+		if err != nil || info.IsDir() {
+			return nil
+		}
+		line := strings.TrimPrefix(path, dir)
+		if info.Mode().IsRegular() && info.Size() < 200 {
+			text, _ := os.ReadFile(path)
+			line += "=" + strconv.Quote(string(text))
+		}
+		files = append(files, line)
+		return nil
+	})
+	return files
+}
+
 func TestScriptKeepsAProgramOverSSHWhileNoConnectionIsThere(t *testing.T) {
 	manager, tmp := bareSSH(t, barePath(t, nil))
 	first := manager()
@@ -54,11 +72,17 @@ func TestScriptKeepsAProgramOverSSHWhileNoConnectionIsThere(t *testing.T) {
 	require.NoError(t, err)
 	says(t, rec, "before xterm-256color 20 60")
 	assert.Contains(t, first.Describe("t"), "t · ssh t · no gmux and no tmux: script keeps the programs")
+	select {
+	case <-b.Done():
+		status, why := b.Exit()
+		require.FailNow(t, "the program ended before its release", "status %d, %s, after %q, with %v", status, why, rec.text(), under(tmp))
+	default:
+	}
 	b.Release()
 	first.Shutdown(time.Second)
 
 	dirs := keptIn(t, tmp)
-	require.Len(t, dirs, 1, "a released program stays on its host")
+	require.Len(t, dirs, 1, "a released program stays on its host: it wrote %q, and the host has %v", rec.text(), under(tmp))
 	holder, err := os.ReadFile(filepath.Join(dirs[0], "holder"))
 	require.NoError(t, err)
 	pid, err := strconv.Atoi(strings.TrimSpace(string(holder)))
