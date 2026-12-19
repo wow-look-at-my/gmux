@@ -222,6 +222,9 @@ func (c *Client) scrollKey(pane *mux.Pane, name string) bool {
 
 // menuKey moves through an open menu and its submenus. A key the menu has no use for closes it.
 func (c *Client) menuKey(p *tml.Program, name string) {
+	if c.logKey(name) {
+		return
+	}
 	picked, taken := c.menu.Key(name)
 	switch {
 	case picked != nil:

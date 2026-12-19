@@ -42,7 +42,9 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 
 ## The bars
 
-A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock.
+A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock. It also keeps the last thing gmux said.
+
+Click that line for the log: the newest line is first. The wheel moves the list, and what you type filters it.
 
 Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 

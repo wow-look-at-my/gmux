@@ -135,6 +135,12 @@ type Client struct {
 	shield     func() []string
 	help       bool
 	note       string
+	// log is what the client said, the oldest first. The information row shows the last, and a click lists them.
+	log []logged
+	// logList is the open list of the log, logFilter the text its lines hold, and logAt where it opened.
+	logList   *tml.Cascade
+	logFilter string
+	logAt     spot
 	// noteUntil is when the note leaves the bar.
 	noteUntil time.Time
 	// statsOpen is set while the host's readings show in detail over the window.
@@ -360,6 +366,10 @@ func (c *Client) overlay() string {
 // say puts a short note on the bar for a moment.
 func (c *Client) say(p *tml.Program, text string) {
 	c.note = text
+	c.log = append(c.log, logged{at: c.now(), text: text})
+	if extra := len(c.log) - logMax; extra > 0 {
+		c.log = append(c.log[:0:0], c.log[extra:]...)
+	}
 	c.noteUntil = c.now().Add(noteTime)
 	p.After(noteTime, frameMsg{})
 }

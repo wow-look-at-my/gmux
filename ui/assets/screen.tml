@@ -23,6 +23,7 @@
 	<Property name="statusLook" type="string" default="ok"/>
 	<Property name="size" type="string" default=""/>
 	<Property name="note" type="string" default=""/>
+	<Property name="noteLook" type="string" default="chip.note"/>
 
 	<Property name="cpu" type="string" default=""/>
 	<Property name="cpuHistory" type="string[]" default=""/>
@@ -187,7 +188,7 @@
 
 				<!-- The columns give way in the order collapse names them, so a narrow terminal keeps the directory,
 				     the clock and the host longest. The directory's column is cut to the room there is. -->
-				<Grid id="bar-info" Grid.row="4" style="bar" columns="{infoColumns}" collapse="11,10,5,4,9,8,3,12,1">
+				<Grid id="bar-info" Grid.row="4" style="bar" columns="{infoColumns}" collapse="11,10,5,4,9,8,3,6,12,1">
 					<Box Grid.column="0" style="chip.mode" if="{mode}">
 						<Text overflow="clip">{mode}</Text>
 					</Box>
@@ -212,9 +213,11 @@
 					<Box Grid.column="5" style="chip" if="{size}">
 						<Text style="dim" overflow="clip">{size}</Text>
 					</Box>
-					<Box Grid.column="6" style="chip.note" if="{note}">
+					<!-- The last thing gmux said. It stays, and the list of them is a click away. -->
+					<Hit id="log" action="log" Grid.column="6" style="{noteLook}" if="{note}"
+						tooltip="The last thing gmux said. Click for the log">
 						<Text overflow="clip">{note}</Text>
-					</Box>
+					</Hit>
 					<Hit id="stat-cpu" action="stats" Grid.column="8" style="chip" if="{cpu}"
 						tooltip="Processor use of the whole host. Click to show or hide the detail view">
 						<Stack orientation="horizontal" gap="1">

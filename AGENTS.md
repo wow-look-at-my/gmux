@@ -63,6 +63,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A reading on the information row keeps its width while its value changes (`stats.Fixed`).
 - A cell of the information row has a column of its own: in `infoColumns` of `screen.tml`, in the columns `Client.Props` writes, and in `collapse`.
 - Only `prs.Tracker` asks GitHub about pull requests: one question for every checkout that is due, while a client looks or a listing asks (`Server.watchPRs`). `Tracker.Watch` never waits for the answer. No test asks GitHub: a test server sets `NoPRs`, and `dats/with-socket.sh` sets `GMUX_PRS=off`.
+- What a client says goes to its log (`Client.say`, `ui/said.go`). The last line stays in its cell of the information row. A click lists the log, the newest first, and a key that types filters the list.
 - The detail view of the host (`ui/statsbox.go`) is not an overlay: the keys stay with the pane.
 - A pointer move inside one element asks tml for no frame. A move that changes what the element draws sends `frameMsg`.
 - A control tml has is tml's: the menu is its `<Menu>`, and a pane's scrollbar is its `widget.Scrollbar`. A missing one is added there, not built here.

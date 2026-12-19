@@ -61,6 +61,7 @@
 	<Style name="chip.group.held" extends="chip.group.drop"/>
 	<Style name="chip.mode" extends="chip" bg="{theme.warm}" fg="{theme.accentText}" bold="true"/>
 	<Style name="chip.note" extends="chip" fg="{theme.good}"/>
+	<Style name="chip.note.old" extends="chip" fg="{theme.dim}"/>
 	<!-- The pull request of the branch the pane is on: by its checks while it is open, then by its end. -->
 	<Style name="chip.pull.passed" extends="chip" fg="{theme.good}"/>
 	<Style name="chip.pull.failed" extends="chip" fg="{theme.alert}" bold="true"/>
