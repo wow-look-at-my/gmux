@@ -44,6 +44,8 @@ func TestReaderOfPointerReports(t *testing.T) {
 		last := buf[n-1]
 		if last == 'Q' {
 			fmt.Printf("reports=%d cut=%d.\r\n", reports, cut)
+			// The pane goes with its program, so the program stays until the test has read the line.
+			time.Sleep(time.Hour)
 			os.Exit(0)
 		}
 		if n < len(buf) && last != 'M' {
