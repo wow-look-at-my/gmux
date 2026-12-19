@@ -75,18 +75,24 @@ func (a *attempt) run() {
 // connect runs the transport and its driver until the connection ends, cleans up, and says why it ended.
 func (a *attempt) connect() (Failure, string) {
 	l := a.link
-	argv := l.o.Transport.Command(l.o.Driver.Command())
-	if len(argv) == 0 {
-		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
-	}
+	transport := l.o.Transport
 	leave := func() {}
-	// A try that a connection there is already carries signs in nowhere, so it
-	// takes no turn.
-	if l.o.Gate != nil && !l.carried(a.ctx) {
+	// A try that a connection there is already carries signs in nowhere, so it takes no turn.
+	rides := l.o.Gate != nil && !l.walks.Load() && l.carried(a.ctx)
+	switch {
+	case rides:
+		transport = transport.Riding()
+	case l.o.Gate != nil:
 		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
 			return None, ""
 		}
 		defer leave()
+	}
+	// A ride that does not come up is followed by a try with a turn and a sign-in of its own.
+	l.walks.Store(rides)
+	argv := transport.Command(l.o.Driver.Command())
+	if len(argv) == 0 {
+		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
 	l.console.separate()
 	p, err := start(argv, l.awaitExit)
@@ -213,6 +219,10 @@ wait:
 	case l.isUp(a):
 		// A connection that worked and then ended is a network failure.
 		return Network, or(line, "the connection ended")
+	}
+	if rides {
+		// The next try takes its turn and signs in.
+		return Network, "the connection that carried the link is gone"
 	}
 	failure := Classify(p.status, string(tail)+"\n"+said)
 	return failure, or(line, or(said, failureText(failure, p.status)))

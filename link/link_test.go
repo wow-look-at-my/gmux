@@ -450,6 +450,29 @@ func TestALinkThatAConnectionCarriesTakesNoTurnAtTheGate(t *testing.T) {
 	assert.True(t, prompting(first.link.State()))
 }
 
+// A try that rides a master signs in nowhere. When it fails, the next try takes its turn at the gate, with a
+// sign-in of its own.
+func TestATryAfterARideThatFailedTakesItsTurn(t *testing.T) {
+	gate := NewGate()
+	dir := t.TempDir()
+	holder := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{Gate: gate})
+	holder.link.Connect()
+	holder.waitFor("prompting", prompting)
+
+	rider := newRig(t, script(t, "refused.sh", dir), Options{Gate: gate})
+	rider.link.carried = func(context.Context) bool { return true }
+	rider.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) == 1 }, wait, tick, "the ride never started")
+	rider.waitFor("at the gate for its next try", phase(Connecting))
+	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link rode again, or took no turn")
+	assert.Equal(t, "the connection that carried the link is gone", rider.link.State().Message)
+
+	assert.Equal(t, []string{"ssh", "-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes",
+		"-o", "ControlPath=/tmp/m", "-T", "box", "--", "true"},
+		Transport{Kind: "ssh", Dest: "box", Options: []string{"-o", "ControlPath=/tmp/m"}}.Riding().Command([]string{"true"}))
+	assert.Equal(t, []string{"true"}, Transport{Kind: "local"}.Riding().Command([]string{"true"}))
+}
+
 func TestALinkThatComesUpStartsTheLinksOfItsHostThatWaitToTryAgain(t *testing.T) {
 	gate := NewGate()
 	dir := t.TempDir()

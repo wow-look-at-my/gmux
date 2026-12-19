@@ -10,6 +10,7 @@ import (
 	"errors"
 	"io"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -105,6 +106,8 @@ type Link struct {
 	attempts sync.WaitGroup
 	// carried reports whether a connection there is already carries the next try, so the try signs in nowhere.
 	carried func(ctx context.Context) bool
+	// walks is set after a try that rode a connection, until a try comes up. The next try then takes its turn.
+	walks atomic.Bool
 	// awaitExit waits for a transport's leader to exit. A test replaces it.
 	awaitExit func(pid int) error
 }
@@ -288,6 +291,7 @@ func (l *Link) up(a *attempt) {
 		return
 	}
 	a.up = true
+	l.walks.Store(false)
 	if l.cur == a {
 		l.setLocked(State{Phase: Up, Message: "connected", EverUp: true})
 	}

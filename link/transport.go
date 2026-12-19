@@ -48,6 +48,18 @@ func (t Transport) Terminal(remote []string) []string {
 	return argv
 }
 
+// riding makes an ssh open its channel on a control master that runs, and nowhere else: it makes no master.
+var riding = []string{"-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes"}
+
+// Riding is the transport for a try that a control master carries. Any transport but "ssh" is as it was.
+func (t Transport) Riding() Transport {
+	if t.Kind == "ssh" {
+		// ssh keeps the first value of an option, so these go before the options gmux adds.
+		t.Options = append(append([]string(nil), riding...), t.Options...)
+	}
+	return t
+}
+
 // ssh is the ssh command with the options gmux adds.
 func (t Transport) ssh() []string {
 	argv := []string{"ssh"}

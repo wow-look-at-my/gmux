@@ -45,7 +45,20 @@ func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceErr
 
 // once runs one argv on a host, and waits at most wait for it.
 func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
-	if cfg.gate != nil && !carried(cfg.Transport()) {
+	if cfg.gate != nil && carried(cfg.Transport()) {
+		// The command only rides the master: it never signs in beside a link. A ride that fails takes a turn.
+		ctx, cancel := context.WithTimeout(context.Background(), wait)
+		out, err := cfg.Transport().Riding().Once(ctx, argv, "")
+		cancel()
+		var failed *link.OnceError
+		if err == nil {
+			return out, nil
+		}
+		if errors.As(err, &failed) && failed.Failure != link.Auth && failed.Failure != link.Network {
+			return out, failed
+		}
+	}
+	if cfg.gate != nil {
 		// One sign-in to a host at a time: a look beside a link that signs in asks the user a second time.
 		turn, cancel := context.WithTimeout(context.Background(), wait)
 		leave := cfg.gate.Enter(turn)
