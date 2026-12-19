@@ -140,9 +140,10 @@ func TestTheSettingsOfAHostChangeItAndItsName(t *testing.T) {
 func TestTheSessionMenuStartsASessionOnAHostAndEndsOne(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
-	r.keys(prefixKey, "s")
-	r.pick("New session on host")
-	r.pick("db")
+	r.clickOn(idMainMenu)
+	r.pick("Hosts")
+	r.pick(fake.Describe("db"))
+	r.pick("New session on db")
 	assert.Equal(t, []string{"db"}, fake.spawned)
 	require.Len(t, r.mux.List(), 2)
 

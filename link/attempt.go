@@ -80,7 +80,9 @@ func (a *attempt) connect() (Failure, string) {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
 	}
 	leave := func() {}
-	if l.o.Gate != nil {
+	// A try that a connection there is already carries signs in nowhere, so it
+	// takes no turn.
+	if l.o.Gate != nil && !l.carried(a.ctx) {
 		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
 			return None, ""
 		}

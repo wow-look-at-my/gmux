@@ -5,10 +5,10 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/hosts"
-	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
 	"github.com/wow-look-at-my/tml/sema"
@@ -38,25 +38,8 @@ type Hosts interface {
 	Forget(name string) error
 }
 
-// remoteSessionsMsg is a host's list of its sessions, which came back while the program ran on.
-type remoteSessionsMsg struct {
-	host  string
-	names []string
-	err   error
-}
-
 // idHost is the id of the host cell on the information row.
 const idHost = "host"
-
-// The verbs that make a pane on a host the user picks.
-var spawnVerbs = map[string]string{
-	"new-window":  "New window on",
-	"new-tab":     "New tab on",
-	"split-right": "Split right on",
-	"split-down":  "Split down on",
-	"float":       "Float a new pane on",
-	"new-session": "New session on",
-}
 
 // hostProps adds the host cell of the pane in focus. A pane on this machine has none.
 func (c *Client) hostProps(props tml.Props, p mux.PaneInfo) {
@@ -93,44 +76,22 @@ func (c *Client) hostMenu(name string, where spot) {
 	c.openMenu("@"+name, where, c.hostItems(name))
 }
 
-// hostItems are what can be done with one host: start a program there, and change its link and its settings.
+// hostItems are what can be done with one host: reach it, start a session there, and change its settings. A window
+// or a pane on the host is made from a session of the host, as on this machine.
 func (c *Client) hostItems(name string) []menuItem {
-	items := []menuItem{
-		item("New window on "+name, "new-window-on:"+name),
-		item("Split right on "+name, "split-right-on:"+name),
-		item("Split down on "+name, "split-down-on:"+name),
-		item("Float a new pane on "+name, "float-on:"+name),
+	if c.hosts == nil {
+		return nil
 	}
-	if c.hosts != nil {
-		items = append(items,
-			item("New session on "+name, "new-session-on:"+name),
-			item("Show everything on "+name, "host-open:"+name),
-			item("Sessions on "+name+"…", "host-sessions:"+name),
-			item("Connect again", "host-connect:"+name),
-			item("Disconnect", "host-disconnect:"+name),
-			item("Settings of "+name+"…", "host-form:"+name),
-		)
-		if _, named := c.hosts.Entry(name); named {
-			items = append(items, item("Forget "+name, "host-forget:"+name))
-		}
+	items := []menuItem{
+		item("Connect", "host-open:"+name),
+		item("Disconnect", "host-disconnect:"+name),
+		item("New session on "+name, "new-session-on:"+name),
+		item("Settings of "+name+"…", "host-form:"+name),
+	}
+	if _, named := c.hosts.Entry(name); named {
+		items = append(items, item("Forget "+name, "host-forget:"+name))
 	}
 	return items
-}
-
-// remoteSessions lists a host's sessions in a menu. Picking one shows it.
-func (c *Client) remoteSessions(p *tml.Program, msg remoteSessionsMsg) {
-	if !c.report(p, msg.err) {
-		return
-	}
-	if len(msg.names) == 0 {
-		c.say(p, msg.host+" has no session of its own")
-		return
-	}
-	items := make([]menuItem, 0, len(msg.names))
-	for _, name := range msg.names {
-		items = append(items, item(name, "mirror:"+msg.host+"\t"+name))
-	}
-	c.openMenu("Sessions on "+msg.host, spot{}, items)
 }
 
 // mirroredMsg is the sessions that show a host's sessions, made while the program ran on.
@@ -155,11 +116,16 @@ func (c *Client) mirrored(p *tml.Program, msg mirroredMsg) {
 	if len(msg.made) > 0 {
 		c.show(msg.made[0])
 	}
-	if !c.report(p, msg.err) || len(msg.made) > 0 {
+	if !c.report(p, msg.err) {
+		return
+	}
+	if len(msg.made) > 0 {
+		c.say(p, "showing "+strconv.Itoa(len(msg.made))+" more of the sessions of "+msg.host)
 		return
 	}
 	if s := c.sessionOn(msg.host); s != nil {
 		c.show(s)
+		c.say(p, "every session of "+msg.host+" is on the bars already")
 		return
 	}
 	c.newSessionOn(p, msg.host)
@@ -182,40 +148,6 @@ func (c *Client) sessionOn(host string) *mux.Session {
 	return nil
 }
 
-// onHost is the line under a verb that makes its pane on a host the user picks. Its submenu lists this machine,
-// the hosts the server knows, and any other. A server with no hosts has no such line.
-func (c *Client) onHost(verb string) []menuItem {
-	if c.hosts == nil {
-		return nil
-	}
-	hosts := []menuItem{item("This machine", verb+"-on:"+mux.LocalHost)}
-	for _, name := range c.hosts.Names() {
-		hosts = append(hosts, item(name, verb+"-on:"+name))
-	}
-	hosts = append(hosts, item("Other…", "host-prompt:"+verb))
-	// The line says all of what it does, as "Split right on host" does, with no need to open it.
-	return []menuItem{submenu(spawnVerbs[verb]+" host", hosts)}
-}
-
-// spawnOn makes a pane on a host: a new window or a split of the pane in focus.
-func (c *Client) spawnOn(p *tml.Program, verb, host string) {
-	spawn := mux.Spawn{Host: host}
-	switch verb {
-	case "new-window":
-		c.report(p, c.mux.NewWindow(c.session, spawn))
-	case "new-tab":
-		c.report(p, c.mux.NewTab(c.session, nil, spawn))
-	case "split-right":
-		c.report(p, c.mux.Split(c.session, layout.Columns, spawn))
-	case "split-down":
-		c.report(p, c.mux.Split(c.session, layout.Rows, spawn))
-	case "float":
-		c.report(p, c.mux.FloatPane(c.session, spawn))
-	case "new-session":
-		c.newSessionOn(p, host)
-	}
-}
-
 // actHost runs an action about hosts. It reports whether the action was one.
 func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 	switch name {
@@ -234,24 +166,8 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 		if c.hosts != nil && c.report(p, c.hosts.Forget(arg)) {
 			c.say(p, "forgot the host "+arg+", and its programs run on")
 		}
-	case "host-prompt":
-		verb := arg
-		c.openPrompt(strings.ToLower(spawnVerbs[verb])+": a host or an ssh destination", "", func(p *tml.Program, value string) {
-			if value != "" {
-				c.spawnOn(p, verb, value)
-			}
-		})
-	case "new-window-on", "new-tab-on", "split-right-on", "split-down-on", "float-on", "new-session-on":
-		c.spawnOn(p, name[:len(name)-len("-on")], arg)
-	case "host-sessions":
-		if c.hosts != nil {
-			host := arg
-			c.say(p, "asking "+host+" for its sessions")
-			go func() {
-				names, err := c.hosts.Sessions(host)
-				p.Send(remoteSessionsMsg{host: host, names: names, err: err})
-			}()
-		}
+	case "new-session-on":
+		c.newSessionOn(p, arg)
 	case "host-open":
 		if c.hosts == nil {
 			break
@@ -272,10 +188,6 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 			if c.report(p, err) {
 				c.show(s)
 			}
-		}
-	case "host-connect":
-		if c.hosts != nil {
-			c.report(p, c.hosts.Connect(arg))
 		}
 	case "host-disconnect":
 		if c.hosts != nil {

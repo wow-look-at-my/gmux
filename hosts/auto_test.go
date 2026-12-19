@@ -207,6 +207,27 @@ func TestAHostFindsGmuxOutsideItsNonInteractivePath(t *testing.T) {
 	assert.Equal(t, "gmux server control --attach work", lines[len(lines)-1])
 }
 
+// A session that the gmux of a host does not list is looked for in its tmux. A host with no tmux then says what
+// was found, and not only that it has no tmux.
+func TestAMirrorOfASessionNothingListsSaysWhatTheHostHas(t *testing.T) {
+	t.Serial("the test sets the bin directories a line searches")
+	outsideBinDirs(t)
+	mirror := func(path string) string {
+		cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("gone")[1:]...)
+		cmd.Env = []string{
+			"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(),
+			"XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir(),
+		}
+		out, err := cmd.CombinedOutput()
+		require.Error(t, err, "%s", out)
+		return string(out)
+	}
+	onlyGmux, _ := farPath(t, map[string]string{"gmux": farGmux})
+	assert.Contains(t, mirror(onlyGmux), "the gmux of the host lists no session gone, and no tmux was found on the host")
+	neither, _ := farPath(t, nil)
+	assert.Contains(t, mirror(neither), "no gmux was found on the host, and no tmux was found on the host")
+}
+
 func TestAHostFindsGmuxInACommonBinDirectoryOutsideItsPath(t *testing.T) {
 	t.Serial("the test sets the PATH of the process and the bin directories a line of it searches")
 	path, _ := farPath(t, nil)

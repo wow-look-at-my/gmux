@@ -438,6 +438,38 @@ func TestLinksThatShareAGateSignInOneAtATime(t *testing.T) {
 	second.waitFor("up", phase(Up))
 }
 
+func TestALinkThatAConnectionCarriesTakesNoTurnAtTheGate(t *testing.T) {
+	gate := NewGate()
+	first := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{Gate: gate})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	second.link.carried = func(context.Context) bool { return true }
+	first.link.Connect()
+	first.waitFor("prompting", prompting)
+	second.link.Connect()
+	second.waitFor("up while the first still holds the gate", phase(Up))
+	assert.True(t, prompting(first.link.State()))
+}
+
+func TestALinkThatComesUpStartsTheLinksOfItsHostThatWaitToTryAgain(t *testing.T) {
+	gate := NewGate()
+	dir := t.TempDir()
+	// The first link would wait an hour for its next try.
+	first := newRig(t, script(t, "refused.sh", dir), Options{Gate: gate, Retry: time.Hour})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	first.link.Connect()
+	first.waitFor("retrying", phase(Retrying))
+	require.Equal(t, 1, starts(dir))
+	second.link.Connect()
+	second.waitFor("up", phase(Up))
+	require.Eventually(t, func() bool { return starts(dir) >= 2 }, wait, tick, "the first link still waits for its next try")
+
+	// A link the user stopped stays stopped.
+	first.link.Disconnect()
+	stopped := starts(dir)
+	gate.wake(second.link)
+	require.Never(t, func() bool { return starts(dir) > stopped }, calm, tick)
+}
+
 func TestAFailedSignInGivesTheGateToTheNextLink(t *testing.T) {
 	gate := NewGate()
 	first := newRig(t, script(t, "refused.sh", t.TempDir()), Options{Gate: gate})

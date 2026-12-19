@@ -299,42 +299,31 @@ func TestAPaneWhoseHostWaitsShowsTheConsoleAndTakesTheKeys(t *testing.T) {
 	r.eventually(func() bool { return remote.received() == "x" }, "keys go to the program again once the link is up")
 }
 
-func TestANewPaneCanRunOnAHostTheUserPicks(t *testing.T) {
+// A window or a pane on a host is made from a session of the host. The menus hold no line that picks a host
+// for each thing they make.
+func TestTheMenusHoldOneLineForAThingAndTheHostMenuIsShort(t *testing.T) {
 	hosts := &fakeHosts{}
-	r := newRigOn(t, 80, 20, mux.Config{Hosts: hosts}, hosts)
-	// The line under a verb lists the hosts, in a submenu.
-	r.clickOn(idMainMenu)
-	r.pick("Pane")
-	labels := r.menuLabels()
-	require.Contains(t, labels, "Split down on host")
-	require.Equal(t, indexOf(labels, "Split right")+1, indexOf(labels, "Split right on host"), "the line is under its verb")
-	r.pick("Split right on host")
-
-	labels = r.menuLabels()
-	assert.Equal(t, []string{"This machine", "web", "db", "Other…"}, labels)
-	r.pick("db")
-	assert.Equal(t, []string{"db"}, hosts.spawned)
-	assert.Len(t, r.mux.View(r.session).Panes, 2)
-
-	// Other asks for a name.
-	r.clickOn(idMainMenu)
-	r.pick("Window")
-	r.pick("New window on host")
-	r.pick("Other…")
-	for _, k := range "box" {
-		r.keys(string(k))
+	r := newRigOn(t, 80, 24, mux.Config{Hosts: hosts}, hosts)
+	for _, line := range []string{"Window", "Pane", "Tab", "Session"} {
+		r.clickOn(idMainMenu)
+		r.pick(line)
+		for _, label := range r.menuLabels() {
+			assert.NotContains(t, label, " on host", "the menu of %s", line)
+		}
+		r.keys("esc")
 	}
-	r.keys("enter")
-	assert.Equal(t, []string{"db", "box"}, hosts.spawned)
+	r.clickOn(idMainMenu)
+	r.pick("Hosts")
+	r.pick(hosts.Describe("web"))
+	assert.Equal(t, []string{"Connect", "Disconnect", "New session on web", "Settings of web…"}, r.menuLabels())
 }
 
-func TestTheHostMenuConnectsAgain(t *testing.T) {
+func TestConnectInTheHostMenuShowsTheSessionsOfTheHost(t *testing.T) {
 	r, hosts, _ := remoteRig(t)
 	r.clickOn(idHost)
-	labels := r.menuLabels()
-	require.Contains(t, labels, "Connect again")
-	r.clickItem(indexOf(labels, "Connect again"))
-	assert.Equal(t, []string{"web"}, hosts.connected)
+	r.pick("Connect")
+	r.eventually(func() bool { return len(hosts.mirrors()) == 2 }, "the sessions of the host are shown")
+	assert.Equal(t, []string{"web"}, hosts.wasAsked())
 }
 
 // menuLabels is the lines of the open menu: of the submenu that opened last, when one is open.

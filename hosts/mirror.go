@@ -441,6 +441,8 @@ func (a authority) Detach() {
 // MirrorAll shows each tmux session of a host that no session of the multiplexer shows yet. It asks the host for
 // its list first, and waits for it.
 func (m *Manager) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {
+	// The links there are to the host try again at once, those the user stopped too.
+	m.connectLinks(name)
 	names, err := m.Sessions(name)
 	if err != nil {
 		return nil, err

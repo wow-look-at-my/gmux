@@ -45,7 +45,7 @@ func look(cfg Host, wait time.Duration, remote ...string) (string, *link.OnceErr
 
 // once runs one argv on a host, and waits at most wait for it.
 func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError) {
-	if cfg.gate != nil {
+	if cfg.gate != nil && !carried(cfg.Transport()) {
 		// One sign-in to a host at a time: a look beside a link that signs in asks the user a second time.
 		turn, cancel := context.WithTimeout(context.Background(), wait)
 		leave := cfg.gate.Enter(turn)
@@ -70,6 +70,20 @@ func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError)
 		failed = &link.OnceError{Failure: link.Unknown, Status: -1, Message: err.Error()}
 	}
 	return out, failed
+}
+
+// masterAsk bounds the question to a control master of whether it runs.
+const masterAsk = 5 * time.Second
+
+// carried reports whether a control master of an ssh host runs. It then carries a one-shot command with no
+// sign-in, and the command waits behind no link.
+func carried(t link.Transport) bool {
+	if t.Kind != "ssh" || t.CheckMaster() == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), masterAsk)
+	defer cancel()
+	return t.MasterRuns(ctx) && ctx.Err() == nil
 }
 
 // lookError says why a host did not answer a one-shot command.

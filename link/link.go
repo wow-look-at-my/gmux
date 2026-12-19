@@ -103,6 +103,8 @@ type Link struct {
 	retryGen int
 	// attempts counts the attempt goroutines, which Close waits for.
 	attempts sync.WaitGroup
+	// carried reports whether a connection there is already carries the next try, so the try signs in nowhere.
+	carried func(ctx context.Context) bool
 	// awaitExit waits for a transport's leader to exit. A test replaces it.
 	awaitExit func(pid int) error
 }
@@ -116,6 +118,10 @@ func New(o Options) *Link {
 		o.Patience = DefaultPatience
 	}
 	l := &Link{o: o, state: State{Phase: Idle, Since: time.Now()}, awaitExit: awaitExit}
+	l.carried = l.masterCarries
+	if o.Gate != nil {
+		o.Gate.join(l)
+	}
 	l.console = newConsole(l)
 	return l
 }
@@ -155,6 +161,9 @@ func (l *Link) Close() {
 		l.setLocked(State{Phase: Idle, Message: "closed", EverUp: l.state.EverUp})
 	}
 	l.unlock()
+	if l.o.Gate != nil {
+		l.o.Gate.leave(l)
+	}
 	l.attempts.Wait()
 	l.console.close()
 }
@@ -274,14 +283,38 @@ func (l *Link) retryFired(gen int) {
 // up marks the link up: the driver heard the other side.
 func (l *Link) up(a *attempt) {
 	l.mu.Lock()
-	defer l.unlock()
 	if a.up {
+		l.mu.Unlock()
 		return
 	}
 	a.up = true
 	if l.cur == a {
 		l.setLocked(State{Phase: Up, Message: "connected", EverUp: true})
 	}
+	l.unlock()
+	if l.o.Gate != nil {
+		// The host answers now, so the links that wait to try it again try at once.
+		l.o.Gate.wake(l)
+	}
+}
+
+// again starts a link that waits for its next try. A link the user stopped stays stopped.
+func (l *Link) again() {
+	l.mu.Lock()
+	defer l.unlock()
+	if !l.closed && l.state.Phase == Retrying {
+		l.startLocked()
+	}
+}
+
+// masterCarries reports whether a control master of an ssh transport runs, and so carries the next try.
+func (l *Link) masterCarries(ctx context.Context) bool {
+	if l.o.Transport.Kind != "ssh" || l.o.Transport.CheckMaster() == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(ctx, masterCheckWait)
+	defer cancel()
+	return l.o.Transport.MasterRuns(ctx) && ctx.Err() == nil
 }
 
 // wrote records output the transport wrote to its terminal. The first output of an attempt that is not up yet

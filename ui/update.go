@@ -61,8 +61,6 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 		p.Unchanged()
 	case notifyMsg:
 		c.notified(p, msg)
-	case remoteSessionsMsg:
-		c.remoteSessions(p, msg)
 	case mirroredMsg:
 		c.mirrored(p, msg)
 	case remoteListMsg:

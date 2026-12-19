@@ -13,7 +13,7 @@ import (
 func (h Host) auto() bool { return !h.Gmux && len(h.Tmux) == 0 }
 
 // binDirs are the directories a line searches for a program that the PATH of a non-interactive ssh session leaves out.
-var binDirs = []string{"/opt/homebrew/bin", "/usr/local/bin"}
+var binDirs = []string{"/opt/homebrew/bin", "/usr/local/bin", "/home/linuxbrew/.linuxbrew/bin"}
 
 // inBinDirs makes the shell snippet that prints the program of the first of binDirs that holds one. It is nothing
 // when there is no directory to search.
@@ -98,8 +98,8 @@ const (
 		`sed -n 's/^\(.*\): [0-9][0-9]* windows (created .*/\1/p'; }; `
 	gmuxMark, tmuxMark = "g ", "t "
 
-	// needTmux ends a line on a host with no tmux.
-	needTmux = `if [ -z "$t" ]; then echo "the host has no tmux on its PATH" >&2; exit 127; fi; `
+	// needTmux ends a line on a host with no tmux. w says what the line found before it looked for one.
+	needTmux = `if [ -z "$t" ]; then echo "${w:+$w, and }no tmux was found on the host" >&2; exit 127; fi; `
 )
 
 // sh is the argv that runs a shell line on a host.
@@ -146,7 +146,9 @@ func keeperBin(session string) string {
 // autoMirror attaches to a session of a host: the session of that name in its gmux, else the one in its tmux.
 func autoMirror(target string) []string {
 	return sh(gmuxBin() + gmuxNamesFunc + `if [ -n "$g" ] && names | grep -Fxq -- ` + shQuote(target) +
-		`; then exec "$g" server control --attach ` + shQuote(target) + `; fi; ` + tmuxBin() + needTmux +
+		`; then exec "$g" server control --attach ` + shQuote(target) + `; fi; ` +
+		`if [ -n "$g" ]; then w="the gmux of the host lists no session "` + shQuote(target) +
+		`; else w="no gmux was found on the host"; fi; ` + tmuxBin() + needTmux +
 		`exec "$t" -u -C attach-session -t ` + shQuote("="+target))
 }
 

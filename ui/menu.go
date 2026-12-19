@@ -152,7 +152,6 @@ func (c *Client) windowMenu(index int, where spot) {
 func (c *Client) windowItems(index int) []menuItem {
 	n := strconv.Itoa(index)
 	items := []menuItem{item("New window", "new-window")}
-	items = append(items, c.onHost("new-window")...)
 	return append(items,
 		item("Rename…", "rename-window:"+n),
 		item("Move left", "move-window:"+n+":-1"),
@@ -169,10 +168,6 @@ func (c *Client) floatItems() []menuItem {
 	}
 	view := c.mux.View(c.session)
 	items := []menuItem{item("Float a new pane", "float")}
-	if !c.mux.Mirrored(c.session) {
-		// The host of a mirror starts its own programs.
-		items = append(items, c.onHost("float")...)
-	}
 	for _, f := range view.Floats {
 		if f.Active {
 			return append(items, item("Tile this pane", "toggle-float"))
@@ -206,9 +201,7 @@ func (c *Client) paneItems() []menuItem {
 		zoom = "Show every pane"
 	}
 	items := []menuItem{item("Split right", "split-right")}
-	items = append(items, c.onHost("split-right")...)
 	items = append(items, item("Split down", "split-down"))
-	items = append(items, c.onHost("split-down")...)
 	items = append(items, c.floatItems()...)
 	items = append(items, item(zoom, "zoom"), item("Even out panes", "equalize"))
 	items = append(items, c.moveItems()...)
@@ -250,7 +243,6 @@ func (c *Client) sessionItems() []menuItem {
 	}
 	items = append(items, c.remoteItems()...)
 	items = append(items, item("New session", "new-session"))
-	items = append(items, c.onHost("new-session")...)
 	if c.hosts != nil {
 		items = append(items, item("Connect to a host…", "host-open"))
 	}
