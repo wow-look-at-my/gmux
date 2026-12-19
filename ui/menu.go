@@ -231,7 +231,7 @@ func (c *Client) sessionItems() []menuItem {
 	for _, info := range c.mux.List() {
 		label, _ := sessionLabel(info)
 		label += "  " + strconv.Itoa(len(info.Windows)) + " win"
-		if mark := sessionNeed(info).mark(); mark != "" {
+		if mark := sessionNeed(info).mark() + sessionNeed(info).word(); mark != "" {
 			label += " " + mark
 		}
 		if info.ID == c.session.ID {
@@ -278,7 +278,7 @@ func (c *Client) windowList(where spot) {
 	info, _ := c.mux.Info(c.session)
 	items := make([]menuItem, 0, len(info.Windows))
 	for _, w := range info.Windows {
-		items = append(items, item(tabLabel(w)+tabMark(w), actSelect+strconv.Itoa(w.Index)))
+		items = append(items, item(listed(windowNeed(w), tabLabel(w)), actSelect+strconv.Itoa(w.Index)))
 	}
 	c.openMenu("windows", where, items)
 }

@@ -336,7 +336,9 @@ func (c *Client) tabList(shown layout.ID, where spot) {
 	}
 	items := make([]menuItem, 0, len(bar.Tabs))
 	for _, tab := range bar.Tabs {
-		items = append(items, item(paneTabLabel(tab.Pane.Info()), actSelectTab+tabKey(tab.ID)))
+		// A tab that shows has no mark of what nobody saw, as on its row.
+		asks := statusNeed(tab.Status, tab.Bell && !tab.Shown, tab.Activity && !tab.Shown)
+		items = append(items, item(listed(asks, paneTabLabel(tab.Pane.Info())), actSelectTab+tabKey(tab.ID)))
 	}
 	c.openMenu("tabs", where, items)
 }

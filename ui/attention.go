@@ -211,3 +211,24 @@ func (c *Client) nextAlert() bool {
 	c.showWindow(next.session, next.window.Index)
 	return true
 }
+
+// listed is the line of a tab in a list of tabs. What the tab asks comes
+// first, in a column of its own.
+func listed(n need, label string) string {
+	mark := n.mark()
+	if mark == "" {
+		mark = " "
+	}
+	return mark + " " + label + n.word()
+}
+
+// word says after a name in a list why its tab flashes. A tab that does not flash has none.
+func (n need) word() string {
+	switch n {
+	case needAsk:
+		return "  asks"
+	case needAlert:
+		return "  rang"
+	}
+	return ""
+}
