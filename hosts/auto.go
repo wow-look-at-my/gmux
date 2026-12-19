@@ -39,7 +39,10 @@ const (
 		`if [ -n "$n" ]; then set -- /proc/self/fd; for p in /proc/[0-9]*; do if [ -O "$p" ]; then set -- "$@" "$p/fd"; fi; done; ` +
 		`p=$(ls -l "$@" 2>/dev/null | awk -v n="socket:[$n]" '/^\/proc\/.*:$/ { split($0, a, "/"); p = a[3] } ` +
 		`$NF == n && p ~ /^[0-9]+$/ { print p; exit }'); ` +
-		`if [ -n "$p" ]; then e=$(readlink "/proc/$p/exe" 2>/dev/null); ` +
+		// A program that a loader runs has the loader as its executable.
+		`if [ -n "$p" ]; then e=$(tr '\000' '\n' <"/proc/$p/cmdline" 2>/dev/null | sed -n 1p); ` +
+		`case "$e" in /*) if [ -f "$e" ] && [ -x "$e" ]; then printf %s "$e"; return 0; fi ;; esac; ` +
+		`e=$(readlink "/proc/$p/exe" 2>/dev/null); ` +
 		`if [ -n "$e" ] && [ -x "$e" ]; then printf %s "$e"; return 0; fi; ` +
 		// A program whose file is gone still runs from its process.
 		`if [ -x "/proc/$p/exe" ]; then printf %s "/proc/$p/exe"; return 0; fi; fi; fi; fi; return 1; }; `

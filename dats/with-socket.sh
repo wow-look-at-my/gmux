@@ -82,6 +82,10 @@ barehost() {
 	HOME="$work/home"
 	TMPDIR="$work"
 	export PATH HOME TMPDIR
+	# The host is this machine, and it must not find the gmux of this test by the socket of this test's server.
+	sock=$GMUX_SOCKET
+	unset GMUX_SOCKET
+	gmux() { "$work/gmux" -S "$sock" "$@"; }
 	gmux host add "$1" --local >/dev/null
 }
 
