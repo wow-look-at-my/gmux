@@ -2,6 +2,7 @@ package hosts
 
 import (
 	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -148,4 +149,34 @@ func TestASessionAnEarlierKeeperLeftOnTheDefaultSocketStaysThere(t *testing.T) {
 		windows := line(t, path, dir, autoWindows("gmux", "one"))
 		assert.Equal(t, 1, strings.Count(windows, "\n"), "the keeper took the session it had: %q", windows)
 	})
+}
+
+// A program that a loader runs has the loader as its executable. The loader starts no program from the word
+// --help, so the program of a socket is the file the process was started as.
+func TestTheProgramOfASocketIsTheFileItsProcessWasStartedAs(t *testing.T) {
+	if _, err := os.Stat("/proc/net/unix"); err != nil {
+		t.Skip("only Linux names the program of a socket, and this machine has no /proc/net/unix")
+	}
+	dir, err := os.MkdirTemp("", "sb")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket := filepath.Join(dir, "s.sock")
+	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+
+	out, err := exec.Command("/bin/sh", "-c", sockBin+`sockbin "$1"`, "sh", socket).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	program := string(out)
+	assert.NotContains(t, program, "/proc/", "a process is no file to start: its executable can be a loader")
+	info, err := os.Stat(program)
+	require.NoError(t, err, "the program of the socket is a file: %q", program)
+	assert.True(t, info.Mode().IsRegular())
+
+	// This test is the process that listens, so the program is the one this test runs as.
+	cmdline, err := os.ReadFile("/proc/self/cmdline")
+	require.NoError(t, err)
+	started, _, _ := strings.Cut(string(cmdline), "\x00")
+	link, _ := os.Readlink("/proc/self/exe")
+	assert.Contains(t, []string{started, link}, program)
 }
