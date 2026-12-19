@@ -292,14 +292,10 @@ func TestQuote(t *testing.T) {
 	assert.Error(t, New(newRecorder()).Send(nil, Cmd{"display-message", "a\rb"}))
 }
 
-func TestKeysSplitsTextFromOtherBytes(t *testing.T) {
-	cmds := Keys("%2", []byte("ls -l\r\x1b[A\xc3\xa9"))
-	assert.Equal(t, []Cmd{
-		{"send-keys", "-t", "%2", "-l", "--", "ls -l"},
-		{"send-keys", "-t", "%2", "-H", "0d", "1b"},
-		{"send-keys", "-t", "%2", "-l", "--", "[A"},
-		{"send-keys", "-t", "%2", "-H", "c3", "a9"},
-	}, cmds)
+func TestKeysSendsTextAsItIsAndAllElseAsHex(t *testing.T) {
+	assert.Equal(t, []Cmd{{"send-keys", "-t", "%2", "-l", "--", "ls -l"}}, Keys("%2", []byte("ls -l")))
+	assert.Equal(t, []Cmd{{"send-keys", "-t", "%2", "-H", "6c", "0d", "1b", "5b", "41", "c3", "a9"}},
+		Keys("%2", []byte("l\r\x1b[A\xc3\xa9")))
 	long := Keys("%2", []byte(strings.Repeat("x", keyChunk+1)))
 	require.Len(t, long, 2)
 	assert.Len(t, long[0][5], keyChunk)

@@ -48,6 +48,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - Never send `refresh-client -A '%P:off'`: it crashes tmux. A resync pauses and continues the pane.
 - A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
+- One call of `Pane.Input` is one write to the program, and one command to a host (`tmuxctl.Keys`). A program reads an escape that comes apart from its sequence as the escape key.
 - Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
 - The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A host with more than one session has the session row between the group row and the window row. A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `Client.top` before it reaches a pane.

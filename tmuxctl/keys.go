@@ -7,21 +7,20 @@ import "encoding/hex"
 // keyChunk bounds the bytes one send-keys command carries.
 const keyChunk = 256
 
-// Keys is the send-keys commands that type b into a pane, in order. A run of printable ASCII goes as literal
-// text. Every other byte goes as hex, so tmux passes it on unchanged.
+// Keys is the send-keys commands that type b into a pane, in order. Printable ASCII alone goes as literal text.
+// Input with any other byte goes whole as hex, so tmux passes it on unchanged and in one piece. An escape typed
+// by a command of its own reaches the program apart from its sequence, and the program reads the escape key.
 func Keys(pane string, b []byte) []Cmd {
+	literal := true
+	for _, c := range b {
+		literal = literal && printable(c)
+	}
 	var cmds []Cmd
 	for len(b) > 0 {
-		n := 0
-		if printable(b[0]) {
-			for n < len(b) && n < keyChunk && printable(b[n]) {
-				n++
-			}
+		n := min(len(b), keyChunk)
+		if literal {
 			cmds = append(cmds, Cmd{"send-keys", "-t", pane, "-l", "--", string(b[:n])})
 		} else {
-			for n < len(b) && n < keyChunk && !printable(b[n]) {
-				n++
-			}
 			cmd := Cmd{"send-keys", "-t", pane, "-H"}
 			for _, c := range b[:n] {
 				cmd = append(cmd, hex.EncodeToString([]byte{c}))
