@@ -65,8 +65,9 @@ type Pane struct {
 	// clipAsks are the questions about the clipboard that no terminal answered yet.
 	clipAsks []clipAsk
 
-	inMu     sync.Mutex
-	in       []byte
+	inMu sync.Mutex
+	// in is the input that waits, a piece for each call of Input. A piece is one whole key or report.
+	in       [][]byte
 	inSignal chan struct{}
 	// typed is set once a user sent the program anything.
 	typed atomic.Bool
@@ -348,8 +349,9 @@ func (p *Pane) tell(event Event) {
 	}
 }
 
-// write sends queued input to the program. Input goes through a queue so that no caller waits on a program that
-// does not read.
+// write sends queued input to the program, each piece in a write of its own.
+// Pieces written as one reach the program in the parts the terminal cut them
+// into. A program takes an escape with nothing after it for the escape key.
 func (p *Pane) write() {
 	for {
 		select {
@@ -365,8 +367,10 @@ func (p *Pane) write() {
 			if len(pending) == 0 {
 				break
 			}
-			if err := p.backend.Write(pending); err != nil {
-				return
+			for _, piece := range pending {
+				if err := p.backend.Write(piece); err != nil {
+					return
+				}
 			}
 		}
 	}
@@ -384,7 +388,7 @@ func (p *Pane) Input(b []byte) {
 		return
 	}
 	p.inMu.Lock()
-	p.in = append(p.in, b...)
+	p.in = append(p.in, append([]byte(nil), b...))
 	p.inMu.Unlock()
 	select {
 	case p.inSignal <- struct{}{}:

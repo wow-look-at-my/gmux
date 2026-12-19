@@ -17,6 +17,8 @@ import (
 type fake struct {
 	mu      sync.Mutex
 	written []byte
+	// writes is each write as the pane made it.
+	writes  [][]byte
 	sizes   [][2]int
 	closed  bool
 	answers bool
@@ -29,6 +31,7 @@ func (f *fake) Write(b []byte) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.written = append(f.written, b...)
+	f.writes = append(f.writes, append([]byte(nil), b...))
 	return nil
 }
 
