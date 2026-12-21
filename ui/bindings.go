@@ -258,6 +258,14 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			p.Copy(dir)
 			c.say(p, "copied "+shortDir(dir))
 		}
+	case "log":
+		c.logFilter = ""
+		c.logMenu(where)
+	case "copy-log":
+		if i := number(arg); i >= 0 && i < len(c.log) {
+			c.clip = c.log[i].text
+			p.Copy(c.clip)
+		}
 	case "copy-pull":
 		c.copyPull(p)
 	case "main-menu":

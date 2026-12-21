@@ -270,9 +270,7 @@ func (c *Client) Props() tml.Props {
 		}
 		props["size"] = sema.StringValue(strconv.Itoa(p.Cols) + "×" + strconv.Itoa(p.Rows))
 	}
-	if c.note != "" && c.now().Before(c.noteUntil) {
-		props["note"] = sema.StringValue(c.note)
-	}
+	c.logProps(props)
 	if c.stats != nil {
 		bar := c.stats.Bar()
 		props["cpu"] = sema.StringValue(bar.CPU)

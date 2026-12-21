@@ -42,7 +42,9 @@ A new gmux takes over without ending anything. After `brew upgrade gmux`, run `g
 
 ## The bars
 
-A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock.
+A couple of rows are at the top of the screen. The first holds the menu, a cell for each session, and the cells that act on your view. The second holds a tab for each window of the session you are in. The information row is at the bottom. It holds the working directory, the pull request of its branch, the running program, the pane size, the host's load and the clock. It also keeps the last thing gmux said.
+
+Click that line for the log: the newest line is first. The wheel moves the list, and what you type filters it.
 
 Each pane has its own row of tabs. A tab is one program, and the pane shows one of its tabs at a time.
 
@@ -187,7 +189,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 - gmux runs plain `ssh`, so your `~/.ssh/config` decides how a host is reached. One sign-in serves every connection of gmux to a host for at least a minute. This is where your config keeps no `ControlMaster` that lasts that long, gmux keeps one of its own.
 - A pane whose host is down keeps its last screen, faint. The pane says how long the host was gone. The pane also says why. gmux keeps trying to connect, whatever the failure. ssh's password, key and host-key questions show in the pane. You answer them there.
-- Under each line that makes a pane is one that picks its host: "New window on host", "Split right on host", "Split down on host", "Float a new pane on host" and "New session on host". Its submenu lists this machine, each host, and "Other…" for any ssh destination. A new pane otherwise runs where the pane in focus runs.
+- The menu of a host is short: "Connect", "Disconnect", "New session on" the host, and its settings. A new window or pane runs where the pane in focus runs. You make one on a host from a session of that host. The commands still take `--host`.
 - The sessions that hold remote programs come back when the server starts again, after a crash or a reboot.
 - "Connect to a host…" in the hosts menu and in the sessions menu asks for a host or an ssh destination. It then shows every session that host has, of its gmux and of its tmux. Each is a session on the first row. A host with no session gets a new one. A connect always ends on the host.
 - The sessions menu (`ctrl+b s`) lists the sessions of each connected host after your own, as `work @web`. Pick one to show it here. A session shown from a host carries `@host` on the window row.

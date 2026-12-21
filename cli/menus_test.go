@@ -16,10 +16,10 @@ const shellOnly = ""
 // new command gets its menu item first and its line here second.
 var menuFor = map[string]string{
 	"host add":        "Hosts › Add a host…",
-	"host connect":    "Hosts › a host › Connect again",
+	"host connect":    "Hosts › a host › Connect",
 	"host disconnect": "Hosts › a host › Disconnect",
 	"host list":       "Hosts",
-	"host mirror":     "Hosts › Connect to a host…, and Hosts › a host › Show everything on",
+	"host mirror":     "Hosts › Connect to a host…, and Hosts › a host › Connect",
 	"host remove":     "Hosts › a host › Forget",
 	"pane float":      "Pane › Float a new pane",
 	"pane move":       "Pane › Move to",
@@ -27,11 +27,11 @@ var menuFor = map[string]string{
 	"pane state":      "Stopped panes › This pane › Add it to the list, and Done: take it off the list",
 	"server kill":     "Stop gmux",
 	"server shield":   "Shield gmux…",
-	"session attach":  "Session, and Sessions on… for a session of a host",
+	"session attach":  "Session, and Session › a session @host for a session of a host",
 	"session kill":    "Session › End this session, and Disconnect for a session of a host",
 	"session list":    "Session, with the sessions of each host that is up",
-	"session mirror":  "Session › a session @host, and Hosts › a host › Sessions on…",
-	"session new":     "Session › New session, and New session on host",
+	"session mirror":  "Session › a session @host",
+	"session new":     "Session › New session, and Hosts › a host › New session on",
 	"session rename":  "Session › Rename this session…",
 
 	// A script types into a pane and reads one. A person does both on the screen.

@@ -351,14 +351,7 @@ func (m *Manager) List() []string {
 // Connect reaches a host where this server keeps programs now, or tries again at once. On any other host it checks
 // that the host answers. A keeper starts there only for a window of this server that no pane holds.
 func (m *Manager) Connect(name string) error {
-	m.mu.Lock()
-	h := m.hosts[name]
-	m.mu.Unlock()
-	if h != nil {
-		h.link.Connect()
-		for _, c := range h.carriers() {
-			c.connect()
-		}
+	if m.connectLinks(name) {
 		return nil
 	}
 	cfg, err := m.lookHost(name)
@@ -378,18 +371,40 @@ func (m *Manager) Connect(name string) error {
 
 // Disconnect drops the link to a host. Its programs keep running there.
 func (m *Manager) Disconnect(name string) error {
-	m.mu.Lock()
-	h := m.hosts[name]
-	m.mu.Unlock()
-	if h == nil {
+	l := m.byName()[name]
+	if l == nil {
 		return errors.New("this server has not reached " + name)
 	}
-	h.link.Disconnect()
-	// A program that script keeps has a link of its own, which drops with the host's.
-	for _, c := range h.carriers() {
-		c.disconnect()
+	for _, h := range l.mirrors {
+		h.link.Disconnect()
+	}
+	if h := l.keeper; h != nil {
+		h.link.Disconnect()
+		// A program that script keeps has a link of its own, which drops with the host's.
+		for _, c := range h.carriers() {
+			c.disconnect()
+		}
 	}
 	return nil
+}
+
+// connectLinks starts each link there is to a host, or starts it again at once. The keeper, the links of the
+// programs script keeps, and the mirrors. It reports whether the host has a keeper.
+func (m *Manager) connectLinks(name string) bool {
+	l := m.byName()[name]
+	if l == nil {
+		return false
+	}
+	for _, h := range l.mirrors {
+		h.link.Connect()
+	}
+	if h := l.keeper; h != nil {
+		h.link.Connect()
+		for _, c := range h.carriers() {
+			c.connect()
+		}
+	}
+	return l.keeper != nil
 }
 
 // Shutdown waits up to a deadline for each host to take the commands already sent, such as the ends of programs,

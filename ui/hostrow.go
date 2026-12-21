@@ -145,7 +145,6 @@ func (c *Client) hostTab(id string) *mux.Session {
 // This also covers a new session, and a line for each host that shows everything on it.
 func (c *Client) rowMenu(where spot) {
 	items := []menuItem{item("New session", "new-session")}
-	items = append(items, c.onHost("new-session")...)
 	if c.hosts != nil {
 		for _, name := range c.hosts.Names() {
 			items = append(items, item("Connect to "+name, "host-open:"+name))

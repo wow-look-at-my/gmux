@@ -280,10 +280,10 @@ func TestSelectingTextCopiesIt(t *testing.T) {
 	_, info := r.bars()
 	assert.Contains(t, info, "copied 4 chars")
 
-	// The note leaves the bar after its time.
+	// The note stays on the bar after its time, as the last line of the log.
 	r.now = r.now.Add(noteTime + time.Second)
 	_, info = r.bars()
-	assert.NotContains(t, info, "copied")
+	assert.Contains(t, info, "copied")
 
 	// A second press on a cell takes the word, a third the line.
 	r.now = r.now.Add(time.Hour)

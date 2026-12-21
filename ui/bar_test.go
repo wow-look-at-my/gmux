@@ -292,6 +292,30 @@ func TestTabsThatDoNotFitStandBehindOneCell(t *testing.T) {
 	assert.Equal(t, "menu", r.client.overlay())
 }
 
+// The cell that stands for the tabs with no room flashes for one of them. Its list says which.
+func TestTheListOfTabsWithNoRoomSaysWhichOneRang(t *testing.T) {
+	r := newRig(t, 60, 12)
+	r.withQuietWindows("alpha-window", "beta-window", "gamma-window", "delta-window")
+	require.NoError(t, r.mux.NewWindow(r.session, mux.Spawn{Command: []string{"/bin/sh", "-c", "sleep 0.3; printf '\\a'; sleep 600"}}))
+	r.mux.RenameWindow(r.session, 5, "epsilon-window")
+	r.mux.SelectWindow(r.session, 0)
+	r.eventually(func() bool {
+		info, _ := r.mux.Info(r.session)
+		return info.Windows[5].Bell
+	}, "the window out of sight rang")
+	r.frame()
+	windows, _ := r.bars()
+	require.NotContains(t, windows, "epsilon-window", "the window that rang has no room on the row")
+
+	r.clickOn(idMore)
+	labels := r.menuLabels()
+	assert.Contains(t, labels, "! 6:epsilon-window  rang")
+	assert.Contains(t, labels, "  2:alpha-window")
+
+	assert.Equal(t, "? tab  asks", listed(needAsk, "tab"))
+	assert.Equal(t, "# tab", listed(needBusy, "tab"))
+}
+
 func TestTheInformationRowAnswersClicks(t *testing.T) {
 	r := newRig(t, 120, 12)
 	r.clickOn("clock")

@@ -438,6 +438,61 @@ func TestLinksThatShareAGateSignInOneAtATime(t *testing.T) {
 	second.waitFor("up", phase(Up))
 }
 
+func TestALinkThatAConnectionCarriesTakesNoTurnAtTheGate(t *testing.T) {
+	gate := NewGate()
+	first := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{Gate: gate})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	second.link.carried = func(context.Context) bool { return true }
+	first.link.Connect()
+	first.waitFor("prompting", prompting)
+	second.link.Connect()
+	second.waitFor("up while the first still holds the gate", phase(Up))
+	assert.True(t, prompting(first.link.State()))
+}
+
+// A try that rides a master signs in nowhere. When it fails, the next try takes its turn at the gate, with a
+// sign-in of its own.
+func TestATryAfterARideThatFailedTakesItsTurn(t *testing.T) {
+	gate := NewGate()
+	dir := t.TempDir()
+	holder := newRig(t, script(t, "prompt.sh", t.TempDir()), Options{Gate: gate})
+	holder.link.Connect()
+	holder.waitFor("prompting", prompting)
+
+	rider := newRig(t, script(t, "refused.sh", dir), Options{Gate: gate})
+	rider.link.carried = func(context.Context) bool { return true }
+	rider.link.Connect()
+	require.Eventually(t, func() bool { return starts(dir) == 1 }, wait, tick, "the ride never started")
+	rider.waitFor("at the gate for its next try", phase(Connecting))
+	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link rode again, or took no turn")
+	assert.Equal(t, "the connection that carried the link is gone", rider.link.State().Message)
+
+	assert.Equal(t, []string{"ssh", "-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes",
+		"-o", "ControlPath=/tmp/m", "-T", "box", "--", "true"},
+		Transport{Kind: "ssh", Dest: "box", Options: []string{"-o", "ControlPath=/tmp/m"}}.Riding().Command([]string{"true"}))
+	assert.Equal(t, []string{"true"}, Transport{Kind: "local"}.Riding().Command([]string{"true"}))
+}
+
+func TestALinkThatComesUpStartsTheLinksOfItsHostThatWaitToTryAgain(t *testing.T) {
+	gate := NewGate()
+	dir := t.TempDir()
+	// The first link would wait an hour for its next try.
+	first := newRig(t, script(t, "refused.sh", dir), Options{Gate: gate, Retry: time.Hour})
+	second := newRig(t, script(t, "up.sh"), Options{Gate: gate})
+	first.link.Connect()
+	first.waitFor("retrying", phase(Retrying))
+	require.Equal(t, 1, starts(dir))
+	second.link.Connect()
+	second.waitFor("up", phase(Up))
+	require.Eventually(t, func() bool { return starts(dir) >= 2 }, wait, tick, "the first link still waits for its next try")
+
+	// A link the user stopped stays stopped.
+	first.link.Disconnect()
+	stopped := starts(dir)
+	gate.wake(second.link)
+	require.Never(t, func() bool { return starts(dir) > stopped }, calm, tick)
+}
+
 func TestAFailedSignInGivesTheGateToTheNextLink(t *testing.T) {
 	gate := NewGate()
 	first := newRig(t, script(t, "refused.sh", t.TempDir()), Options{Gate: gate})

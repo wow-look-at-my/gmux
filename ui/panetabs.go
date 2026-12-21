@@ -336,7 +336,9 @@ func (c *Client) tabList(shown layout.ID, where spot) {
 	}
 	items := make([]menuItem, 0, len(bar.Tabs))
 	for _, tab := range bar.Tabs {
-		items = append(items, item(paneTabLabel(tab.Pane.Info()), actSelectTab+tabKey(tab.ID)))
+		// A tab that shows has no mark of what nobody saw, as on its row.
+		asks := statusNeed(tab.Status, tab.Bell && !tab.Shown, tab.Activity && !tab.Shown)
+		items = append(items, item(listed(asks, paneTabLabel(tab.Pane.Info())), actSelectTab+tabKey(tab.ID)))
 	}
 	c.openMenu("tabs", where, items)
 }
@@ -344,7 +346,6 @@ func (c *Client) tabList(shown layout.ID, where spot) {
 // tabItems act on the tab in focus: a new one beside it, the ones beside it, and a place of its own.
 func (c *Client) tabItems() []menuItem {
 	items := []menuItem{item("New tab", "new-tab")}
-	items = append(items, c.onHost("new-tab")...)
 	items = append(items, item("Next tab", "step-tab:1"), item("Previous tab", "step-tab:-1"))
 	if c.mux.Tabbed(c.session) {
 		items = append(items, submenu("Move to a pane of its own", []menuItem{
