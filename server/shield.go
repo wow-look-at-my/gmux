@@ -13,12 +13,15 @@ import (
 var executable = os.Executable
 
 // risk says what can end this server and all its sessions at once, for the cell that warns of it.
-func (s *Server) risk() string { return pty.Stand(os.Getpid()).Risk }
+func (s *Server) risk() string { return stand().Risk }
+
+// stand says where this server stands with what ends a whole control group. A test replaces it.
+var stand = func() pty.Standing { return pty.Stand(os.Getpid()) }
 
 // shield is the command that has root keep off what ends this server: `gmux server shield` in a window. This holds
 // where sudo can ask for the password. It is nil on a system with no such killer, and once nothing ends the server.
 func (s *Server) shield() []string {
-	if _, passed, ok := pty.Score(); !ok || passed && pty.Stand(os.Getpid()).Free() {
+	if _, passed, ok := pty.Score(); !ok || passed && stand().Free() {
 		return nil
 	}
 	exe, err := executable()

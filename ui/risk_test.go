@@ -6,7 +6,42 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/hosts"
+	"github.com/wow-look-at-my/go-tmux/mux"
 )
+
+// The gmux of a host a session is on can be at risk while the server of this machine is safe. The group row then
+// warns of that host by name. A click runs the command of that host on it, in a session of its own.
+func TestTheGroupRowWarnsOfAHostWhoseGmuxSomethingCanEnd(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 24, mux.Config{Hosts: fake}, fake)
+	_, there := r.client.View().UI().Target(idRisk)
+	assert.False(t, there, "no host says it is at risk")
+
+	line := "set -- '/usr/bin/gmux' '/run/user/1000/gmux/default.sock'; \"$1\" -S \"$2\" server shield"
+	fake.mu.Lock()
+	fake.risks = []hosts.Risk{{Host: "web", Risk: "systemd-oomd can end the control group /a.scope whole, and gmux with it", Shield: line}}
+	fake.mu.Unlock()
+	assert.Contains(t, r.groupRow(), "⚠ web", "the cell names the host")
+	tip, _ := r.tooltip(idRisk)
+	assert.Contains(t, tip, "At risk on web: systemd-oomd can end the control group /a.scope whole")
+	assert.Contains(t, tip, "Run nothing you care about on web until `gmux server shield` ran one time there")
+
+	was := r.session
+	r.clickOn(idRisk)
+	assert.NotSame(t, was, r.client.session, "the command has a session of its own, which the client shows")
+	fake.mu.Lock()
+	spawned, commands := fake.spawned, fake.commands
+	fake.mu.Unlock()
+	require.Len(t, spawned, 1)
+	assert.Equal(t, "web", spawned[0], "the command runs on the host that is at risk")
+	assert.Equal(t, []string{"/bin/sh", "-c", line}, commands[0], "it is the line the gmux of that host gave")
+
+	// The risk of this machine comes first: its cell is the one a click on runs here.
+	r.client.risk = func() string { return "systemd ends gmux when you sign out of this machine" }
+	tip, _ = r.tooltip(idRisk)
+	assert.Contains(t, tip, "At risk: systemd ends gmux when you sign out of this machine")
+}
 
 // The group row warns for as long as something can end the server and every session at once. The cell is a black
 // mark on yellow. Its tooltip says what the risk is and what ends it, and a click runs that command.

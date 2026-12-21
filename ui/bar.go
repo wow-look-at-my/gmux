@@ -90,17 +90,43 @@ const (
 // riskChip is the cell that warns while something can end the server and every session at once. A click runs the
 // command that ends the risk.
 func (c *Client) riskChip() (chip, bool) {
-	if c.risk == nil {
-		return chip{}, false
+	if c.risk != nil {
+		if risk := c.risk(); risk != "" {
+			return chip{
+				id: idRisk, action: "shield", label: "⚠", look: "chip.risk",
+				tip: "At risk: " + risk + ". Run nothing you care about in gmux until `gmux server shield` ran one time on this machine. Click to run it",
+			}, true
+		}
 	}
-	risk := c.risk()
-	if risk == "" {
-		return chip{}, false
+	// The server of this machine is safe. The gmux of a host a session is on can still be at risk.
+	if c.hosts != nil {
+		for _, far := range c.hosts.Risks() {
+			return chip{
+				id: idRisk, action: "shield:" + far.Host, label: "⚠ " + far.Host, look: "chip.risk",
+				tip: "At risk on " + far.Host + ": " + far.Risk + ". Run nothing you care about on " + far.Host +
+					" until `gmux server shield` ran one time there. Click to run it there",
+			}, true
+		}
 	}
-	return chip{
-		id: idRisk, action: "shield", label: "⚠", look: "chip.risk",
-		tip: "At risk: " + risk + ". Run nothing you care about in gmux until `gmux server shield` ran one time on this machine. Click to run it",
-	}, true
+	return chip{}, false
+}
+
+// shieldHost runs the command that ends the risk of a host on that host, in a session of its own. This happens
+// where sudo can ask for the password.
+func (c *Client) shieldHost(p *tml.Program, name string) {
+	for _, far := range c.hosts.Risks() {
+		if far.Host != name || far.Shield == "" {
+			continue
+		}
+		next, err := c.mux.NewSession(mux.SessionOptions{
+			Cols: c.width, Rows: max(1, c.height-c.bars()), Like: c.session,
+			Spawn: mux.Spawn{Host: name, Command: []string{"/bin/sh", "-c", far.Shield}},
+		})
+		if c.report(p, err) {
+			c.show(next)
+		}
+		return
+	}
 }
 
 // newWindow is the cell after the last tab.

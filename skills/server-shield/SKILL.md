@@ -51,6 +51,8 @@ A scope of the systemd of a user ends at the last sign-out. The server asks that
 
 `pty.Stand` says where a process stands, and what can still end it with its group. While it names a risk for the server, the group row has a warning cell (`Client.riskChip`). A click runs `gmux server shield` in a window. The main menu has "Shield gmux…" while the command still has something to do.
 
+A session can be on another host, whose gmux server has its own standing. That server says its risk in the answer to the first question of a link (`#{gmux_risk}`, `#{gmux_shield}`, from `Server.standing`). tmux knows neither variable and leaves both empty. `hosts.Manager.Risks` lists the hosts that said so, and asks each again until its risk is over. The cell then names the host. A click runs the line that host gave on that host, in a session of its own.
+
 ## Tests
 
 - `pty/group_test.go` reads a machine of files for each case of `Stand`, and moves this process between real groups where the user may make one.

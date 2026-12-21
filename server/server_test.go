@@ -195,16 +195,41 @@ func TestSocketPath(t *testing.T) {
 func TestTheShieldCommandIsTheServersOwnProgramOnItsOwnSocket(t *testing.T) {
 	srv := New(Options{Socket: "/the/socket", NoStats: true, NoPRs: true})
 	command := srv.shield()
-	if _, shielded, ok := pty.Score(); !ok || shielded {
-		assert.Nil(t, command, "a server the killer passes over, or one with no such killer, needs no command")
+	if _, passed, ok := pty.Score(); !ok || passed && pty.Stand(os.Getpid()).Free() {
+		assert.Nil(t, command, "a server nothing ends, or one with no such killer, needs no command")
 		return
 	}
 	exe, err := os.Executable()
 	require.NoError(t, err)
-	require.Len(t, command, 5)
+	require.Len(t, command, 6)
 	assert.Equal(t, []string{"/bin/sh", "-c"}, command[:2])
-	assert.Contains(t, command[2], `"$0" -S "$1" server shield`)
-	assert.Equal(t, []string{exe, "/the/socket"}, command[3:])
+	assert.Contains(t, command[2], `"$1" -S "$2" server shield`)
+	assert.Equal(t, []string{exe, "/the/socket"}, command[4:])
+}
+
+// Consider a gmux on another host. That gmux reads where this server stands in the answer to a format: the
+// risk, and the shell line that ends it on this host. A server with no risk leaves both empty.
+func TestTheServerSaysWhereItStandsToAGmuxOnAnotherHost(t *testing.T) {
+	t.Serial("the test says where a server stands")
+	if _, _, ok := pty.Score(); !ok {
+		t.Skip("nothing ends a server on this system")
+	}
+	old := stand
+	t.Cleanup(func() { stand = old })
+	srv := New(Options{Socket: "/the/sock'et", NoStats: true, NoPRs: true})
+
+	stand = func() pty.Standing { return pty.Standing{Group: "/"} }
+	vars := srv.standing(map[string]string{"version": "gmux"})
+	assert.Equal(t, map[string]string{"version": "gmux"}, vars, "a server nothing ends with its group says nothing")
+
+	risk := "systemd-oomd can end the control group /app.slice/term.scope whole, and gmux with it"
+	stand = func() pty.Standing { return pty.Standing{Group: "/app.slice/term.scope", Risk: risk} }
+	vars = srv.standing(map[string]string{"version": "gmux"})
+	assert.Equal(t, risk, vars[riskVar])
+	exe, err := os.Executable()
+	require.NoError(t, err)
+	assert.Equal(t, "set -- "+word(exe)+` '/the/sock'\''et'; `+shieldLine, vars[shieldVar], "the line names the gmux and the socket of this host")
+	assert.Equal(t, risk, srv.risk())
 }
 
 func TestLookupReadsAnEnvironmentList(t *testing.T) {

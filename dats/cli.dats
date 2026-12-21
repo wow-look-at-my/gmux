@@ -656,3 +656,26 @@ tests:
 	  outputs:
 		stderr:
 			- "no bell in 200ms"
+
+	- desc: a gmux asked to show a session says that its server is gone when none runs, and starts none
+	  cmd: dats/with-socket.sh 'gmux server control --attach work </dev/null; status=$?; [ -S "$GMUX_SOCKET" ] && echo "a server started"; exit $status'
+	  exit: 1
+	  outputs:
+		stderr:
+			- 'the gmux server that held the session "work" is gone: no gmux server runs on this host'
+		"!stdout":
+			- "a server started"
+
+	- desc: a gmux asked to show a session its server does not have says so
+	  cmd: dats/with-socket.sh 'gmux session new -d -s other -- cat && gmux server control --attach work </dev/null'
+	  exit: 1
+	  outputs:
+		stderr:
+			- 'the gmux server on this host has no session named "work"'
+
+	- desc: a mirror of a session whose gmux server was killed says so in the words of the gmux there, and tmux is not asked
+	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && gmux host mirror far >/dev/null && shows work far-work >/dev/null && kill -9 "$(far server shield --once 2>&1 >/dev/null; far pane list -t work --json | grep -o "\"server\": [0-9]*" | grep -o "[0-9]*$")" ; tries=0; until grep -q "is gone" "$GMUX_SOCKET.log"; do tries=$((tries + 1)); [ "$tries" -gt 100 ] && break; sleep 0.1; done; grep -c "the gmux server that held the session \"work\" is gone" "$GMUX_SOCKET.log" | sed "s/[1-9][0-9]*/said/"; grep -c "tmux refused to start" "$GMUX_SOCKET.log"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "said\n0\n"

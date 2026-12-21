@@ -82,6 +82,8 @@ type host struct {
 	retired bool
 	// released is set once this server let a program go and left it running on the host.
 	released bool
+	// risk is what the gmux there said can end it with every session, and shield the shell line that ends the risk.
+	risk, shield string
 
 	wake chan struct{}
 	stop chan struct{}
@@ -216,8 +218,9 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s did not say its version: %s", h.cfg.Name, r[0].Error()))
 			return
 		}
-		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "")
+		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "")
 		version, session, clipboard := fields[0], fields[1], fields[2] == "on"
+		h.stands(fields[3], fields[4])
 		gmux := strings.HasPrefix(version, "gmux")
 		if !gmux && !supported(version) {
 			h.fail(c, fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", h.cfg.Name, version, minimumTmux))
@@ -257,7 +260,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.prepare(c, session)
-	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}"})
+	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}\t" + standingFormat})
 }
 
 // prepare sets gmux's options on its own session, and lists the windows there. Every option is the session's: gmux
