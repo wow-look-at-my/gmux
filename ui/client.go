@@ -122,6 +122,8 @@ type Client struct {
 	menu *tml.Cascade
 	// lastOn is the session of each host that this client showed last, by its id.
 	lastOn map[string]int
+	// listed is the sessions of the last frame, in the order of the group row. A session that ended is still in it.
+	listed []mux.SessionInfo
 	// remote is the sessions of each host that is up, as the host last listed them.
 	remote map[string][]string
 	// remoteMenu is the open menu that lists the sessions of other hosts, and reopen opens it again with fresh lines.

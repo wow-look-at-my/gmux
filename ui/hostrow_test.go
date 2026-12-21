@@ -11,6 +11,55 @@ import (
 	"github.com/wow-look-at-my/tml/input"
 )
 
+// end kills a session and gives the client its end, as the multiplexer does.
+func (r *rig) end(s *mux.Session) {
+	r.t.Helper()
+	r.mux.KillSession(s)
+	r.eventually(func() bool { _, alive := r.mux.Info(s); return !alive }, "the session never ended")
+	r.send(endedMsg{session: s})
+}
+
+func TestASessionThatEndsGivesItsPlaceToTheNextTabOfItsHost(t *testing.T) {
+	r := newRig(t, 100, 24)
+	first := r.session
+	second, err := r.mux.NewSession(mux.SessionOptions{Name: "second"})
+	require.NoError(t, err)
+	third, err := r.mux.NewSession(mux.SessionOptions{Name: "third"})
+	require.NoError(t, err)
+
+	r.clickOn(hostTabPrefix + strconv.Itoa(second.ID))
+	require.Same(t, second, r.client.Session())
+	r.end(second)
+	assert.Same(t, third, r.client.Session(), "the next tab of the session row")
+
+	r.frame()
+	r.end(third)
+	assert.Same(t, first, r.client.Session(), "the tab before it, with no tab after it")
+}
+
+func TestASessionThatEndsStaysOnItsHost(t *testing.T) {
+	fake := &fakeHosts{names: []string{"web"}}
+	r := newRigOn(t, 100, 24, mux.Config{Hosts: fake}, fake)
+	r.frame()
+	x, y := r.at(idNewGroup)
+	r.rightClick(x, y)
+	r.pick("Connect to web")
+	r.eventually(func() bool { return len(r.mux.List()) == 3 }, "the host's sessions show")
+	r.send(mirroredMsg{host: "web"})
+	r.frame()
+
+	r.clickOn(hostTabPrefix + sessionID(t, r, "work"))
+	work := r.client.Session()
+	r.end(work)
+	info, ok := r.mux.Info(r.client.Session())
+	require.True(t, ok)
+	assert.Equal(t, "logs", info.Target, "the next session of the host, not a session of another host")
+
+	r.frame()
+	r.end(r.client.Session())
+	assert.Same(t, r.session, r.client.Session(), "the next cell of the group row once the host has no session")
+}
+
 // rightClick presses the right button on a cell of the screen.
 func (r *rig) rightClick(x, y int) {
 	r.t.Helper()
