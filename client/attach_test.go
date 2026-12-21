@@ -365,7 +365,7 @@ func fakeSystemdRun(t *testing.T, body string) (said string) {
 }
 
 func TestStartAsksSystemdForAScopeOfTheServersOwn(t *testing.T) {
-	t.Serial("the test sets the PATH of the process")
+	t.Serial("the test sets PATH, which every test of this process starts programs by")
 	said := fakeSystemdRun(t, `while [ "$1" != "--" ]; do shift; done; shift; exec "$@"`)
 	socket := filepath.Join(socketDir(t), "scoped.sock")
 	exe, err := os.Executable()
@@ -380,7 +380,7 @@ func TestStartAsksSystemdForAScopeOfTheServersOwn(t *testing.T) {
 }
 
 func TestStartRunsTheServerAsItIsWhereSystemdGivesNoScope(t *testing.T) {
-	t.Serial("the test sets the PATH of the process")
+	t.Serial("the test sets PATH, which every test of this process starts programs by")
 	said := fakeSystemdRun(t, `echo "Failed to connect to bus" >&2; exit 1`)
 	socket := filepath.Join(socketDir(t), "plain.sock")
 	exe, err := os.Executable()

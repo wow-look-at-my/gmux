@@ -210,7 +210,7 @@ func TestTheShieldCommandIsTheServersOwnProgramOnItsOwnSocket(t *testing.T) {
 // Consider a gmux on another host. That gmux reads where this server stands in the answer to a format: the
 // risk, and the shell line that ends it on this host. A server with no risk leaves both empty.
 func TestTheServerSaysWhereItStandsToAGmuxOnAnotherHost(t *testing.T) {
-	t.Serial("the test says where a server stands")
+	t.Serial("the test replaces stand, the package variable every server of this process reads")
 	if _, _, ok := pty.Score(); !ok {
 		t.Skip("nothing ends a server on this system")
 	}

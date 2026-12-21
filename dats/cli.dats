@@ -123,7 +123,7 @@ tests:
 			- "term=vt100 pane=1 entries=::"
 
 	- desc: a pane's TERM is the entry every host has, and a program on this machine reads gmux's capabilities under it
-	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM shapes=\$(infocmp -x | grep -c Smulx=) entries=\${TERMINFO#\$XDG_CACHE_HOME}" Enter && shows t entries='
+	  cmd: dats/with-socket.sh 'gmux session new -d -s t && gmux pane send -t t "echo term=\$TERM shapes=\$(infocmp -x | grep -c Smulx=) entries=\${TERMINFO#\$XDG_CACHE_HOME}" Enter && shows t entries=/'
 	  exit: 0
 	  outputs:
 		stdout:

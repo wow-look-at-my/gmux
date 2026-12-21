@@ -2,8 +2,10 @@
 # Runs one script against a gmux server of its own.
 set -u
 
-# The staged binary is read-only, and a portable executable has to be able to prepare itself where it runs.
-work=$(mktemp -d)
+# The staged binary is read-only, and a portable executable has to be able to
+# prepare itself where it runs.
+tmp=${TMPDIR:-/tmp}
+work=$(mktemp -d "${tmp%/}/g.XXXXXX")
 cp "$GO_TOOLCHAIN_DATS_BUILD_DIR/gmux" "$work/gmux"
 chmod +x "$work/gmux"
 
@@ -110,6 +112,12 @@ tmuxhost() { gmux host add "$1" --local --tmux "tmux -S $work/$1.tmux" >/dev/nul
 
 eval "$1"
 status=$?
+# A failed script says what each server of its own wrote to its log.
+if [ "$status" -ne 0 ]; then
+	for log in "$work"/*.log; do
+		[ -f "$log" ] && sed "s|^|$(basename "$log"): |" "$log" >&2
+	done
+fi
 for sock in "$work"/*.sock; do
 	[ -S "$sock" ] && "$work/gmux" -S "$sock" server kill >/dev/null 2>&1
 done
