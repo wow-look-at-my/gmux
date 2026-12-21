@@ -62,7 +62,7 @@ var asRoot = func(ask bool, argv ...string) error {
 	if ask {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	}
-	return cmd.Run()
+	return pty.Run(cmd)
 }
 
 // userRule is a name sudo reads as one user.

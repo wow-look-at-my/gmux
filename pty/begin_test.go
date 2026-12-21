@@ -14,6 +14,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-containers/set"
 )
 
 func TestAPaneOfAServerTheKillerPassesOverIsAnOrdinaryProgram(t *testing.T) {
@@ -24,8 +25,7 @@ func TestAPaneOfAServerTheKillerPassesOverIsAnOrdinaryProgram(t *testing.T) {
 	assert.Equal(t, 200, plain(200), "the score of a server that is taken is the score of what it starts")
 }
 
-// A program the server starts that is no program of a pane has the score of the server. The program also is what
-// it writes comes back as it does from a plain start.
+// A program that is no program of a pane has the score of the server. Its output comes back as from a plain start.
 func TestAProgramOfTheServerStartsWithThePlainScore(t *testing.T) {
 	out, err := Output(exec.Command("/bin/sh", "-c", "cat /proc/self/oom_score_adj 2>/dev/null; echo done"))
 	require.NoError(t, err)
@@ -74,33 +74,34 @@ func TestEaseGivesTheOrdinaryScoreToAProgramTheServerOfferedFirst(t *testing.T) 
 }
 
 // started names the methods that start a program.
-var started = map[string]bool{"Start": true, "Run": true, "Output": true, "CombinedOutput": true}
+var started = set.Of("Start", "Run", "Output", "CombinedOutput")
 
 // A server the killer never takes gives that score to all it starts with a plain start, and to all those start.
 // Each package of the server starts its programs through Begin, Run, Output or Combined of this package.
 func TestNoPackageOfTheServerStartsAProgramWithAPlainStart(t *testing.T) {
-	for _, dir := range []string{"../link", "../hosts", "../prs", "../terminfo", "../server", "../mux", "../stats", "."} {
+	dirs := []string{"../link", "../hosts", "../prs", "../terminfo", "../server", "../mux", "../stats", "../ui", "../cli", "."}
+	for _, dir := range dirs {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		require.NoError(t, err)
 		require.NotEmpty(t, files, "no package in %s", dir)
 		for _, file := range files {
-			// A Mac has no such score, and oom.go is where the programs start.
-			if strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "_macos.go") || filepath.Base(file) == "oom.go" ||
-				filepath.Base(file) == "pty.go" || filepath.Base(file) == "inuse.go" || filepath.Base(file) == "args.go" {
+			// A Mac has no such score. oom.go and pty.go hold the score for their own starts.
+			base := filepath.Base(file)
+			if strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "_macos.go") || base == "oom.go" || base == "pty.go" {
 				continue
 			}
-			set := token.NewFileSet()
-			parsed, err := parser.ParseFile(set, file, nil, 0)
+			where := token.NewFileSet()
+			parsed, err := parser.ParseFile(where, file, nil, 0)
 			require.NoError(t, err)
-			plainStarts(t, set, parsed)
+			plainStarts(t, where, parsed)
 		}
 	}
 }
 
-// plainStarts fails the test. This happens for each plain start of a command in a file: a start method on a
-// call of the exec package. Otherwise, this happens on a name that holds one.
-func plainStarts(t *testing.T, set *token.FileSet, file *ast.File) {
-	commands := map[string]bool{}
+// plainStarts fails the test for each plain start in a file. A plain start is a start method on a call of the
+// exec package, or on a name that holds such a call.
+func plainStarts(t *testing.T, where *token.FileSet, file *ast.File) {
+	commands := set.New[string]()
 	made := func(e ast.Expr) bool {
 		call, ok := e.(*ast.CallExpr)
 		if !ok {
@@ -116,7 +117,7 @@ func plainStarts(t *testing.T, set *token.FileSet, file *ast.File) {
 	ast.Inspect(file, func(n ast.Node) bool {
 		if assign, ok := n.(*ast.AssignStmt); ok && len(assign.Rhs) == 1 && made(assign.Rhs[0]) {
 			if name, ok := assign.Lhs[0].(*ast.Ident); ok {
-				commands[name.Name] = true
+				commands.Add(name.Name)
 			}
 		}
 		return true
@@ -127,13 +128,13 @@ func plainStarts(t *testing.T, set *token.FileSet, file *ast.File) {
 			return true
 		}
 		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok || !started[sel.Sel.Name] {
+		if !ok || !started.Contains(sel.Sel.Name) {
 			return true
 		}
 		name, isName := sel.X.(*ast.Ident)
-		if made(sel.X) || isName && commands[name.Name] {
+		if made(sel.X) || isName && commands.Contains(name.Name) {
 			assert.Fail(t, "a plain start of a program", "%s: start it with pty.Begin, pty.Run, pty.Output or pty.Combined",
-				set.Position(call.Pos()))
+				where.Position(call.Pos()))
 		}
 		return true
 	})
