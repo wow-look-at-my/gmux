@@ -23,6 +23,9 @@ import (
 // helperEnv names the helper of root for a test binary that stands in for gmux.
 const helperEnv = "GMUX_TEST_SHIELD_HELPER"
 
+// gmuxEnv is set for a test binary that stands in for gmux with every command, where no gmux is built yet.
+const gmuxEnv = "GMUX_TEST_AS_GMUX"
+
 // rootEnv is "none" for a test binary that stands in for a gmux with no root to ask, on a machine where it is root.
 const rootEnv = "GMUX_TEST_ROOT"
 
@@ -33,7 +36,7 @@ func TestMain(m *testing.M) {
 		// A server checks that the program it upgrades to starts.
 		os.Exit(0)
 	}
-	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" {
+	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" || os.Getenv(gmuxEnv) != "" {
 		if helper := os.Getenv(helperEnv); helper != "" {
 			shieldHelper = helper
 		}

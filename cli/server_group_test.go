@@ -5,6 +5,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -277,6 +278,11 @@ func userSystemd(t *testing.T) bool {
 	// A machine that systemd runs, with a root that asks for no password, has all the test needs. It must work there.
 	init, _ := os.ReadFile("/proc/1/comm")
 	must := strings.TrimSpace(string(init)) == "systemd" && rooted("true")
+	// A Linux runner of the project is such a machine. A green run there is a run of the test, never a skip.
+	if runtime.GOOS == "linux" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		require.True(t, must, "this runner cannot run the test: its first process is %q, and root with no password is %v",
+			strings.TrimSpace(string(init)), rooted("true"))
+	}
 	if _, err := exec.LookPath("systemd-run"); err != nil {
 		require.False(t, must, "systemd runs this machine, and it has no systemd-run: %v", err)
 		return false
