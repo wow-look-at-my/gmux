@@ -188,8 +188,8 @@ func TestOneConnectionCarriesAControlSessionForEachSessionItShows(t *testing.T) 
 	require.NotNil(t, one)
 	_, two, heardTwo := k.open(2, "two")
 	require.NotNil(t, two)
-	again, _, _ := k.open(2, "one")
-	assert.True(t, again.Err, "a channel that is open is not opened again")
+	again := ask(t, k.c, tmuxctl.OpenChannel(2, "one"))
+	assert.True(t, again[0].Err, "a channel that is open is not opened again")
 	srv.mu.Lock()
 	clients := len(srv.controls)
 	srv.mu.Unlock()
@@ -231,8 +231,6 @@ func TestOneConnectionCarriesAControlSessionForEachSessionItShows(t *testing.T) 
 	r = ask(t, k.c, tmuxctl.Cmd{"display-message", "-p", "#{version}"})
 	assert.Equal(t, "gmux", r[0].Lines[0], "the connection outlives its channels")
 }
-
-	return strings.TrimSpace(strings.Join([]string{"", string(rune('0' + n%10))}, "")) }
 
 // The sessions of a host share one compressed stream. What one of them wrote is in the window the next one points at.
 func TestTheChannelsOfAConnectionShareOneWindow(t *testing.T) {
