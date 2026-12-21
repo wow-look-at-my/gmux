@@ -56,4 +56,5 @@ A session can be on another host, whose gmux server has its own standing. That s
 ## Tests
 
 - `pty/group_test.go` reads a machine of files for each case of `Stand`, and moves this process between real groups where the user may make one.
+- `cli/oomd_test.go` runs the systemd-oomd of Ubuntu 22.04 itself, in a container whose first process is the systemd of that release (`cli/testdata/oomd.sh`). A server with a pane stands in a slice oomd watches. That server is under memory pressure that stays. Oomd must end the plain group beside it, more than once, and never the server or its pane. A Linux runner must run it: it never skips there.
 - `cli/server_group_test.go` runs a real server. `oomdPicks` there walks the real groups as oomd does. A runner of the project has a root. This holds with no password and a systemd, so the tests of the helper and of the scope run for real there.
