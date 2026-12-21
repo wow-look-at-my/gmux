@@ -306,6 +306,30 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 		return string(data) == pane
 	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane never had the score %q", pane)
 
+	// A program that is no program of a pane never takes the score that is never taken. The tmux of a host is one.
+	script, err := os.ReadFile("testdata/faketmux.sh")
+	require.NoError(t, err)
+	fake, linkScore := filepath.Join(dir, "faketmux"), filepath.Join(dir, "link-score")
+	require.NoError(t, os.WriteFile(fake, script, 0o755))
+	t.Setenv(hosts.FileEnv, filepath.Join(dir, "hosts.json"))
+	var said bytes.Buffer
+	require.Equal(t, 0, Execute([]string{"-S", socket, "host", "add", "far", "--local", "--tmux", fake}, &said, &said),
+		said.String())
+	_, _ = server.Ask(socket, server.Request{Op: server.OpConnect, Target: "far"})
+	other := started
+	if started == "-1000" {
+		other = "0"
+	}
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(linkScore)
+		return len(data) > 0
+	}, ttytest.Wait, 20*time.Millisecond, "the server never started the tmux of the host")
+	scores, err := os.ReadFile(linkScore)
+	require.NoError(t, err)
+	for _, score := range strings.Fields(string(scores)) {
+		assert.Equal(t, other, score, "a program of the server that is no program of a pane has this score")
+	}
+
 	// The command agrees with the kernel about the same server.
 	rootNeverAsks(t)
 	var out, errOut bytes.Buffer
