@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/wow-look-at-my/go-containers/set"
@@ -61,32 +62,68 @@ type bareConn struct {
 	kind string
 	// cmds are the commands the transport has not taken yet.
 	cmds chan string
-	// heard gets a value for each list the keeper answered.
+	// lists guards the counts of the lists and the channel that says one was answered.
+	lists sync.Mutex
+	// asked and answered count the lists the keeper was sent and the lists it answered. It answers in order.
+	asked, answered int
+	// heard is closed, and made anew, each time the keeper answers a list.
 	heard chan struct{}
 }
 
 // send gives the keeper a command. It never waits: a keeper that takes none for long is one whose connection ends.
-func (b *bareConn) send(cmd string) {
+func (b *bareConn) send(cmd string) bool {
 	select {
 	case b.cmds <- cmd:
+		return true
 	default:
 		b.h.logf("%s: the keeper takes no command, so %q is not sent", b.h.cfg.Name, cmd)
+		return false
 	}
 }
 
-// flush waits up to a deadline for the keeper to take every command sent before, and reports whether it did. The
-// keeper answers in order, so the answer to a list means it took all that came before.
-func (b *bareConn) flush(deadline time.Duration) bool {
-	for len(b.heard) > 0 {
-		<-b.heard
+// list asks the keeper what it keeps. It answers which list of the connection
+// this is, and whether it was sent.
+func (b *bareConn) list() (int, bool) {
+	b.lists.Lock()
+	defer b.lists.Unlock()
+	if !b.send("list") {
+		return 0, false
 	}
-	b.send("list")
-	select {
-	case <-b.heard:
-		return true
-	case <-time.After(deadline):
-		b.h.logf("%s: the keeper did not take the last commands within %v", b.h.cfg.Name, deadline)
+	b.asked++
+	return b.asked, true
+}
+
+// listAnswered counts one answer of the keeper to a list.
+func (b *bareConn) listAnswered() {
+	b.lists.Lock()
+	b.answered++
+	close(b.heard)
+	b.heard = make(chan struct{})
+	b.lists.Unlock()
+}
+
+// flush waits up to a deadline for the keeper to take every command sent before, and reports whether it did. The
+// keeper answers in order, so the answer to this list means it took all that came before. The answer to a list
+// sent earlier says nothing about them.
+func (b *bareConn) flush(deadline time.Duration) bool {
+	mine, sent := b.list()
+	if !sent {
 		return false
+	}
+	late := time.After(deadline)
+	for {
+		b.lists.Lock()
+		done, heard := b.answered >= mine, b.heard
+		b.lists.Unlock()
+		if done {
+			return true
+		}
+		select {
+		case <-heard:
+		case <-late:
+			b.h.logf("%s: the keeper did not take the last commands within %v", b.h.cfg.Name, deadline)
+			return false
+		}
 	}
 }
 
@@ -111,7 +148,7 @@ func bareKind(in *bufio.Reader) (kind, why string, ok bool) {
 func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up func(), kind, why string) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	b := &bareConn{h: h, kind: kind, cmds: make(chan string, bareQueue), heard: make(chan struct{}, 1)}
+	b := &bareConn{h: h, kind: kind, cmds: make(chan string, bareQueue), heard: make(chan struct{})}
 	h.mu.Lock()
 	h.client, h.end, h.session, h.packed, h.gmux, h.version = nil, nil, "", false, false, ""
 	h.bare, h.kind, h.ready, h.spoke, h.misses = b, kind, true, true, 0
@@ -162,7 +199,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 	}()
 	h.carryAll(kind)
 	h.poke()
-	b.send("list")
+	b.list()
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
 	answered, first := time.Now(), true
@@ -170,10 +207,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 		select {
 		case entries := <-lists:
 			answered = time.Now()
-			select {
-			case b.heard <- struct{}{}:
-			default:
-			}
+			b.listAnswered()
 			h.listed(b, entries, first)
 			first = false
 		case <-ticker.C:
@@ -183,7 +217,7 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 				h.stopMaster()
 				return nil
 			}
-			b.send("list")
+			b.list()
 		case <-ctx.Done():
 			return nil
 		}
