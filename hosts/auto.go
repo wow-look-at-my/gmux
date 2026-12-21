@@ -143,6 +143,14 @@ func keeperBin(session string) string {
 		` 2>/dev/null; then L=default; else L=` + keeperSocket + `; k=$(tmuxbin "$L"); if [ -n "$k" ]; then t=$k; fi; fi; `
 }
 
+// autoCarrier attaches to the gmux of a host for the sessions this server shows of it, and keeps nothing there. It
+// starts nothing: a host with no gmux, or whose gmux lists no session, fails, and each mirror takes its own way.
+func autoCarrier() []string {
+	return sh(gmuxBin() + gmuxNamesFunc + `if [ -n "$g" ] && [ -n "$(names)" ]; then exec "$g" server control; fi; ` +
+		`if [ -n "$g" ]; then echo "the gmux of the host lists no session" >&2; ` +
+		`else echo "no gmux was found on the host" >&2; fi; exit 127`)
+}
+
 // autoMirror attaches to a session of a host: the session of that name in its gmux, else the one in its tmux.
 func autoMirror(target string) []string {
 	return sh(gmuxBin() + gmuxNamesFunc + `if [ -n "$g" ] && names | grep -Fxq -- ` + shQuote(target) +

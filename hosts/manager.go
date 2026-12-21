@@ -412,7 +412,7 @@ func (m *Manager) connectLinks(name string) bool {
 		return false
 	}
 	for _, h := range l.mirrors {
-		h.link.Connect()
+		h.connect()
 	}
 	if h := l.keeper; h != nil {
 		h.link.Connect()

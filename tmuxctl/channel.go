@@ -17,7 +17,7 @@ const (
 // OpenChannel asks a gmux host for a control session of its own for one of
 // its sessions, on this connection. The client names the channel.
 func OpenChannel(id int, session string) Cmd {
-	return Cmd{"open-channel", strconv.Itoa(id), Literal(session)}
+	return Cmd{"open-channel", strconv.Itoa(id), session}
 }
 
 // CloseChannel ends the control session of a channel.
