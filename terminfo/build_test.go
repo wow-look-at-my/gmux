@@ -116,7 +116,7 @@ func TestTheRicherEntryCompilesAndReadsBack(t *testing.T) {
 }
 
 func TestInstallBuildsInTheUsersCache(t *testing.T) {
-	t.Serial("the test sets where the process keeps its cache")
+	t.Serial("the test sets XDG_CACHE_HOME, which every test of this process reads")
 	cache := t.TempDir()
 	t.Setenv("XDG_CACHE_HOME", cache)
 	t.Setenv("HOME", cache)

@@ -29,7 +29,7 @@ func TestAProgramOfAControlSessionReadsEachPointerReportWhole(t *testing.T) {
 	require.Eventually(t, func() bool { return strings.Contains(h.of(number), "reader-ready") }, wait, tick)
 
 	// Few enough that the terminal of the program holds them all: only a report sent in parts is read in parts.
-	const reports = 300
+	const reports = 70
 	for i := range reports {
 		report := "\x1b[<35;" + strconv.Itoa(1+i%50) + ";" + strconv.Itoa(1+i%15) + "M"
 		ask(t, c, tmuxctl.Keys(pane, []byte(report))...)
