@@ -94,25 +94,7 @@ func TestTheServerAndAProgramOfAPaneShareAGroupWithNoMemoryFigures(t *testing.T)
 	assert.Contains(t, out, "shell=0::"+server+".")
 	assert.Contains(t, out, "child=0::"+server+".", "what the program starts is in the group too")
 
-	// A server that replaced its own program is in the group the server before it made, and stays.
-	st, err = m.ownGroup()
-	require.NoError(t, err)
-	assert.Equal(t, Standing{Group: server}, st)
-	_, err = os.Stat(filepath.Join(dir, serverGroup, serverGroup))
-	assert.ErrorIs(t, err, os.ErrNotExist, "it makes no group inside its own")
-}
-
-// An earlier gmux made a group for each pane, beside the group of the server. A scope systemd gave holds the
-// programs of the panes beside that group. The server takes both into its own group, and the empty groups go.
-func TestTheServerGathersTheProgramsOfItsPanesIntoItsGroup(t *testing.T) {
-	t.Serial("the test moves this process between control groups")
-	dir, path := groupOfItsOwn(t)
-	m := here
-	m.booted = t.TempDir()
-	_, err := m.ownGroup()
-	require.NoError(t, err)
-	server := path + "/" + serverGroup
-
+	// An earlier gmux made a group for each pane, beside the group of the server.
 	pane := filepath.Join(dir, paneGroups+"1-1")
 	require.NoError(t, os.Mkdir(pane, 0o755))
 	var ids []string
@@ -129,9 +111,12 @@ func TestTheServerGathersTheProgramsOfItsPanesIntoItsGroup(t *testing.T) {
 		ids = append(ids, id)
 	}
 
-	st, err := m.ownGroup()
+	// A server that replaced its own program is in the group the server before it made, and stays.
+	st, err = m.ownGroup()
 	require.NoError(t, err)
 	assert.Equal(t, Standing{Group: server}, st)
+	_, err = os.Stat(filepath.Join(dir, serverGroup, serverGroup))
+	assert.ErrorIs(t, err, os.ErrNotExist, "it makes no group inside its own")
 	for _, id := range ids {
 		assert.Equal(t, server, own(t, id), "the program of a pane is in the group of the server")
 	}
@@ -296,7 +281,8 @@ func TestAServerThatSharesItsGroupAsksSystemdForAScopeOfItsOwn(t *testing.T) {
 	assert.Equal(t, [][]string{{strconv.Itoa(self), "90"}}, asked, "the server and the program of its pane move together")
 	entered, err := os.ReadFile(filepath.Join(f.mount, scope, serverGroup, "cgroup.procs"))
 	require.NoError(t, err)
-	assert.Equal(t, strconv.Itoa(self), string(entered), "the server enters a group of its own in the scope")
+	// The file of the test keeps the last process that entered: the program of the pane, after the server.
+	assert.Equal(t, "90", string(entered), "the program of the pane enters the group of the server in the scope")
 	control, err := os.ReadFile(filepath.Join(f.mount, scope, "cgroup.subtree_control"))
 	require.NoError(t, err)
 	assert.Equal(t, "-memory", string(control), "the groups of the scope get no memory figures")
