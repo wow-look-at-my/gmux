@@ -60,7 +60,8 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	var mirror *mux.Session
 	if target != "" {
 		found, err := s.mux.Find(target)
-		if err == nil && found.Name != target {
+		if err != nil || found.Name != target {
+			// The gmux of another host shows these words on the session it can no longer show.
 			err = fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
 		}
 		if err != nil {

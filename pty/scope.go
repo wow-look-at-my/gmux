@@ -84,6 +84,8 @@ func adopt(m machine, self, path string) error {
 // A test replaces it.
 var keepSystemd = func() {
 	if loginctl, err := exec.LookPath("loginctl"); err == nil {
-		_ = exec.Command(loginctl, "enable-linger").Run()
+		cmd := exec.Command(loginctl, "enable-linger")
+		cmd.Env = tidy()
+		_ = cmd.Run()
 	}
 }

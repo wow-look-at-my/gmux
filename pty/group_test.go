@@ -155,7 +155,7 @@ func TestWhatCanEndAProcessWithItsWholeControlGroup(t *testing.T) {
 		"a group with memory figures and no group inside it is one oomd picks": {
 			group: "/app.slice/term.scope",
 			make:  func(f fake) { f.group("/app.slice/term.scope", figures) },
-			risk:  "systemd-oomd can end the control group /app.slice/term.scope whole, and gmux with it",
+			risk:  "systemd-oomd ends the whole control group /app.slice/term.scope when memory runs short, and gmux with it",
 		},
 		"a machine systemd does not run ends no group": {
 			group: "/app.slice/term.scope",
@@ -184,7 +184,7 @@ func TestWhatCanEndAProcessWithItsWholeControlGroup(t *testing.T) {
 				f.group("/app.slice", map[string]string{"memory.oom.group": "1\n"})
 				f.group("/app.slice/run.scope/gmux-server", nil)
 			},
-			risk: "systemd-oomd can end the control group /app.slice whole, and gmux with it",
+			risk: "systemd-oomd ends the whole control group /app.slice when memory runs short, and gmux with it",
 		},
 		"the systemd of a user ends with the last sign-out": {
 			group: "/user.slice/user@1000.service/run.scope/gmux-server",

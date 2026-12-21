@@ -96,13 +96,13 @@ func (m machine) stand(pid string) Standing {
 	dir := filepath.Join(top, path)
 	// oomd picks a group with no group inside it, and needs its memory figures to rank it.
 	if _, err := os.Stat(filepath.Join(dir, "memory.current")); err == nil && !parent(dir) {
-		st.Risk = "systemd-oomd can end the control group " + path + " whole, and gmux with it"
+		st.Risk = whole(path)
 		return st
 	}
 	// oomd also picks a group whose processes the kernel ends together.
 	for d := dir; len(d) > len(top); d = filepath.Dir(d) {
 		if data, err := os.ReadFile(filepath.Join(d, "memory.oom.group")); err == nil && strings.TrimSpace(string(data)) == "1" {
-			st.Risk = "systemd-oomd can end the control group " + strings.TrimPrefix(d, top) + " whole, and gmux with it"
+			st.Risk = whole(strings.TrimPrefix(d, top))
 			return st
 		}
 	}
@@ -110,6 +110,11 @@ func (m machine) stand(pid string) Standing {
 		st.Risk = "systemd ends gmux when you sign out of this machine"
 	}
 	return st
+}
+
+// whole is the risk of a process in a group that systemd-oomd picks.
+func whole(group string) string {
+	return "systemd-oomd ends the whole control group " + group + " when memory runs short, and gmux with it"
 }
 
 // parent reports a group with a group inside it.
@@ -128,11 +133,15 @@ func parent(dir string) bool {
 
 // lingers reports whether the systemd of this user outlives the last sign-out.
 func (m machine) lingers() bool {
-	who, err := user.Current()
-	if err != nil {
+	// A user that only a directory service knows has a name in the environment.
+	name := os.Getenv("USER")
+	if who, err := user.Current(); err == nil {
+		name = who.Username
+	}
+	if name == "" {
 		return false
 	}
-	_, err = os.Stat(filepath.Join(m.linger, who.Username))
+	_, err := os.Stat(filepath.Join(m.linger, name))
 	return err == nil
 }
 
@@ -190,6 +199,18 @@ func (m machine) alone(dir string) bool {
 	return true
 }
 
+// inside makes the group of the server in a group, and moves a process into it.
+func inside(dir, pid string) error {
+	group := filepath.Join(dir, serverGroup)
+	if err := os.Mkdir(group, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(group, "cgroup.procs"), []byte(pid), 0); err != nil {
+		return fmt.Errorf("the server cannot enter the control group %s: %w", group, err)
+	}
+	return nil
+}
+
 // OwnGroup puts this process where systemd-oomd picks no group.
 func OwnGroup() (Standing, error) { return here.ownGroup() }
 
@@ -207,7 +228,8 @@ func (m machine) ownGroup() (Standing, error) {
 	scope := filepath.Dir(dir)
 	// A server that replaced its own program is in the group the server before it made.
 	if filepath.Base(dir) != serverGroup {
-		if !m.alone(dir) {
+		// The group must hold this server alone, and be one it may make a group in. Else systemd gives a scope that is.
+		if !m.alone(dir) || inside(dir, self) != nil {
 			// Only systemd gives a scope, and nothing ends a whole group on a machine it does not run.
 			if _, err := os.Stat(m.booted); err != nil {
 				return m.stand(self), nil
@@ -217,14 +239,11 @@ func (m machine) ownGroup() (Standing, error) {
 			}
 			path, _ = m.group(self)
 			dir = filepath.Join(top, path)
+			if err := inside(dir, self); err != nil {
+				return m.stand(self), err
+			}
 		}
 		scope, dir = dir, filepath.Join(dir, serverGroup)
-		if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-			return m.stand(self), err
-		}
-		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(self), 0); err != nil {
-			return m.stand(self), fmt.Errorf("the server cannot enter the control group %s: %w", dir, err)
-		}
 	}
 	// A group has memory figures only while the group over it asks for them.
 	_ = os.WriteFile(filepath.Join(scope, "cgroup.subtree_control"), []byte("-memory"), 0)
