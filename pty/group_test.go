@@ -3,6 +3,7 @@ package pty
 import (
 	"errors"
 	"os"
+	"os/exec"
 	"os/user"
 	"path/filepath"
 	"strconv"
@@ -99,6 +100,43 @@ func TestTheServerAndAProgramOfAPaneShareAGroupWithNoMemoryFigures(t *testing.T)
 	assert.Equal(t, Standing{Group: server}, st)
 	_, err = os.Stat(filepath.Join(dir, serverGroup, serverGroup))
 	assert.ErrorIs(t, err, os.ErrNotExist, "it makes no group inside its own")
+}
+
+// An earlier gmux made a group for each pane, beside the group of the server. A scope systemd gave holds the
+// programs of the panes beside that group. The server takes both into its own group, and the empty groups go.
+func TestTheServerGathersTheProgramsOfItsPanesIntoItsGroup(t *testing.T) {
+	t.Serial("the test moves this process between control groups")
+	dir, path := groupOfItsOwn(t)
+	m := here
+	m.booted = t.TempDir()
+	_, err := m.ownGroup()
+	require.NoError(t, err)
+	server := path + "/" + serverGroup
+
+	pane := filepath.Join(dir, paneGroups+"1-1")
+	require.NoError(t, os.Mkdir(pane, 0o755))
+	var ids []string
+	for _, group := range []string{pane, dir} {
+		program := exec.Command("sleep", "30")
+		require.NoError(t, program.Start())
+		t.Cleanup(func() {
+			_ = program.Process.Kill()
+			_, _ = program.Process.Wait()
+		})
+		id := strconv.Itoa(program.Process.Pid)
+		require.NoError(t, os.WriteFile(filepath.Join(group, "cgroup.procs"), []byte(id), 0o644))
+		require.Equal(t, strings.TrimPrefix(group, strings.TrimSuffix(dir, path)), own(t, id))
+		ids = append(ids, id)
+	}
+
+	st, err := m.ownGroup()
+	require.NoError(t, err)
+	assert.Equal(t, Standing{Group: server}, st)
+	for _, id := range ids {
+		assert.Equal(t, server, own(t, id), "the program of a pane is in the group of the server")
+	}
+	_, err = os.Stat(pane)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the group of the pane is gone")
 }
 
 // fake is a machine in a directory of the test: the processes and the control groups are files there.
