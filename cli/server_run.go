@@ -74,6 +74,10 @@ func shield(logf func(string, ...any)) {
 		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass this server and every later one over", score)
 	}
 	st, err := pty.OwnGroup()
+	if err != nil && !errors.Is(err, pty.ErrNoGroups) && st.Risk == "" {
+		// The line of a risk carries the error. With no risk the error still says what systemd refused.
+		logf("error: %v", err)
+	}
 	switch {
 	case errors.Is(err, pty.ErrNoGroups):
 		// A system with no control groups, a Mac, has nothing that ends one.
