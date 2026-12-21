@@ -3,6 +3,7 @@
 package ui
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,27 +74,66 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 	return false
 }
 
-// ended moves the client off a session that ended, to the session made before it, or else the one after. The
-// window row shows the windows of them all, so the last window of one session is a tab like any other. The
-// client ends with the last session.
+// ended moves the client off a session that ended, to the nearest tab. That
+// is the next session of its host on the session row, else the one before it.
 func (c *Client) ended(p *tml.Program, s *mux.Session) {
 	if s != c.session {
 		return
 	}
-	var next *mux.Session
-	for _, info := range c.mux.List() {
-		if info.ID > s.ID && next != nil {
-			break
-		}
-		if found := c.sessionByID(info.ID); found != nil && found != s {
-			next = found
-		}
-	}
+	next := c.nearest(s)
 	if next == nil {
 		c.quit(p, SessionEnded)
 		return
 	}
 	c.show(next)
+}
+
+// nearest is the session that takes the place of a session that ended, or nil when no session is left. The
+// multiplexer lists the session no more, so its place comes from the list of the last frame.
+func (c *Client) nearest(s *mux.Session) *mux.Session {
+	at := slices.IndexFunc(c.listed, func(info mux.SessionInfo) bool { return info.ID == s.ID })
+	if at < 0 {
+		for _, info := range c.mux.List() {
+			if found := c.sessionByID(info.ID); found != nil && found != s {
+				return found
+			}
+		}
+		return nil
+	}
+	host := c.listed[at].On
+	var after, before []mux.SessionInfo
+	for i, info := range c.listed {
+		if i > at {
+			after = append(after, info)
+		} else if i < at {
+			before = append([]mux.SessionInfo{info}, before...)
+		}
+	}
+	// The order to look in: the host's own sessions on each side, then the cells of the other hosts on each side.
+	for _, own := range []bool{true, false} {
+		for _, side := range [][]mux.SessionInfo{after, before} {
+			for _, info := range side {
+				if (info.On == host) != own {
+					continue
+				}
+				if own {
+					if found := c.sessionByID(info.ID); found != nil {
+						return found
+					}
+					continue
+				}
+				if on := c.onHostOf(info.On); len(on) > 0 {
+					return c.sessionByID(c.lastShown(info.On, on))
+				}
+			}
+		}
+	}
+	for _, info := range c.mux.List() {
+		if found := c.sessionByID(info.ID); found != nil && found != s {
+			return found
+		}
+	}
+	return nil
 }
 
 // key routes one key press.
