@@ -67,8 +67,9 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	var mirror *mux.Session
 	if target != "" {
 		found, err := s.mux.Find(target)
-		if err == nil && found.Name != target {
-			err = fmt.Errorf("no session named %q", target)
+		if err != nil || found.Name != target {
+			// The gmux of another host shows these words on the session it can no longer show.
+			err = fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
 		}
 		if err != nil {
 			_ = WriteMessage(conn, Response{Error: err.Error()})
@@ -185,7 +186,7 @@ func (c *control) answer(cmd tmuxctl.Cmd) ([]string, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
-		return []string{expand(args[0], map[string]string{"version": ControlVersion, "session_id": controlSession})}, nil
+		return []string{expand(args[0], c.s.standing(map[string]string{"version": ControlVersion, "session_id": controlSession}))}, nil
 	case "refresh-client":
 		return nil, nil
 	case "set-option":

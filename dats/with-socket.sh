@@ -54,6 +54,9 @@ listed() {
 	gmux host list
 }
 
+# serverpid prints the process of the gmux server on a socket, for a test that ends it as a killer does.
+serverpid() { ps -eo pid=,args= | awk -v s="$1" '$NF == s && / server run --socket / { print $1 }'; }
+
 # gmuxhost registers a host that keeps its programs with a gmux server of its own on this machine.
 gmuxhost() { gmux host add "$1" --local --gmux --tmux "$work/gmux -S $work/$1.sock" >/dev/null; }
 
