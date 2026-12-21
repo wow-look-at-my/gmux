@@ -62,23 +62,15 @@ jobs:
       - uses: actions/checkout@v4
       # The tests drive a real tmux, and the runner has none.
       - run: brew install tmux
-      # The go-toolchain action runs the dats suites too, and on a Mac its sandbox has no unix sockets: every bind fails with EPERM, the socket of tmux itself included. So the Mac job keeps the toolchain's own steps and runs the Go tests alone, as it did before.
-      - uses: wow-look-at-my/actions@secret-server#latest
-      - if: env.PRIVATE_ORG_REPO_READ != ''
-        run: git config --global url."https://x-access-token:${PRIVATE_ORG_REPO_READ}@github.com/wow-look-at-my/".insteadOf "https://github.com/wow-look-at-my/"
-      - id: download
-        uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
+      # The same inputs as the test job: both jobs publish the one APE, and the two publishes must agree.
+      - uses: wow-look-at-my/go-toolchain@lkgb
         with:
-          project: go-toolchain
-      - run: |
-          set -euo pipefail
-          bin="$RUNNER_TEMP/go-toolchain-bin"
-          mkdir -p "$bin"
-          mv "${{ steps.download.outputs.path }}" "$bin/go-toolchain"
-          chmod +x "$bin/go-toolchain"
-          # Under the name go the toolchain binary acts as the go command, and it builds for the cosmo target.
-          ln -s "$bin/go-toolchain" "$bin/go"
-          echo "$bin" >> "$GITHUB_PATH"
-      - run: go test ./...
-        env:
-          GITHUB_TOKEN: ${{ github.token }}
+          cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+          install-args: |
+            server
+            shield
+            --system
+          remove-args: |
+            server
+            shield
+            --remove
