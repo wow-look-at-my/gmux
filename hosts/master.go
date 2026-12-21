@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // configWait bounds the time ssh may take to print its config for a host.
@@ -42,7 +44,7 @@ func (m *Manager) needsMaster(cfg Host) bool {
 	ctx, cancel := context.WithTimeout(context.Background(), configWait)
 	defer cancel()
 	argv := cfg.Transport().Config()
-	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).Output()
+	out, err := pty.Output(exec.CommandContext(ctx, argv[0], argv[1:]...))
 	if err != nil {
 		m.o.Logf("%s: gmux keeps no control master: %s did not print the config: %v", cfg.Name, strings.Join(argv, " "), err)
 		return false

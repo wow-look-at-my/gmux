@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"sync"
 
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/simple-stats-api/client"
 	"github.com/wow-look-at-my/simple-stats-api/hoststats"
 )
@@ -31,7 +32,8 @@ func Start(logf func(format string, args ...any)) *Sampler {
 	s := &Sampler{}
 	go func() {
 		_, err := exec.LookPath("nvidia-smi")
-		sampler, startErr := hoststats.Start(hoststats.Options{HistorySize: historyLen, GPU: err == nil, Logf: logf})
+		// nvidia-smi starts as each other program of the server does, so it never takes the score of the server.
+		sampler, startErr := hoststats.Start(hoststats.Options{HistorySize: historyLen, GPU: err == nil, Logf: logf, Start: pty.Begin})
 		if startErr != nil {
 			logf("host stats: %v", startErr)
 			return

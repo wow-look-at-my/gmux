@@ -4,7 +4,10 @@
 package pty
 
 import (
+	"bytes"
+	"errors"
 	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"sync"
@@ -66,19 +69,89 @@ func lowest(now int, set func(score int) error) int {
 	return now
 }
 
-// offered is the score of a program of a pane, from the score of this process.
-func offered(server int) int { return min(oomCeiling, max(server, 0)+oomOffer) }
+// oomOrdinary is the score of a program nobody said anything about.
+const oomOrdinary = 0
+
+// offered is the score of a program of a pane, from the score of this
+// process.
+func offered(server int) int {
+	if server == oomFloor {
+		return oomOrdinary
+	}
+	return min(oomCeiling, max(server, 0)+oomOffer)
+}
+
+// plain is the score of a program of the server that is no program of a pane:
+// the score of the server. Never the one the killer passes over.
+func plain(server int) int {
+	if server == oomFloor {
+		return oomOrdinary
+	}
+	return server
+}
+
+// Begin starts a program of the server that is no program of a pane.
+func Begin(cmd *exec.Cmd) error {
+	own := offer(plain)
+	defer own()
+	return cmd.Start()
+}
+
+// Run is Begin, and waits for the program.
+func Run(cmd *exec.Cmd) error {
+	if err := Begin(cmd); err != nil {
+		return err
+	}
+	return cmd.Wait()
+}
+
+// Output runs a program as Run does, and returns what it wrote to its standard output.
+func Output(cmd *exec.Cmd) ([]byte, error) {
+	var out, said bytes.Buffer
+	cmd.Stdout = &out
+	keep := cmd.Stderr == nil
+	if keep {
+		cmd.Stderr = &said
+	}
+	err := Run(cmd)
+	// A program that failed says why on its standard error, and the error carries that.
+	var failed *exec.ExitError
+	if keep && errors.As(err, &failed) {
+		failed.Stderr = said.Bytes()
+	}
+	return out.Bytes(), err
+}
+
+// Combined is Output with the standard error in it too.
+func Combined(cmd *exec.Cmd) ([]byte, error) {
+	var out bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &out, &out
+	err := Run(cmd)
+	return out.Bytes(), err
+}
+
+// Ease gives the ordinary score to each of the processes that still has the score a server at the given score
+// offered its panes. A server that the killer now passes over calls it for the programs it started before.
+func Ease(pids []int, server int) {
+	was := min(oomCeiling, max(server, 0)+oomOffer)
+	for _, pid := range pids {
+		id := strconv.Itoa(pid)
+		if score, ok := oomScore(id); ok && score == was {
+			_ = os.WriteFile(oomPath(id), []byte(strconv.Itoa(oomOrdinary)), 0)
+		}
+	}
+}
 
 // oomMu lets one program start at a time while this process holds the score of a pane.
 var oomMu sync.Mutex
 
 // offer gives this process the score of a program of a pane, for the program it starts next. A program takes the score of its parent, and so does all that it starts. The function it returns puts the own score back. A score that
 // something else set meanwhile, such as root, stays.
-func offer() (own func()) {
+func offer(score func(server int) int) (own func()) {
 	oomMu.Lock()
 	server, ok := oomScore("self")
-	raised := offered(server)
-	if !ok || setScore(raised) != nil {
+	raised := score(server)
+	if !ok || raised == server || setScore(raised) != nil {
 		return oomMu.Unlock
 	}
 	return func() {

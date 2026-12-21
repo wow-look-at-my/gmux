@@ -382,7 +382,7 @@ func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
 	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdinR, stdoutW, slave
 	// The child leads a session whose terminal is the console. Ctty names the child's standard error.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 2}
-	if err := cmd.Start(); err != nil {
+	if err := pty.Begin(cmd); err != nil {
 		master.Close()
 		stdinW.Close()
 		stdoutR.Close()

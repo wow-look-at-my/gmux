@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // stopWait bounds the time `ssh -O stop` may take: a master that does not answer is no reason to stop retrying.
@@ -31,7 +32,7 @@ func (h *host) stopMaster() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
+	out, err := pty.Combined(exec.CommandContext(ctx, argv[0], argv[1:]...))
 	said := strings.TrimSpace(string(out))
 	if err != nil {
 		h.logf("%s: %s: %v: %s", h.cfg.Name, strings.Join(argv, " "), err, said)

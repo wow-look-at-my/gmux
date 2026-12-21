@@ -30,7 +30,7 @@ func Args(pid int) ([]string, error) {
 // argsDarwin asks ps, which joins the arguments with spaces.
 func argsDarwin(pid int) ([]string, error) {
 	id := strconv.Itoa(pid)
-	out, err := exec.Command("/bin/ps", "-o", "args=", "-p", id).Output()
+	out, err := Output(exec.Command("/bin/ps", "-o", "args=", "-p", id))
 	if err != nil {
 		return nil, fmt.Errorf("pty: ps -p %s: %w", id, err)
 	}

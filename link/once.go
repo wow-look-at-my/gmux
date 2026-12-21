@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // onceWaitDelay is how long a one-shot command's pipes may stay open after its process group got SIGKILL.
@@ -74,7 +76,7 @@ func (t Transport) MasterRuns(ctx context.Context) bool {
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = onceWaitDelay
-	return cmd.Run() == nil || ctx.Err() != nil
+	return pty.Run(cmd) == nil || ctx.Err() != nil
 }
 
 // Once runs one command on the host and returns what it wrote on its standard output. input goes to its standard
@@ -96,7 +98,7 @@ func (t Transport) Once(ctx context.Context, remote []string, input string) (str
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
 	cmd.WaitDelay = onceWaitDelay
-	err := cmd.Run()
+	err := pty.Run(cmd)
 	if err == nil {
 		return stdout.String(), nil
 	}

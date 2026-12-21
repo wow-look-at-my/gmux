@@ -24,6 +24,8 @@ const (
 	omitGroup = "user.oomd_omit"
 	// rootGroup is the group that holds every other group. Nothing ends it whole.
 	rootGroup = "/"
+	// paneGroups starts the name of a group an earlier gmux made for the programs of one pane.
+	paneGroups = "gmux-pane-"
 )
 
 // machine is where the facts of a machine are read. A test has one of its own.
@@ -211,6 +213,37 @@ func inside(dir, pid string) error {
 	return nil
 }
 
+// gather moves the family of this server from the scope and its other groups into the group of the server. A
+// scope systemd gave holds the family beside that group. An earlier gmux made a group for each pane.
+func (m machine) gather(top, scope, dir string) {
+	// A program can start another before it moves. A pass that moves no new process ends the work.
+	done := set.New[int]()
+	for moved := true; moved; {
+		moved = false
+		for _, pid := range m.family(os.Getpid())[1:] {
+			id := strconv.Itoa(pid)
+			path, ok := m.group(id)
+			if !ok || done.Contains(pid) {
+				continue
+			}
+			// A program that left the scope chose its group. It stays there.
+			at := filepath.Join(top, path)
+			if at == dir || at != scope && !strings.HasPrefix(at, scope+string(filepath.Separator)) {
+				continue
+			}
+			if os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(id), 0o644) == nil {
+				done.Add(pid)
+				moved = true
+			}
+		}
+	}
+	old, _ := filepath.Glob(filepath.Join(scope, paneGroups+"*"))
+	for _, group := range old {
+		// The kernel removes only a group with no process in it.
+		_ = os.Remove(group)
+	}
+}
+
 // OwnGroup puts this process where systemd-oomd picks no group.
 func OwnGroup() (Standing, error) { return here.ownGroup() }
 
@@ -245,6 +278,7 @@ func (m machine) ownGroup() (Standing, error) {
 		}
 		scope, dir = dir, filepath.Join(dir, serverGroup)
 	}
+	m.gather(top, scope, dir)
 	// A group has memory figures only while the group over it asks for them.
 	_ = os.WriteFile(filepath.Join(scope, "cgroup.subtree_control"), []byte("-memory"), 0o644)
 	_ = unix.Setxattr(dir, omitGroup, []byte("1"), 0)
