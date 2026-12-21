@@ -138,6 +138,7 @@ func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
 		"keeper": autoKeeper("gmux", "one", 0), "mirror": autoMirror("it's"), "sessions": autoSessions(), "probe": autoProbe("gmux"),
 		"windows": autoWindows("gmux", "one"), "unanchor": autoUnanchor("gmux", "=gmux", anchorGuard("gmux"), "kill-session -t '=gmux'"),
+		"carrier": autoCarrier(),
 	}
 	for name, argv := range lines {
 		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)

@@ -190,8 +190,8 @@ func (c *Client) actHost(p *tml.Program, name, arg string, where spot) bool {
 			}
 		}
 	case "host-disconnect":
-		if c.hosts != nil {
-			c.report(p, c.hosts.Disconnect(arg))
+		if c.hosts != nil && c.report(p, c.hosts.Disconnect(arg)) {
+			c.say(p, "disconnected from "+arg)
 		}
 	default:
 		return false

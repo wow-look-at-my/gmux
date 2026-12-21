@@ -9,7 +9,7 @@ import (
 
 var hostDisconnectCmd = &cobra.Command{
 	Use:   "disconnect NAME",
-	Short: "Drop the link to a host. Its programs keep running there, and enter in one of their panes connects again",
+	Short: "Drop every link to a host, and close the sessions that show its sessions. Its programs keep running there",
 	Args:  cobra.ExactArgs(1),
 	RunE: func(_ *cobra.Command, args []string) error {
 		_, err := server.Ask(socket(), server.Request{Op: server.OpDisconnect, Target: args[0]})

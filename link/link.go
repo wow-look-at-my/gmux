@@ -78,6 +78,8 @@ type Options struct {
 	Patience time.Duration
 	// Gate, when set, lets one link at a time sign in to the host.
 	Gate *Gate
+	// Resume, when set, runs in place of Connect when the user's enter key starts a stopped link. It must call Connect.
+	Resume func()
 }
 
 // DefaultRetry is the time between starts when Options.Retry is zero.
@@ -356,7 +358,7 @@ func (l *Link) isUp(a *attempt) bool {
 }
 
 // input types into the running transport's terminal. On a stopped link, a carriage return or a line feed connects
-// again.
+// again: this link, or all that Options.Resume starts.
 func (l *Link) input(b []byte) {
 	l.mu.Lock()
 	if l.closed {
@@ -372,7 +374,11 @@ func (l *Link) input(b []byte) {
 	l.mu.Unlock()
 	for _, c := range b {
 		if stopped && (c == '\r' || c == '\n') {
-			l.Connect()
+			if l.o.Resume != nil {
+				l.o.Resume()
+			} else {
+				l.Connect()
+			}
 			return
 		}
 	}

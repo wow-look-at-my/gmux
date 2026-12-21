@@ -60,6 +60,7 @@ func newKept(r *remote, queued []byte) *kept {
 	k.link = link.New(link.Options{
 		Name: h.cfg.Name, Transport: h.cfg.Transport(), Driver: k, Notify: k.changed, Wake: r.sink.Wake,
 		Retry: h.m.o.Retry, Patience: h.m.o.Patience, Gate: h.m.gate(h.cfg),
+		Resume: func() { h.m.resume(k.link, h.cfg.Name) },
 	})
 	k.state = k.link.State()
 	return k

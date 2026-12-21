@@ -35,7 +35,7 @@ const (
 	OpMove = "move"
 	// OpShare shows the pane in focus of the session Target names in window Window of the session To names too.
 	OpShare = "share"
-	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect drops its link.
+	// OpHosts lists the hosts, OpConnect reaches the host Target names, and OpDisconnect leaves it whole.
 	OpHosts      = "hosts"
 	OpConnect    = "connect"
 	OpDisconnect = "disconnect"

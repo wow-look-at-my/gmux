@@ -49,6 +49,8 @@ type call struct {
 // Client is one control-mode connection. Send queues commands from any goroutine and never waits for the network.
 type Client struct {
 	notify Notifier
+	// channel is set on the client of a channel of a packed stream.
+	channel bool
 
 	mu      sync.Mutex
 	queue   []byte
@@ -60,6 +62,26 @@ type Client struct {
 // New returns a client that reports notifications to n.
 func New(n Notifier) *Client {
 	return &Client{notify: n, signal: make(chan struct{}, 1)}
+}
+
+// NewChannel returns the client of a channel of a packed stream.
+func NewChannel(n Notifier) *Client {
+	c := New(n)
+	c.channel = true
+	return c
+}
+
+// Raw queues whole lines that no answer comes back for on this client: the command lines of a channel.
+func (c *Client) Raw(lines []byte) {
+	c.mu.Lock()
+	if !c.ended {
+		c.queue = append(c.queue, lines...)
+	}
+	c.mu.Unlock()
+	select {
+	case c.signal <- struct{}{}:
+	default:
+	}
 }
 
 // Send queues one line of commands. done receives one result per command, on
@@ -196,7 +218,7 @@ func (c *Client) read(in io.Reader, up func()) error {
 		lines   []string
 		said    bool
 		// packed is set once the host compresses what it writes.
-		packed bool
+		packed = c.channel
 		// stray is the last line that came before tmux's first answer and is not the protocol.
 		stray string
 	)
