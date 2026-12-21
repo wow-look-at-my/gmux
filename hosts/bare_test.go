@@ -234,7 +234,12 @@ func TestAKeptProgramGoesOnWhereItsConnectionEnded(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
 	manager := bareManager(t, barePath(t, nil))
 	m := newMux(t, manager)
-	_, p := bareSession(t, m, `i=0; while sleep 0.2; do i=$((i+1)); printf 'tick-%02d.\n' $i; done`)
+	s, p := bareSession(t, m, `i=0; while sleep 0.2; do i=$((i+1)); printf 'tick-%02d.\n' $i; done`)
+	// The program writes on for as long as it runs, so it ends before the directory of the test goes.
+	t.Cleanup(func() {
+		m.KillSession(s)
+		keepsNothing(t)
+	})
 	shows(t, p, "tick-02.")
 	k := keptOf(t, manager)
 	k.link.Disconnect()
