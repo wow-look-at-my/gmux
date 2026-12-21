@@ -113,6 +113,44 @@ func TestEverySessionOfAHostShowsAtOnce(t *testing.T) {
 	})
 }
 
+func TestDisconnectingAHostClosesEverySessionItShowsAtOnce(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		manager := newManager(t, srv, "one", 0)
+		m := newMux(t, manager)
+		made, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, made, 2)
+		// A session of this server on the host stays: its program is this server's to keep.
+		own, pane := remoteSession(t, m, "echo kept-here; exec cat")
+		shows(t, pane, "kept-here")
+		require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+
+		require.NoError(t, manager.Disconnect("t"))
+		require.Len(t, m.List(), 1, "the sessions of the host are gone from here, all of them")
+		assert.Equal(t, own.ID, m.List()[0].ID)
+		require.Eventually(t, func() bool { return pane.Info().Link == mux.LinkWaiting }, wait, tick,
+			"the pane never showed that its host is disconnected")
+		require.Eventually(t, func() bool {
+			out, _ := srv.Run("list-clients", "-F", "#{client_name}")
+			return strings.TrimSpace(out) == ""
+		}, wait, tick, "a client of this server stayed on the host")
+		status := manager.Status()
+		require.Len(t, status, 1)
+		assert.Zero(t, status[0].Mirrors)
+		assert.Empty(t, manager.Up())
+		assert.Subset(t, sessionsOn(srv), []string{"work", "logs"}, "the sessions keep running on the host")
+
+		// A connect shows them all again, and the program of this server is back.
+		again, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		assert.Len(t, again, 2)
+		require.Eventually(t, func() bool { return pane.Info().Link == mux.LinkUp }, wait, tick)
+	})
+}
+
 func TestAMirrorEndsWithItsTmuxSession(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

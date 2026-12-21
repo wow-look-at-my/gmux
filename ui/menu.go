@@ -246,22 +246,22 @@ func (c *Client) sessionItems() []menuItem {
 	if c.hosts != nil {
 		items = append(items, item("Connect to a host…", "host-open"))
 	}
-	return append(items,
+	items = append(items,
 		item("Rename this session…", "rename-session"),
 		submenu("Move this session", []menuItem{item("Left", "move-session:-1"), item("Right", "move-session:1")}),
 		item("Size to this terminal", "fit-session"),
-		c.endItem(c.session, "kill-session"),
-		item("Detach", "detach"),
 	)
+	items = append(items, c.endItems(c.session, "kill-session")...)
+	return append(items, item("Detach", "detach"))
 }
 
-// endItem is the line that closes a session. The programs of a local session end with it, so that line is a step
-// away. A mirror ends nothing: its programs keep running on the host.
-func (c *Client) endItem(s *mux.Session, action string) menuItem {
+// endItems is the line that closes a session. Its programs end with it, so that line is a step away. A session
+// that shows a session of a host has none: it closes with the rest when its host disconnects.
+func (c *Client) endItems(s *mux.Session, action string) []menuItem {
 	if c.mux.Mirrored(s) {
-		return item("Disconnect", action)
+		return nil
 	}
-	return submenu("End this session", []menuItem{item("End the session and its programs", action)})
+	return []menuItem{submenu("End this session", []menuItem{item("End the session and its programs", action)})}
 }
 
 // stopItems end the server. Every session ends with it, so the lines are a step away from the main menu.

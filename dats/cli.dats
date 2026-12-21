@@ -498,6 +498,13 @@ tests:
 		stdout:
 			- "before 0\nshown 1\n"
 
+	- desc: host disconnect closes every session of the host at once, and no command closes one of them alone
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux session new -d -s here && gmux host mirror t >/dev/null && { gmux session kill -t proj 2>&1 || echo refused; } && echo "shown $(gmux session list | grep -c "@t")" && gmux host disconnect t && echo "left $(gmux session list | grep -c "@t")" && echo "there $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | sort | tr "\n" " ")" && gmux host mirror t | sort'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "proj shows a session of t, and closes with it: gmux host disconnect t\nrefused\nshown 2\nleft 0\nthere logs proj \nlogs\nproj\n"
+
 	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
 	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && until far pane capture -t work | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host mirror far && echo again'
 	  exit: 0

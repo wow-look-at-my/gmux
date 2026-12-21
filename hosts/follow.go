@@ -18,6 +18,8 @@ type follower struct {
 	noted map[string]Host
 	// had is the sessions each followed host had at the last look.
 	had map[string]set.Set[string]
+	// left counts the times the user disconnected each host.
+	left map[string]int
 }
 
 // Note keeps a host that an ssh command of the user's reached. A registered host of that name stands over it. A
@@ -58,6 +60,9 @@ func (m *Manager) find(name string) (Host, error) {
 // Follow shows each session of a host that the host did not have at the last look. At the first look that is every
 // session no session of the multiplexer shows. A session the user closed stays closed while the host keeps it.
 func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
+	m.follow.mu.Lock()
+	left := m.follow.left[name]
+	m.follow.mu.Unlock()
 	names, err := m.sessions(name, true)
 	if errors.Is(err, errSignIn) {
 		// The link that signs in may wait for the user. A later look finds what the host has.
@@ -65,6 +70,13 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	}
 	if err != nil {
 		return nil, err
+	}
+	m.follow.mu.Lock()
+	gone := m.follow.left[name] != left
+	m.follow.mu.Unlock()
+	if gone {
+		// The user disconnected the host while it answered.
+		return nil, nil
 	}
 	shown := set.New[string]()
 	for _, info := range mx.List() {

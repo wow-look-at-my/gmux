@@ -53,8 +53,8 @@ func TestAConnectToAHostWhoseSessionsAllShowGoesToOne(t *testing.T) {
 	assert.NotSame(t, here, r.client.Session())
 }
 
-// A mirror ends nothing on its host, so its line says so and is no step away.
-func TestTheSessionMenuClosesAMirrorAndSaysItsProgramsKeepRunning(t *testing.T) {
+// A host is connected whole. No menu of one of its sessions has a line that closes that session alone.
+func TestNoMenuOfASessionOfAHostClosesThatSessionAlone(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	made, err := fake.MirrorAll(r.mux, "web")
@@ -62,10 +62,66 @@ func TestTheSessionMenuClosesAMirrorAndSaysItsProgramsKeepRunning(t *testing.T) 
 	r.client.show(made[0])
 
 	r.keys(prefixKey, "s")
-	assert.Contains(t, r.menuLabels(), "Disconnect")
+	assert.NotContains(t, r.menuLabels(), "Disconnect")
 	assert.NotContains(t, r.menuLabels(), "End this session")
+	r.keys("esc")
+
+	x, y := r.at(hostTabPrefix + sessionID(t, r, "logs"))
+	r.rightClick(x, y)
+	assert.Equal(t, []string{"Show", "Rename…", "Move left", "Move right"}, r.menuLabels(), "the tab of another session of the host")
+	r.keys("esc")
+
+	// An action that names the session does not close it either.
+	r.client.act(r.program, "kill-session:"+sessionID(t, r, "logs"))
+	assert.Len(t, r.mux.List(), 3)
+	assert.Empty(t, fake.left())
+}
+
+func TestDisconnectOnTheCellOfTheHostOnScreenLeavesTheWholeHost(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
+	here := r.client.Session()
+	made, err := fake.MirrorAll(r.mux, "web")
+	require.NoError(t, err)
+	r.client.show(made[0])
+
+	x, y := r.at(idSession)
+	r.rightClick(x, y)
+	require.Equal(t, "menu", r.client.overlay())
+	assert.Equal(t, []string{"Move left", "Move right", "Host"}, r.menuLabels(), "the menu of the host, which is on screen already")
+	r.pick("Host")
 	r.pick("Disconnect")
-	assert.Len(t, r.mux.List(), 2, "the mirror is gone from here")
-	r.send(endedMsg{session: made[0]})
-	assert.NotSame(t, made[0], r.client.Session())
+	assert.Equal(t, []string{"web"}, fake.left(), "the host was disconnected, and no session of it alone")
+	assert.Len(t, r.mux.List(), 1, "every session of the host is gone from here")
+	for _, s := range made {
+		r.send(endedMsg{session: s})
+	}
+	assert.Same(t, here, r.client.Session())
+	assert.NotContains(t, r.groupRow(), "web")
+	assert.Contains(t, r.lines()[r.height-1], "disconnected from web")
+}
+
+func TestTheCellOfAnotherHostHasTheSameLinesAndShowsIt(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
+	_, err := fake.MirrorAll(r.mux, "web")
+	require.NoError(t, err)
+
+	x, y := r.at(groupPrefix + sessionID(t, r, "work"))
+	r.rightClick(x, y)
+	assert.Equal(t, []string{"Show", "Move left", "Move right", "Host"}, r.menuLabels())
+	r.pick("Host")
+	r.pick("Disconnect")
+	assert.Equal(t, []string{"web"}, fake.left())
+	assert.Len(t, r.mux.List(), 1)
+}
+
+// The cell of this machine has no host to leave, and keeps the list of sessions.
+func TestTheCellOfThisMachineOnScreenListsTheSessions(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
+	x, y := r.at(idSession)
+	r.rightClick(x, y)
+	assert.Contains(t, r.menuLabels(), "End this session")
+	assert.NotContains(t, r.menuLabels(), "Host")
 }

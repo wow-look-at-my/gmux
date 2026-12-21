@@ -93,6 +93,7 @@ func newHost(m *Manager, cfg Host) *host {
 	h.link = link.New(link.Options{
 		Name: cfg.Name, Transport: cfg.Transport(), Driver: h, Notify: h.changed, Wake: h.drew,
 		Retry: m.o.Retry, Patience: m.o.Patience, Gate: m.gate(cfg),
+		Resume: func() { m.resume(h.link, cfg.Name) },
 	})
 	h.state = h.link.State()
 	go h.tell()

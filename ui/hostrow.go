@@ -162,27 +162,27 @@ func (c *Client) groupMenu(s *mux.Session, where spot) {
 	}
 	label, _ := sessionLabel(info)
 	n := strconv.Itoa(info.ID)
-	c.openMenu(label, where, []menuItem{
+	c.openMenu(label, where, append([]menuItem{
 		item("Show", "switch-session:"+n),
 		item("Rename…", "rename-session:"+n),
 		item("Move left", "move-session:-1:"+n),
 		item("Move right", "move-session:1:"+n),
-		c.endItem(s, "kill-session:"+n),
-	})
+	}, c.endItems(s, "kill-session:"+n)...))
 }
 
-// cellMenu is what can be done to a host that is not on screen, opened from its cell. s is a session of the host.
+// cellMenu is what can be done to a host, opened from its cell. s is a session of the host. The lines of another
+// host act on all of it: no line here or on a tab connects or disconnects one session.
 func (c *Client) cellMenu(s *mux.Session, where spot) {
 	info, ok := c.mux.Info(s)
 	if !ok {
 		return
 	}
 	n := strconv.Itoa(info.ID)
-	items := []menuItem{
-		item("Show", "switch-session:"+strconv.Itoa(c.lastShown(info.On, c.onHostOf(info.On)))),
-		item("Move left", "move-host:-1:"+n),
-		item("Move right", "move-host:1:"+n),
+	var items []menuItem
+	if info.On != c.shownHost() {
+		items = append(items, item("Show", "switch-session:"+strconv.Itoa(c.lastShown(info.On, c.onHostOf(info.On)))))
 	}
+	items = append(items, item("Move left", "move-host:-1:"+n), item("Move right", "move-host:1:"+n))
 	if info.On != "" {
 		items = append(items, submenu("Host", c.hostItems(info.On)))
 	}

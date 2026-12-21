@@ -268,6 +268,26 @@ func TestDisconnectingAHostDropsTheConnectionOfAKeptProgramToo(t *testing.T) {
 	require.Eventually(t, func() bool { return slices.Contains(manager.Up(), "far") }, wait, tick)
 }
 
+func TestEnterInAPaneOfADisconnectedHostConnectsTheWholeHost(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	manager := bareManager(t, barePath(t, nil))
+	m := newMux(t, manager)
+	_, p := bareSession(t, m, `stty -echo; echo ready; while read l; do echo "got-$l"; done`)
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	require.NoError(t, manager.Disconnect("far"))
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkWaiting }, wait, tick)
+	require.Empty(t, manager.Up())
+
+	// The pane shows the connection of its own program. Enter there starts the link of the host too.
+	p.Input([]byte("\r"))
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	require.Eventually(t, func() bool { return slices.Contains(manager.Up(), "far") }, wait, tick,
+		"enter connected the program and left its host disconnected")
+	p.Input([]byte("back\r"))
+	shows(t, p, "got-back")
+}
+
 func TestAKeptProgramWritesMoreThanOneFileHolds(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
 	manager := bareManager(t, barePath(t, nil))
