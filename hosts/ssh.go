@@ -31,7 +31,7 @@ func (h *host) stopMaster() {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), stopWait)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, argv[0], argv[1:]...).CombinedOutput()
+	out, err := pty.Combined(exec.CommandContext(ctx, argv[0], argv[1:]...))
 	said := strings.TrimSpace(string(out))
 	if err != nil {
 		h.logf("%s: %s: %v: %s", h.cfg.Name, strings.Join(argv, " "), err, said)

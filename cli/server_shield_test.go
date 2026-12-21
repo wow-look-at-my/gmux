@@ -293,7 +293,8 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 	if exempt {
 		assert.True(t, pty.Stand(srv.Process.Pid).Free(), "root moved the server out of every control group")
 	}
-	pane := "300\n"
+	// The panes of a server that is never taken are ordinary programs. Any other server offers its panes first.
+	pane := "0\n"
 	if started != "-1000" {
 
 		now, err := strconv.Atoi(started)

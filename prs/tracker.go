@@ -189,7 +189,7 @@ func gh(ctx context.Context, query string, vars map[string]string) ([]byte, erro
 	}
 	cmd := exec.CommandContext(ctx, path, args...)
 	cmd.Env = append(os.Environ(), "GH_PROMPT_DISABLED=1", "GH_NO_UPDATE_NOTIFIER=1")
-	out, err := cmd.Output()
+	out, err := pty.Output(cmd)
 	var failed *exec.ExitError
 	if errors.As(err, &failed) && len(failed.Stderr) > 0 {
 		err = errors.New("gh: " + firstLine(string(failed.Stderr)))

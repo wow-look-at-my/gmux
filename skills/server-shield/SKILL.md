@@ -16,6 +16,14 @@ The server holds every session. Whatever ends the server ends all of them. The s
 | The stop of a systemd unit | every process of the unit | no unit, or a scope of the server's own |
 | The last sign-out | the systemd of the user, and every scope in it | no unit, or a user who lingers |
 
+## The score of what the server starts
+
+A program takes the score of its parent when it starts, and so does all that it starts. The server holds the score it wants a program to have for the moment of the start (`pty.offer`).
+
+- A program of a pane has the ordinary score once the killer never takes the server. A server that can still be taken offers its panes first, a fixed step above its own score (`pty.offered`).
+- Any other program has the score of the server, and never the one that is never taken (`pty.plain`). An ssh of a link, or the tmux or gmux of a host on this machine, starts many more programs. Each such start goes. `pty/begin_test.go` reads the source of each package of the server and fails on a plain start.
+- A server that becomes exempt gives the ordinary score to the programs it offered first before (`pty.Ease`). It can lower a score only as far as the kernel lets a user.
+
 ## What systemd-oomd picks
 
 These facts are read from `src/oom/oomd-manager.c` and `src/oom/oomd-util.c`. The release Ubuntu 22.04 ships and a release three years later have the same code there.

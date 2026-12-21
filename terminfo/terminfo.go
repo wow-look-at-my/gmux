@@ -50,7 +50,7 @@ func Build(dir string) error {
 	// Read the host's own entry, not one an earlier server built.
 	read := exec.Command(infocmp, "-x", Name)
 	read.Env = without(os.Environ(), "TERMINFO")
-	base, err := read.Output()
+	base, err := pty.Output(read)
 	if err != nil {
 		return fmt.Errorf("infocmp %s: %w%s", Name, err, stderrOf(err))
 	}
@@ -72,7 +72,7 @@ func Build(dir string) error {
 		return err
 	}
 	// The -x flag keeps the capabilities that are no part of the standard.
-	if out, err := exec.Command(tic, "-x", "-o", compiled, path).CombinedOutput(); err != nil {
+	if out, err := pty.Combined(exec.Command(tic, "-x", "-o", compiled, path)); err != nil {
 		return fmt.Errorf("tic: %w: %s", err, strings.TrimSpace(string(out)))
 	}
 	return moveInto(compiled, dir)

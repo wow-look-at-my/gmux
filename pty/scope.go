@@ -47,7 +47,7 @@ var startScope = func(pids []string) error {
 	for _, env := range [][]string{nil, tidy()} {
 		cmd := exec.Command(busctl, args...)
 		cmd.Env = env
-		out, err := cmd.CombinedOutput()
+		out, err := Combined(cmd)
 		if err == nil {
 			return nil
 		}
@@ -86,6 +86,6 @@ var keepSystemd = func() {
 	if loginctl, err := exec.LookPath("loginctl"); err == nil {
 		cmd := exec.Command(loginctl, "enable-linger")
 		cmd.Env = tidy()
-		_ = cmd.Run()
+		_ = Run(cmd)
 	}
 }

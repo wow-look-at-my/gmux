@@ -68,6 +68,8 @@ func shield(logf func(string, ...any)) {
 	}
 	if score, passed, ok := pty.Score(); ok && passed {
 		logf("the out-of-memory killer passes this server over")
+		// A server that took the place of another has panes from before, which were offered first.
+		pty.Ease(pty.Family(os.Getpid())[1:], 0)
 	} else if ok {
 		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass this server and every later one over", score)
 	}
