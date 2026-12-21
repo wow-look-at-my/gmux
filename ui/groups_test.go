@@ -101,13 +101,19 @@ func TestTheGroupRowDrawsTheHostOnScreenAsTheWindowRowDrawsTheWindowOnScreen(t *
 		x, y := r.at(id)
 		return r.frame().At(x+1, y).Style
 	}
-	active, other := style(tabPrefix+"0"), style(tabPrefix+"1")
+	// A cell with no fill of its own shows the surface of its row, and the rows have surfaces of their own.
+	text := func(id string) cell.Style {
+		s := style(id)
+		s.Bg = cell.Color{}
+		return s
+	}
+	active, other := style(tabPrefix+"0"), text(tabPrefix+"1")
 	assert.Equal(t, active, style(idSession), "the cell of the host on screen has the look of the tab on screen")
-	assert.Equal(t, other, style(web), "the cell of another host has the look of another tab")
+	assert.Equal(t, other, text(web), "the cell of another host has the look of another tab")
 
 	r.clickOn(web)
 	assert.Equal(t, active, style(idSession), "the host shown now has the look of the tab on screen")
-	assert.Equal(t, other, style(groupPrefix+strconv.Itoa(r.session.ID)), "and the host left has the look of another tab")
+	assert.Equal(t, other, text(groupPrefix+strconv.Itoa(r.session.ID)), "and the host left has the look of another tab")
 }
 
 func TestTheWheelOverTheGroupRowTurnsTheSessions(t *testing.T) {
