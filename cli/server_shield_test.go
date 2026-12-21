@@ -311,7 +311,7 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 		assert.Contains(t, out.String(), "never takes the server")
 	} else {
 		require.Equal(t, 1, code)
-		assert.Regexp(t, "root did not set the score|still counts the server", errOut.String())
+		assert.Regexp(t, "root did not shield the server|still counts the server", errOut.String())
 		assert.Equal(t, started, read())
 	}
 

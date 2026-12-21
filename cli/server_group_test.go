@@ -103,13 +103,15 @@ func TestTheHelperOfRootMovesAProcessAndItsFamilyOutOfTheirControlGroup(t *testi
 	if os.Getuid() != 0 {
 		shield = append([]string{"sudo", "-n"}, shield...)
 	}
+	// A machine whose root sets no score still has the helper move the processes, and the helper says what it left.
+	sets := rootSetsScores(t)
 	out, err := exec.Command(shield[0], shield[1:]...).CombinedOutput()
-	require.NoError(t, err, "%s", out)
+	assert.Equal(t, sets, err == nil, "%s", out)
 	assert.Equal(t, "/", groupOf(t, pid), "no control group holds the process")
 	assert.Equal(t, "/", groupOf(t, child), "no control group holds what it started")
 	score, err := os.ReadFile(pty.ScoreFile(pid))
 	require.NoError(t, err)
-	assert.Equal(t, "-1000", strings.TrimSpace(string(score)))
+	assert.Equal(t, sets, strings.TrimSpace(string(score)) == "-1000", "the kernel never takes the first process")
 	assert.True(t, pty.Stand(pid).Free())
 }
 

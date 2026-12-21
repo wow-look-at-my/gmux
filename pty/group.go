@@ -200,7 +200,7 @@ func (m machine) ownGroup() (Standing, error) {
 		return Standing{}, ErrNoGroups
 	}
 	top, ok := m.top()
-	if _, err := os.Stat(m.booted); err != nil || path == rootGroup || !ok {
+	if path == rootGroup || !ok {
 		return m.stand(self), nil
 	}
 	dir := filepath.Join(top, path)
@@ -208,6 +208,10 @@ func (m machine) ownGroup() (Standing, error) {
 	// A server that replaced its own program is in the group the server before it made.
 	if filepath.Base(dir) != serverGroup {
 		if !m.alone(dir) {
+			// Only systemd gives a scope, and nothing ends a whole group on a machine it does not run.
+			if _, err := os.Stat(m.booted); err != nil {
+				return m.stand(self), nil
+			}
 			if err := adopt(m, self, path); err != nil {
 				return m.stand(self), fmt.Errorf("the server shares the control group %s, and systemd gave it no scope of its own: %w", path, err)
 			}

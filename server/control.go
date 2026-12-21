@@ -171,7 +171,7 @@ func (c *control) answer(cmd tmuxctl.Cmd) ([]string, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
-		return []string{expand(args[0], map[string]string{"version": ControlVersion, "session_id": controlSession})}, nil
+		return []string{expand(args[0], c.s.standing(map[string]string{"version": ControlVersion, "session_id": controlSession}))}, nil
 	case "refresh-client":
 		return nil, nil
 	case "set-option":

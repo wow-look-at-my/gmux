@@ -4,6 +4,7 @@ package server
 
 import (
 	"os"
+	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/pty"
 )
@@ -24,7 +25,27 @@ func (s *Server) shield() []string {
 	if err != nil {
 		return nil
 	}
-	// The window stays until a key, so the answer of the command can be read.
-	line := `"$0" -S "$1" server shield; printf '\nEnter closes this window. '; read line`
-	return []string{"/bin/sh", "-c", line, exe, s.opts.Socket}
+	return []string{"/bin/sh", "-c", shieldLine, "sh", exe, s.opts.Socket}
+}
+
+// shieldLine runs the command for a gmux and its socket. The window stays until a key, so the answer can be read.
+const shieldLine = `"$1" -S "$2" server shield; printf '\nEnter closes this window. '; read line`
+
+// Format variables a gmux on another host reads of this server: the risk, and the shell line that ends it here.
+const (
+	riskVar   = "gmux_risk"
+	shieldVar = "gmux_shield"
+)
+
+// word makes a text one word of a shell line.
+func word(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
+
+// standing adds where this server stands to the variables of a format, for a gmux on another host that shows it.
+func (s *Server) standing(vars map[string]string) map[string]string {
+	risk := s.risk()
+	if argv := s.shield(); risk != "" && argv != nil {
+		vars[riskVar] = risk
+		vars[shieldVar] = "set -- " + word(argv[4]) + " " + word(argv[5]) + "; " + shieldLine
+	}
+	return vars
 }
