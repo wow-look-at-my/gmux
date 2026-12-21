@@ -41,7 +41,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 ## The link
 
 - The transport's stdin and stdout carry the protocol. Its stderr and its controlling terminal are a pty: the console. ssh's prompts show there. The pane draws the console while the link waits for the user.
-- Every failure retries forever at one fixed interval: Network, Auth, Missing, Protocol and Unknown. The pane shows the host as down, with the last failure's line, until an try knows more. Only a prompt on the console and a link the user disconnected wait for the user. Enter in the pane connects a disconnected link again.
+- Every failure retries forever at one fixed interval: Network, Auth, Missing, Protocol and Unknown. The pane shows the host as down, with the last failure's line, until an try knows more. Only a prompt on the console and a link the user disconnected wait for the user. Enter in the pane connects a disconnected link again, and with it every other link to its host (`Manager.resume`).
 - Input while the link is down is dropped. Input before a new program starts waits for it.
 - The link learns that the transport exited from `waitid`, which leaves the leader unreaped while its group can still get a signal. A host that fails that call ends the try as Unknown: the link kills the group and names the error.
 
@@ -68,15 +68,16 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 ## Mirrors
 
-`session attach --host H -t S` shows the tmux session `S` with tmux's own structure, over a control client of its own (`attach-session -t =S`).
+`session attach --host H -t S` shows the tmux session `S` with tmux's own structure, over a control client of its own (`attach-session -t =S`). A session of a gmux shows over the connection to that gmux instead: see "gmux on both ends".
 
 - `Manager.MirrorAll` reaches a host and mirrors each tmux session no mirror shows yet. `gmux host mirror H` and "Connect to a host…" in the menus call it. A tmux session made on the host later shows after the next call.
 - The server calls `Manager.Follow` for each followed host at a fixed interval (`server/follow.go`). A followed host has a link that is up, or is the host of an ssh command in the foreground of a local pane. Each look is one listing of the sessions: ssh in batch mode, which asks the user nothing. Nobody asked for it, so it also signs in with no key of a security key (`link.Transport.NoTouch`, `-o PubkeyAcceptedKeyTypes=-sk-*`). It waits at the host's `link.Gate` while a link signs in. A host that needs a password or a touch and has no master gives no answer, and shows nothing.
 - `hosts.FromSSH` reads the host from the arguments of the user's ssh command. It keeps the options that say how the host is reached: the port, the user, the key, the config file, the jump host and `-o`. `Manager.Note` keeps that host for this server only. A registered host of the same name stands over it.
-- `Manager.Follow` shows a session one time. A session the user closed with "Disconnect" comes back only after the host was not followed for a time. Otherwise, the session comes when the user asks for it.
+- `Manager.Follow` shows a session one time. A session that closed when the user disconnected its host comes back only after the host was not followed for a time. Otherwise, the session comes when the user asks for it. A look that was out while the user disconnected shows nothing (`follower.left`).
+- A host is connected whole. `Manager.Disconnect` closes every mirror of the host and stops its keeper link. The user closes no mirror alone: the menus have no such line, and `session kill` refuses a mirror. A mirror still ends alone when its session ends on the host.
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
-- A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches. `%exit` ends the mirror.
+- A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches, which a disconnect of the host does. `%exit` ends the mirror.
 - `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
 - A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
 
@@ -156,6 +157,19 @@ A host with `Gmux` set, or one that picked its gmux, keeps the programs with a g
 - `server/control.go` speaks the part of control mode the keeper sends. Each kept program is a session of that server, so a user there sees it with `gmux session list`. That session is `Kept`: no pane moves into or out of it.
 - The version is `gmux`, and the keeper then resyncs with `capture-pane -p -X`: the size, then `vt.Screen.Replay` in base64. The answer goes out under the pane's lock. The same lock its output tap takes, so output after it joins it exactly and needs no pause.
 - The keeper and a mirror send `compress zstd` first (`tmuxctl/pack.go`). After the answer, all the host writes is one zstd stream, flushed after each write, so an update can point at the updates before it. In that stream output is `%data` with raw bytes. A replay is raw, and a line with a line break goes by length after `%bin N`. A gmux that does not know the command answers with an error and stays plain. What the keeper sends is never compressed. The line of such a host in `gmux host list` says `zstd`.
+- One connection reaches a gmux host: the keeper's. Each mirror of a session of that gmux rides it as a channel. The far side runs a control session for each channel, as `--attach` does on a connection of its own.
+
+  ```
+  client                    host
+  open-channel ID NAME      an answer, then the control session of NAME on channel ID
+  close-channel ID          an answer, after the %exit of the channel
+  >ID LINE                  (LINE is a command line of the channel's control session)
+                            %bin N, then: %chan ID BYTES   what that control session wrote
+  ```
+- A channel has no zstd stream of its own. Its bytes go into the stream of the connection, in the packed form. Every session of a host shares one window: what one session wrote is cheap for the next.
+- The keeper of such a host stays while a mirror rides it (`host.riders`, `host.idle`). A keeper with nothing to keep runs `autoCarrier` on a host that picks for itself. That line starts no server and no session: it fails where no gmux lists a session.
+- A mirror takes a link of its own, the way of tmux, when its host cannot carry it (`host.alone`). That is a keeper that answered as tmux or as a host with neither, a gmux that did not compress. A gmux from before channels, and a session the gmux there does not have. A host with `Tmux` set never carries.
+- A mirror with no channel shows the state and the console of the keeper's link. It opens its channel again after each connect of the keeper.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.

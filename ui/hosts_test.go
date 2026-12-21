@@ -33,6 +33,9 @@ type fakeHosts struct {
 	// risks are the hosts whose gmux said that something can end it, and commands what each program started with.
 	risks    []hosts.Risk
 	commands [][]string
+	// shown is the mirrors made for each host, and disconnected the hosts that were disconnected.
+	shown        map[string][]fakeMirror
+	disconnected []string
 }
 
 func (f *fakeHosts) Risks() []hosts.Risk {
@@ -107,7 +110,25 @@ func (f *fakeHosts) Connect(name string) error {
 	return nil
 }
 
-func (f *fakeHosts) Disconnect(string) error { return nil }
+// Disconnect closes each session that shows a session of the host, as the manager does.
+func (f *fakeHosts) Disconnect(name string) error {
+	f.mu.Lock()
+	f.disconnected = append(f.disconnected, name)
+	shown := f.shown[name]
+	delete(f.shown, name)
+	f.mu.Unlock()
+	for _, m := range shown {
+		m.mx.KillSession(m.session)
+	}
+	return nil
+}
+
+// left is the hosts that were disconnected, in order.
+func (f *fakeHosts) left() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.disconnected...)
+}
 
 func (f *fakeHosts) Sessions(name string) ([]string, error) {
 	f.mu.Lock()
@@ -127,11 +148,26 @@ func (f *fakeHosts) Mirror(mx *mux.Mux, name, target string) (*mux.Session, erro
 	f.mirrored = append(f.mirrored, name+"/"+target)
 	f.mu.Unlock()
 	backend := func(sink mux.Sink) *fakeRemote { return &fakeRemote{host: name, sink: sink, done: make(chan struct{})} }
-	return mx.NewMirror(mux.Mirror{
+	s, err := mx.NewMirror(mux.Mirror{
 		Name: target, Host: name, Target: target, Authority: farTmux{},
 		NewPane: func(_ int, sink mux.Sink) (mux.Backend, error) { return backend(sink), nil },
 		Waiting: func(sink mux.Sink) mux.Backend { return backend(sink) },
 	})
+	if err == nil {
+		f.mu.Lock()
+		if f.shown == nil {
+			f.shown = map[string][]fakeMirror{}
+		}
+		f.shown[name] = append(f.shown[name], fakeMirror{mx: mx, session: s})
+		f.mu.Unlock()
+	}
+	return s, err
+}
+
+// fakeMirror is a session that shows a session of a host, and the multiplexer it is in.
+type fakeMirror struct {
+	mx      *mux.Mux
+	session *mux.Session
 }
 
 func (f *fakeHosts) MirrorAll(mx *mux.Mux, name string) ([]*mux.Session, error) {

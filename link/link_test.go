@@ -405,6 +405,17 @@ func TestStopReturnsWhenTheHostCannotWaitForTheTransport(t *testing.T) {
 	assert.Equal(t, -1, p.status)
 }
 
+func TestEnterOnAStoppedLinkRunsResumeInPlaceOfConnect(t *testing.T) {
+	var resumed atomic.Int64
+	r := newRig(t, script(t, "silent.sh"), Options{})
+	r.link.o.Resume = func() { resumed.Add(1) }
+	r.link.Console().Input([]byte("x"))
+	assert.Zero(t, resumed.Load(), "a key that is not enter starts nothing")
+	r.link.Console().Input([]byte("\r"))
+	assert.EqualValues(t, 1, resumed.Load())
+	assert.Equal(t, Idle, r.link.State().Phase, "the link started by itself beside Resume")
+}
+
 func TestDisconnectStopsTheRetries(t *testing.T) {
 	dir := t.TempDir()
 	r := newRig(t, script(t, "refused.sh", dir), Options{})

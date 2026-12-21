@@ -51,6 +51,13 @@ type control struct {
 	defSize [2]int
 	// mirror is the session a mirror's client shows. A keeper's client has none.
 	mirror *mux.Session
+	// parent is the client whose connection carries this control session, as the channel it names.
+	parent  *control
+	channel int
+	// subs are the control sessions this client carries, by channel.
+	subs map[int]*control
+	// stop ends the watch of a channel's session.
+	stop func()
 }
 
 // control serves one control-mode client until it leaves or the server closes. A target names the session a
@@ -127,6 +134,10 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 
 // run runs one command line. A command that fails ends the line, and tmux answers none of the commands after it.
 func (c *control) run(line string) {
+	if id, rest, ok := tmuxctl.ParseChannelLine(line); ok && c.parent == nil {
+		c.route(id, rest)
+		return
+	}
 	cmds, err := tmuxctl.ParseLine(line)
 	if err != nil {
 		c.block(1, []string{err.Error()}, true)
@@ -146,6 +157,9 @@ func (c *control) command(cmd tmuxctl.Cmd) bool {
 		return c.capture(cmd)
 	case "compress":
 		return c.pack(cmd)
+	}
+	if handled, ok := c.channels(cmd); handled {
+		return ok
 	}
 	answer := c.answer
 	if c.mirror != nil {

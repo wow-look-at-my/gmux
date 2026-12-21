@@ -463,6 +463,10 @@ func (s *Server) answer(req Request) (Response, error) {
 	resp := Response{Session: session.Name}
 	switch req.Op {
 	case OpKillSession:
+		// A session of a host closes only with its host.
+		if info, ok := s.mux.Info(session); ok && info.Host != "" {
+			return Response{}, fmt.Errorf("%s shows a session of %s, and closes with it: gmux host disconnect %s", info.Name, info.Host, info.Host)
+		}
 		s.mux.KillSession(session)
 	case OpRename:
 		err = s.mux.RenameSession(session, req.Name)

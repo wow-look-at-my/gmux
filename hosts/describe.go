@@ -64,7 +64,17 @@ func (m *Manager) Describe(name string) string {
 		parts = append(parts, programs(len(h.remotes)))
 	}
 	if len(l.mirrors) > 0 {
-		parts = append(parts, count(len(l.mirrors), "mirror"))
+		part := count(len(l.mirrors), "mirror")
+		// The mirrors of the sessions of a gmux are channels of the connection to
+		// it.
+		switch riders := len(h.riders); {
+		case l.keeper == nil || riders == 0:
+		case riders == len(l.mirrors):
+			part += " on one connection"
+		default:
+			part += ", " + strconv.Itoa(riders) + " on one connection"
+		}
+		parts = append(parts, part)
 	}
 	return strings.Join(parts, " · ")
 }

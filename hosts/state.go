@@ -23,11 +23,21 @@ func (h *host) changed(s link.State) {
 	}
 	h.state = s
 	passed := h.passBy(s)
+	// A keeper that is there only for its mirrors found no gmux server to carry them.
+	none := h.mirror == nil && h.carrying && s.Phase == link.Retrying && h.ran(s)
 	h.mu.Unlock()
 	if passed != "" {
 		h.logf("%s: its %s started and did not come up (%s): the next try goes on without it", h.cfg.Name, passed, s.Message)
 	}
 	h.poke()
+	if h.mirror != nil {
+		return
+	}
+	if none {
+		h.cannotCarry(s.Message)
+		return
+	}
+	h.carry()
 }
 
 // passBy makes the next try of a host that picks for itself pass by the
@@ -40,12 +50,7 @@ func (h *host) passBy(s link.State) string {
 		return ""
 	}
 	h.missed = false
-	ran := s.Failure == link.Protocol || s.Failure == link.Missing || s.Failure == link.Unknown
-	if h.cfg.Transport().Kind == "ssh" {
-		// ssh ends with a status of its own when it is the connection that failed.
-		ran = s.Failure == link.Protocol || s.Status >= 0 && s.Status != sshFailed
-	}
-	if !ran || h.skip >= len(keeperKinds) || len(h.kills) > 0 || len(h.orphans) > 0 {
+	if !h.ran(s) || h.skip >= len(keeperKinds) || len(h.kills) > 0 || len(h.orphans) > 0 {
 		return ""
 	}
 	for _, r := range h.remotes {
@@ -76,9 +81,14 @@ var keeperKinds = []string{"gmux", "tmux"}
 func (h *host) drew() {
 	h.mu.Lock()
 	remotes := append([]*remote(nil), h.remotes...)
+	riders := append([]*host(nil), h.riders...)
 	h.mu.Unlock()
 	for _, r := range remotes {
 		r.sink.Wake()
+	}
+	// A mirror with no channel shows this console too.
+	for _, r := range riders {
+		r.drew()
 	}
 }
 
@@ -117,6 +127,10 @@ func (h *host) tell() {
 func (h *host) info() mux.LinkInfo {
 	s := h.state
 	info := mux.LinkInfo{Host: h.cfg.Name, Since: s.Since, Message: s.Message, Console: h.link.Console()}
+	if h.carrier != nil {
+		// A mirror that rides its keeper's connection has no transport of its own to ask a question.
+		info.Console = h.carrier.link.Console()
+	}
 	prompting := s.Prompt && !h.promptAt.IsZero() && time.Since(h.promptAt) >= promptGrace
 	info.Prompt = prompting
 	switch {
@@ -142,6 +156,10 @@ func (n notes) Output(pane int, data []byte) {
 }
 
 func (n notes) Notify(name, rest string) {
+	if name == tmuxctl.ChannelNote {
+		n.h.channelData(rest)
+		return
+	}
 	if n.h.mirror != nil && n.h.mirrorNote(name) {
 		return
 	}

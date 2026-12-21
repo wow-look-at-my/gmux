@@ -86,7 +86,7 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	m.mu.Lock()
 	m.mirrors = append(m.mirrors, h)
 	m.mu.Unlock()
-	h.link.Connect()
+	h.connect()
 	return s, nil
 }
 
