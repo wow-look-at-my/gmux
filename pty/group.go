@@ -205,7 +205,7 @@ func inside(dir, pid string) error {
 	if err := os.Mkdir(group, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
 		return err
 	}
-	if err := os.WriteFile(filepath.Join(group, "cgroup.procs"), []byte(pid), 0); err != nil {
+	if err := os.WriteFile(filepath.Join(group, "cgroup.procs"), []byte(pid), 0o644); err != nil {
 		return fmt.Errorf("the server cannot enter the control group %s: %w", group, err)
 	}
 	return nil
@@ -246,7 +246,7 @@ func (m machine) ownGroup() (Standing, error) {
 		scope, dir = dir, filepath.Join(dir, serverGroup)
 	}
 	// A group has memory figures only while the group over it asks for them.
-	_ = os.WriteFile(filepath.Join(scope, "cgroup.subtree_control"), []byte("-memory"), 0)
+	_ = os.WriteFile(filepath.Join(scope, "cgroup.subtree_control"), []byte("-memory"), 0o644)
 	_ = unix.Setxattr(dir, omitGroup, []byte("1"), 0)
 	if strings.Contains(path, "/user@") && !m.lingers() {
 		keepSystemd()
