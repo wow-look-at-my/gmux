@@ -19,6 +19,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/link"
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/tml/input"
 )
 
 // plainTools are the programs of a plain machine that the lines of a host with no tmux run. optionalTools are
@@ -280,7 +281,7 @@ func TestEnterInAPaneOfADisconnectedHostConnectsTheWholeHost(t *testing.T) {
 	require.Empty(t, manager.Up())
 
 	// The pane shows the connection of its own program. Enter there starts the link of the host too.
-	p.Input([]byte("\r"))
+	p.Key(input.Key{Code: input.KeyEnter})
 	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
 	require.Eventually(t, func() bool { return slices.Contains(manager.Up(), "far") }, wait, tick,
 		"enter connected the program and left its host disconnected")
