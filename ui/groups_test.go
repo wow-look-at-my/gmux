@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/tml"
+	"github.com/wow-look-at-my/tml/cell"
 	"github.com/wow-look-at-my/tml/input"
 )
 
@@ -87,6 +88,26 @@ func TestTheWindowRowShowsOnlyTheWindowsOfTheSessionOnScreen(t *testing.T) {
 	assert.Same(t, other, r.client.Session())
 	info, _ := r.mux.Info(other)
 	assert.True(t, info.Windows[0].Active, "a step past the last window comes round to the first of the session")
+}
+
+func TestTheGroupRowDrawsTheHostOnScreenAsTheWindowRowDrawsTheWindowOnScreen(t *testing.T) {
+	fake := &fakeHosts{}
+	r := newRigOn(t, 100, 12, mux.Config{Hosts: fake}, fake)
+	made, err := fake.MirrorAll(r.mux, "web")
+	require.NoError(t, err)
+	r.withQuietWindows("logs")
+	web := groupPrefix + strconv.Itoa(made[0].ID)
+	style := func(id string) cell.Style {
+		x, y := r.at(id)
+		return r.frame().At(x+1, y).Style
+	}
+	active, other := style(tabPrefix+"0"), style(tabPrefix+"1")
+	assert.Equal(t, active, style(idSession), "the cell of the host on screen has the look of the tab on screen")
+	assert.Equal(t, other, style(web), "the cell of another host has the look of another tab")
+
+	r.clickOn(web)
+	assert.Equal(t, active, style(idSession), "the host shown now has the look of the tab on screen")
+	assert.Equal(t, other, style(groupPrefix+strconv.Itoa(r.session.ID)), "and the host left has the look of another tab")
 }
 
 func TestTheWheelOverTheGroupRowTurnsTheSessions(t *testing.T) {
