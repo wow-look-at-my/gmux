@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // configWait bounds the time ssh may take to print its config for a host.

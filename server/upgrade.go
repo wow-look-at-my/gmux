@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/ui"
 	"golang.org/x/sys/unix"
 )

@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // stopWait bounds the time `ssh -O stop` may take: a master that does not answer is no reason to stop retrying.

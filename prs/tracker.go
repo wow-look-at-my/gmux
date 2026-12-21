@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-containers/set"
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // The times of a tracker.

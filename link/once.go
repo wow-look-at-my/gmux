@@ -12,6 +12,8 @@ import (
 	"strings"
 	"syscall"
 	"time"
+
+	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
 // onceWaitDelay is how long a one-shot command's pipes may stay open after its process group got SIGKILL.
