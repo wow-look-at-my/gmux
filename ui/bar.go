@@ -275,6 +275,7 @@ func sessionLabel(info mux.SessionInfo) (label, tip string) {
 
 // Props is what the view draws from.
 func (c *Client) Props() tml.Props {
+	c.listed = c.mux.List()
 	info, _ := c.mux.Info(c.session)
 	actions := c.buttons(info)
 	plus := newWindow
