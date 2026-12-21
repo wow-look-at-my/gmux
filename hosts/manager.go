@@ -369,14 +369,24 @@ func (m *Manager) Connect(name string) error {
 	return err
 }
 
-// Disconnect drops the link to a host. Its programs keep running there.
+// Disconnect drops every link to a host: a host is connected whole or not at all. The sessions that show a session
+// of the host close, and Connect shows them again. A session of this server stays, and its programs keep running
+// on the host.
 func (m *Manager) Disconnect(name string) error {
 	l := m.byName()[name]
 	if l == nil {
 		return errors.New("this server has not reached " + name)
 	}
+	// A look at the host that is out shows nothing when it comes back.
+	m.follow.mu.Lock()
+	if m.follow.left == nil {
+		m.follow.left = map[string]int{}
+	}
+	m.follow.left[name]++
+	m.follow.mu.Unlock()
 	for _, h := range l.mirrors {
-		h.link.Disconnect()
+		// Closing the session detaches the mirror, which closes its link.
+		h.mirror.mx.KillSession(h.mirrorSession())
 	}
 	if h := l.keeper; h != nil {
 		h.link.Disconnect()
@@ -388,6 +398,12 @@ func (m *Manager) Disconnect(name string) error {
 	return nil
 }
 
+// resume starts a link the user's enter key started again, and with it every other link there is to its host.
+func (m *Manager) resume(l *link.Link, name string) {
+	l.Connect()
+	m.connectLinks(name)
+}
+
 // connectLinks starts each link there is to a host, or starts it again at once. The keeper, the links of the
 // programs script keeps, and the mirrors. It reports whether the host has a keeper.
 func (m *Manager) connectLinks(name string) bool {
@@ -396,7 +412,7 @@ func (m *Manager) connectLinks(name string) bool {
 		return false
 	}
 	for _, h := range l.mirrors {
-		h.link.Connect()
+		h.connect()
 	}
 	if h := l.keeper; h != nil {
 		h.link.Connect()

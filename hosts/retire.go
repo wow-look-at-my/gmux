@@ -10,9 +10,10 @@ import (
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
-// idle reports a keeper with no program, no end to deliver and no orphan. The caller holds the host's lock.
+// idle reports a keeper with no program, no end to deliver, no orphan and no mirror on its connection. The caller
+// holds the host's lock.
 func (h *host) idle() bool {
-	return h.mirror == nil && len(h.remotes) == 0 && len(h.kills) == 0 && len(h.orphans) == 0
+	return h.mirror == nil && len(h.remotes) == 0 && len(h.kills) == 0 && len(h.orphans) == 0 && len(h.riders) == 0
 }
 
 // retireIfIdle takes the keeper of a host away once it keeps nothing.

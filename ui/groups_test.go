@@ -111,6 +111,8 @@ func TestTheGroupRowDrawsTheHostOnScreenAsTheWindowRowDrawsTheWindowOnScreen(t *
 	assert.Equal(t, active, style(idSession), "the cell of the host on screen has the look of the tab on screen")
 	assert.Equal(t, other, text(web), "the cell of another host has the look of another tab")
 
+	// The shell's prompt is on screen first. Output that comes with the session out of sight marks its cell.
+	r.eventually(func() bool { return strings.TrimSpace(strings.Join(r.window(), "")) != "" }, "the shell never wrote its prompt")
 	r.clickOn(web)
 	assert.Equal(t, active, style(idSession), "the host shown now has the look of the tab on screen")
 	assert.Equal(t, other, text(groupPrefix+strconv.Itoa(r.session.ID)), "and the host left has the look of another tab")

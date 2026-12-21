@@ -28,7 +28,7 @@ var menuFor = map[string]string{
 	"server kill":     "Stop gmux",
 	"server shield":   "Shield gmux…",
 	"session attach":  "Session, and Session › a session @host for a session of a host",
-	"session kill":    "Session › End this session, and Disconnect for a session of a host",
+	"session kill":    "Session › End this session",
 	"session list":    "Session, with the sessions of each host that is up",
 	"session mirror":  "Session › a session @host",
 	"session new":     "Session › New session, and Hosts › a host › New session on",

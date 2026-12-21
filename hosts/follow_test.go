@@ -132,6 +132,43 @@ func TestALookNobodyAskedForGivesWayToASignIn(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins())
 }
 
+func TestALookThatWasOutWhileTheUserDisconnectedShowsNothing(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	m := newMux(t, manager)
+	cfg, err := manager.find("t")
+	require.NoError(t, err)
+	// The look waits behind a sign-in, so the test can disconnect the host before the host answers it.
+	leave := manager.gate(cfg).Enter(context.Background())
+	require.NotNil(t, leave)
+	_, err = manager.Mirror(m, "t", "work")
+	require.NoError(t, err)
+
+	done := make(chan int, 1)
+	go func() {
+		made, err := manager.Follow(m, "t")
+		assert.NoError(t, err)
+		done <- len(made)
+	}()
+	select {
+	case <-done:
+		t.Fatal("the look did not wait for the sign-in")
+	case <-time.After(300 * time.Millisecond):
+	}
+	require.NoError(t, manager.Disconnect("t"))
+	require.True(t, m.Empty())
+	leave()
+	select {
+	case made := <-done:
+		assert.Zero(t, made, "the look showed a session of a host the user had left")
+	case <-time.After(wait):
+		t.Fatal("the look never ran after the sign-in")
+	}
+	assert.True(t, m.Empty())
+}
+
 func TestALookTheUserAskedForWaitsForASignInToo(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])

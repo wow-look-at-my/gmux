@@ -82,6 +82,20 @@ type host struct {
 	retired bool
 	// released is set once this server let a program go and left it running on the host.
 	released bool
+	// riders are the mirrors that ride the connection of this keeper, or wait for it.
+	riders []*host
+	// channels are the streams of the riders on the connection there is now, by channel.
+	channels    map[int]*stream
+	nextChannel int
+	// carrying is set while the try that runs now started the line of a keeper that only carries mirrors.
+	carrying bool
+	// carrier is the keeper whose connection this mirror rides or waits for, and riding the channel it has now.
+	carrier *host
+	riding  *ride
+	// solo is set on a mirror that has a link of its own for good, and gone on a mirror that closed.
+	solo, gone bool
+	// everUp is set once a channel of this mirror was up.
+	everUp bool
 
 	wake chan struct{}
 	stop chan struct{}
@@ -93,6 +107,7 @@ func newHost(m *Manager, cfg Host) *host {
 	h.link = link.New(link.Options{
 		Name: cfg.Name, Transport: cfg.Transport(), Driver: h, Notify: h.changed, Wake: h.drew,
 		Retry: m.o.Retry, Patience: m.o.Patience, Gate: m.gate(cfg),
+		Resume: func() { m.resume(h.link, cfg.Name) },
 	})
 	h.state = h.link.State()
 	go h.tell()
@@ -115,7 +130,13 @@ func (h *host) Command() []string {
 		}
 		h.mu.Lock()
 		skip := h.skip
+		// A keeper with nothing to keep is there for its mirrors, and starts nothing on the host.
+		h.carrying = len(h.riders) > 0 && len(h.remotes) == 0 && len(h.kills) == 0
+		carrying := h.carrying
 		h.mu.Unlock()
+		if carrying {
+			return autoCarrier()
+		}
 		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip)
 	}
 	tmux := h.cfg.tmux()
@@ -150,7 +171,13 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	h.mu.Lock()
+	riding := h.riding != nil
+	h.mu.Unlock()
 	c := tmuxctl.New(notes{h: h})
+	if riding {
+		c = tmuxctl.NewChannel(notes{h: h})
+	}
 	var (
 		mu     sync.Mutex
 		reason error
@@ -173,7 +200,7 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	h.dropped(c)
 	h.mu.Lock()
 	// A keeper that ended before it answered may be one this host cannot use. changed decides.
-	h.missed = h.cfg.auto() && h.mirror == nil && !h.spoke
+	h.missed = h.cfg.auto() && h.mirror == nil && !h.spoke && !h.carrying
 	h.mu.Unlock()
 	if h.mirror != nil {
 		h.mu.Lock()
@@ -188,8 +215,11 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	defer mu.Unlock()
 	switch {
 	case errors.Is(reason, errDrop):
-		// A connection that stopped answering is a network failure: no error, so the link starts it again.
-		h.stopMaster()
+		// A connection that stopped answering is a network failure: no error, so
+		// the link starts it again.
+		if !riding {
+			h.stopMaster()
+		}
 		return nil
 	case reason != nil:
 		return reason
@@ -232,8 +262,11 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		if h.mirror == nil {
 			h.anchor = session
 		}
+		// The connection that carries a channel compresses it.
+		riding := h.riding != nil
+		h.packed = h.packed || riding && h.client == c
 		h.mu.Unlock()
-		if gmux {
+		if gmux && !riding {
 			// The answer is where the stream changes, so the command goes before all the others.
 			_ = c.Pack(func(ok bool) {
 				if !ok {
@@ -302,12 +335,14 @@ func (h *host) dropped(c *tmuxctl.Client) {
 	}
 	h.client, h.ready, h.end, h.orphans = nil, false, nil, nil
 	h.byPane = map[int]*remote{}
+	h.closeStreams()
 	remotes := append([]*remote(nil), h.remotes...)
 	h.mu.Unlock()
 	for _, r := range remotes {
 		r.unbind()
 	}
 	h.poke()
+	h.carry()
 }
 
 // current is the connection there is now, ready or not.
@@ -400,5 +435,6 @@ func (h *host) byWindow(window string) *remote {
 // close stops the host for good.
 func (h *host) close() {
 	h.once.Do(func() { close(h.stop) })
+	h.leave()
 	h.link.Close()
 }

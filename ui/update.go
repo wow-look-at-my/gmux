@@ -351,8 +351,13 @@ func (c *Client) contextMenu(p *tml.Program, event tml.Event) {
 		if err == nil {
 			c.windowMenu(index, where)
 		}
-	case event.ID == "session":
-		c.sessionMenu(p, where)
+	case event.ID == idSession:
+		// The cell of another host is that host's, on screen as off screen.
+		if c.shownHost() != "" {
+			c.cellMenu(c.session, where)
+		} else {
+			c.sessionMenu(p, where)
+		}
 	case event.ID == idMore:
 		c.windowList(where)
 	case event.ID == idMainMenu:

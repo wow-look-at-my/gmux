@@ -73,6 +73,7 @@ func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
 	}
 	h.settle(c, owned)
 	h.poke()
+	h.carry()
 	for _, r := range fresh {
 		r.start(c, session)
 	}

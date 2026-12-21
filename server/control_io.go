@@ -45,7 +45,7 @@ func (c *control) tap(p *mux.Pane, fromStart bool) {
 		if c.paused[p.ID] || c.closed {
 			return
 		}
-		if c.queued > controlQueue {
+		if c.behind() {
 			c.paused[p.ID] = true
 			c.push("%pause " + id + "\n")
 			return
@@ -95,9 +95,16 @@ func (c *control) note(text string) {
 	c.push(text + "\n")
 }
 
-// push queues text for the writer. The caller holds the lock.
+// push queues text for the writer. The caller holds the lock. The text of a channel goes into the queue of the
+// client that carries it, so one stream holds all of them.
 func (c *control) push(text string) {
 	if c.closed {
+		return
+	}
+	if p := c.parent; p != nil {
+		p.mu.Lock()
+		p.push(tmuxctl.PackChannel(c.channel, text) + "\n")
+		p.mu.Unlock()
 		return
 	}
 	c.queue = append(c.queue, []byte(text))
@@ -173,13 +180,22 @@ func (c *control) close() {
 		c.mu.Unlock()
 		return
 	}
-	c.queue = append(c.queue, []byte("%exit\n"))
+	c.push("%exit\n")
 	c.closed = true
 	taps := c.taps
 	c.taps = map[int]func(){}
+	subs := c.subs
+	c.subs = nil
 	c.mu.Unlock()
 	for _, stop := range taps {
 		stop()
+	}
+	if c.parent != nil {
+		c.leave()
+		return
+	}
+	for _, sub := range subs {
+		sub.close()
 	}
 	select {
 	case c.signal <- struct{}{}:
