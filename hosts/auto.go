@@ -143,12 +143,15 @@ func keeperBin(session string) string {
 		` 2>/dev/null; then L=default; else L=` + keeperSocket + `; k=$(tmuxbin "$L"); if [ -n "$k" ]; then t=$k; fi; fi; `
 }
 
-// autoMirror attaches to a session of a host: the session of that name in its gmux, else the one in its tmux.
+// autoMirror attaches to a session of a host: the session of that name in its gmux, else the one its tmux holds.
+// A host with a gmux that neither holds the session asks its gmux, which says why it shows none. tmux answers
+// only for a host with no gmux.
 func autoMirror(target string) []string {
-	return sh(gmuxBin() + gmuxNamesFunc + `if [ -n "$g" ] && names | grep -Fxq -- ` + shQuote(target) +
-		`; then exec "$g" server control --attach ` + shQuote(target) + `; fi; ` +
-		`if [ -n "$g" ]; then w="the gmux of the host lists no session "` + shQuote(target) +
-		`; else w="no gmux was found on the host"; fi; ` + tmuxBin() + needTmux +
+	attach := `exec "$g" server control --attach ` + shQuote(target) + `; `
+	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() +
+		`if [ -n "$g" ]; then if names | grep -Fxq -- ` + shQuote(target) + `; then ` + attach + `fi; ` +
+		`if [ -n "$t" ] && "$t" has-session -t ` + shQuote("="+target) + ` 2>/dev/null; then :; else ` + attach + `fi; fi; ` +
+		`w="no gmux was found on the host"; ` + needTmux +
 		`exec "$t" -u -C attach-session -t ` + shQuote("="+target))
 }
 

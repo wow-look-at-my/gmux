@@ -57,6 +57,8 @@ type Options struct {
 	StopServer func(keepRemote bool)
 	// Shield is the command that has root keep the out-of-memory killer of Linux off the server.
 	Shield func() []string
+	// Risk says what can end the server and every session at once. It is empty when nothing can.
+	Risk func() string
 	// Light draws the bars for a terminal with a light background.
 	Light bool
 	// FixedTheme keeps the bars as Light says. Without it they follow the colour scheme the terminal reports.
@@ -133,6 +135,7 @@ type Client struct {
 	form       *hostForm
 	stopServer func(keepRemote bool)
 	shield     func() []string
+	risk       func() string
 	help       bool
 	note       string
 	// log is what the client said, the oldest first. The information row shows the last, and a click lists them.
@@ -165,7 +168,7 @@ type Client struct {
 func New(opts Options) (*Client, error) {
 	c := &Client{
 		mux: opts.Mux, session: opts.Session, id: opts.ID, stats: opts.Stats, prs: opts.PRs, hosts: opts.Hosts, now: opts.Now,
-		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer, shield: opts.Shield,
+		fixed: opts.FixedTheme, focus: true, stopServer: opts.StopServer, shield: opts.Shield, risk: opts.Risk,
 		// The program asks for these key reports as it takes the terminal.
 		out:  outer{keyboard: keys.Outer(0)},
 		pics: pictures{on: opts.Pictures},

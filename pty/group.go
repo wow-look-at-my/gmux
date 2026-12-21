@@ -1,6 +1,6 @@
-// group.go holds the control groups of Linux. A killer that takes a whole group, such as systemd-oomd, takes every
-// process of the group it picks. The server keeps to a group of its own. Each program of a pane starts in another,
-// so such a killer takes the pane with the build and leaves the server.
+// group.go holds the control groups of Linux. systemd-oomd ends every process of the group it picks, and it picks
+// only a group it has memory figures for. The server keeps to a group with no such figures, in a scope of its own.
+// The programs of its panes start in that group too.
 
 package pty
 
@@ -8,126 +8,224 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync/atomic"
 
 	"golang.org/x/sys/unix"
 )
 
 const (
-	// groupMount is where Linux shows the control groups.
-	groupMount = "/sys/fs/cgroup"
-	// serverGroup names the group of the server, and paneGroup starts the name of the group of a program of a pane.
+	// serverGroup names the group of the server and the programs of its panes.
 	serverGroup = "gmux-server"
-	paneGroup   = "gmux-pane-"
-	// avoidGroup marks a group systemd-oomd takes last.
-	avoidGroup = "user.oomd_avoid"
+	// omitGroup marks a group systemd-oomd passes over, where it reads the mark of a user.
+	omitGroup = "user.oomd_omit"
+	// rootGroup is the group that holds every other group. Nothing ends it whole.
+	rootGroup = "/"
 )
 
-// groups is the control group this process makes groups in. It is empty until OwnGroup says there is one.
-var groups struct {
-	dir  string
-	next atomic.Int64
+// machine is where the facts of a machine are read. A test has one of its own.
+type machine struct {
+	// proc is where Linux shows its processes, and mount where it shows the control groups.
+	proc, mount string
+	// booted is a directory only a machine that systemd runs has.
+	booted string
+	// linger has a file for each user whose systemd outlives the last sign-out.
+	linger string
 }
+
+var here = machine{proc: "/proc", mount: "/sys/fs/cgroup", booted: "/run/systemd/system", linger: "/var/lib/systemd/linger"}
 
 // ErrNoGroups is what OwnGroup reports on a system with no control groups, a Mac.
 var ErrNoGroups = errors.New("this system has no control groups")
 
-// OwnGroup finds the control group that is this process's alone, and moves this process into a group of its own
-// inside it. Each program Start runs from then on gets another group there. It returns the group. A process that
-// shares its group with others, or may not write to it, has none, and the error says which.
-func OwnGroup() (string, error) {
-	data, err := os.ReadFile("/proc/self/cgroup")
+// Standing is where a process stands with what ends a whole control group at once.
+type Standing struct {
+	// Group is the control group of the process, as the kernel names it. It is empty on a system with none.
+	Group string
+	// Risk says what can end the process with every process around it. It is empty when nothing can.
+	Risk string
+}
+
+// Free reports a process that no control group but the root one holds.
+func (s Standing) Free() bool { return s.Group == "" || s.Group == rootGroup }
+
+// Stand says where a process of this user stands.
+func Stand(pid int) Standing { return here.stand(strconv.Itoa(pid)) }
+
+// group reads the control group of a process. ok is false where the kernel names none.
+func (m machine) group(pid string) (path string, ok bool) {
+	data, err := os.ReadFile(filepath.Join(m.proc, pid, "cgroup"))
 	if err != nil {
-		return "", ErrNoGroups
+		return "", false
 	}
-	path := ""
 	for _, line := range strings.Split(string(data), "\n") {
-		// The line of the hierarchy that groups whole processes has no number of
-		// its own.
-		if rest, ok := strings.CutPrefix(line, "0::"); ok {
-			path = rest
+		// The line of the hierarchy that groups whole processes has no number of its own.
+		if rest, found := strings.CutPrefix(line, "0::"); found {
+			path, ok = rest, rest != ""
 		}
 	}
-	if path == "" || path == "/" {
-		return "", errors.New("this process is in no control group of its own")
-	}
-	// A machine that keeps the older hierarchies beside this shows it one
-	// directory down.
-	for _, mount := range []string{groupMount, filepath.Join(groupMount, "unified")} {
-		dir := filepath.Join(mount, path)
-		if _, err := os.Stat(filepath.Join(dir, "cgroup.procs")); err == nil {
-			return ownGroup(dir)
-		}
-	}
-	return "", fmt.Errorf("the control group %s of this process is not under %s", path, groupMount)
+	return path, ok
 }
 
-// ownGroup is OwnGroup for the directory of the group this process is in.
-func ownGroup(dir string) (string, error) {
-	if filepath.Base(dir) == serverGroup {
-		// A server that replaced its own program is in the group the server before it made.
-		groups.dir = filepath.Dir(dir)
-		return groups.dir, nil
+// top is the directory of the root group. A machine that keeps the older hierarchies beside this shows it one
+// directory down.
+func (m machine) top() (string, bool) {
+	for _, top := range []string{m.mount, filepath.Join(m.mount, "unified")} {
+		if _, err := os.Stat(filepath.Join(top, "cgroup.procs")); err == nil {
+			return top, true
+		}
 	}
-	procs, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
+	return "", false
+}
+
+// stand is Stand on a machine.
+func (m machine) stand(pid string) Standing {
+	path, ok := m.group(pid)
+	if !ok {
+		return Standing{}
+	}
+	st := Standing{Group: path}
+	top, ok := m.top()
+	// Only systemd ends a whole group: its oomd, and the stop of a unit.
+	if _, err := os.Stat(m.booted); err != nil || path == rootGroup || !ok {
+		return st
+	}
+	dir := filepath.Join(top, path)
+	// oomd picks a group with no group inside it, and needs its memory figures to rank it.
+	if _, err := os.Stat(filepath.Join(dir, "memory.current")); err == nil && !parent(dir) {
+		st.Risk = "systemd-oomd can end the control group " + path + " whole, and gmux with it"
+		return st
+	}
+	// oomd also picks a group whose processes the kernel ends together.
+	for d := dir; len(d) > len(top); d = filepath.Dir(d) {
+		if data, err := os.ReadFile(filepath.Join(d, "memory.oom.group")); err == nil && strings.TrimSpace(string(data)) == "1" {
+			st.Risk = "systemd-oomd can end the control group " + strings.TrimPrefix(d, top) + " whole, and gmux with it"
+			return st
+		}
+	}
+	if strings.Contains(path, "/user@") && !m.lingers() {
+		st.Risk = "systemd ends gmux when you sign out of this machine"
+	}
+	return st
+}
+
+// parent reports a group with a group inside it.
+func parent(dir string) bool {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
-		return "", err
+		return false
 	}
-	if strings.TrimSpace(string(procs)) != strconv.Itoa(os.Getpid()) {
-		return "", errors.New("other processes share the control group of this one")
-	}
-	server := filepath.Join(dir, serverGroup)
-	if err := os.Mkdir(server, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return "", err
-	}
-	if err := enter(server); err != nil {
-		return "", err
-	}
-	// Each group has a count of its memory only when the group above them asks for one. A killer ranks groups by it.
-	_ = os.WriteFile(filepath.Join(dir, "cgroup.subtree_control"), []byte("+memory"), 0)
-	_ = unix.Setxattr(server, avoidGroup, []byte("1"), 0)
-	groups.dir = dir
-	return dir, nil
-}
-
-// enter moves this process into a group.
-func enter(group string) error {
-	if err := os.WriteFile(filepath.Join(group, "cgroup.procs"), []byte(strconv.Itoa(os.Getpid())), 0); err != nil {
-		return fmt.Errorf("pty: enter the control group %s: %w", group, err)
-	}
-	return nil
-}
-
-// regroup moves this process into a new group for the program it starts next. A program starts in the group of
-// its parent, and so does all that it starts. The function it returns moves this process back. With no group of
-// its own this process stays where it is. The caller holds oomMu.
-func regroup() (back func()) {
-	dir := groups.dir
-	if dir == "" {
-		return func() {}
-	}
-	// A group with no process left in it goes. A group that still holds one stays.
-	if old, err := filepath.Glob(filepath.Join(dir, paneGroup+"*")); err == nil {
-		for _, group := range old {
-			_ = os.Remove(group)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			return true
 		}
 	}
-	// A server that replaced its own program counts from one again, so the number of the process is in the name.
-	name := paneGroup + strconv.Itoa(os.Getpid()) + "-" + strconv.FormatInt(groups.next.Add(1), 10)
-	pane := filepath.Join(dir, name)
-	if err := os.Mkdir(pane, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
-		return func() {}
+	return false
+}
+
+// lingers reports whether the systemd of this user outlives the last sign-out.
+func (m machine) lingers() bool {
+	who, err := user.Current()
+	if err != nil {
+		return false
 	}
-	if enter(pane) != nil {
-		_ = os.Remove(pane)
-		return func() {}
-	}
-	return func() {
-		// The server must not stay in the group of a pane, which a killer takes whole.
-		for try := 0; try < 100 && enter(filepath.Join(dir, serverGroup)) != nil; try++ {
+	_, err = os.Stat(filepath.Join(m.linger, who.Username))
+	return err == nil
+}
+
+// family is a process and every process that descends from it.
+func (m machine) family(pid int) []int {
+	children := map[int][]int{}
+	entries, _ := os.ReadDir(m.proc)
+	for _, entry := range entries {
+		child, err := strconv.Atoi(entry.Name())
+		if err != nil {
+			continue
+		}
+		data, err := os.ReadFile(filepath.Join(m.proc, entry.Name(), "stat"))
+		if err != nil {
+			continue
+		}
+		// The name of the program stands in brackets and can hold any text. The state and the parent come after.
+		i := strings.LastIndex(string(data), ") ")
+		if i < 0 {
+			continue
+		}
+		fields := strings.Fields(string(data)[i+2:])
+		if len(fields) < 2 {
+			continue
+		}
+		if parent, err := strconv.Atoi(fields[1]); err == nil {
+			children[parent] = append(children[parent], child)
 		}
 	}
+	all := []int{pid}
+	for i := 0; i < len(all); i++ {
+		all = append(all, children[all[i]]...)
+	}
+	return all
+}
+
+// Family is a process and every process that descends from it: a server, and the programs of its panes.
+func Family(pid int) []int { return here.family(pid) }
+
+// alone reports a group that holds this process and its family, and no other process.
+func (m machine) alone(dir string) bool {
+	data, err := os.ReadFile(filepath.Join(dir, "cgroup.procs"))
+	if err != nil {
+		return false
+	}
+	own := map[string]bool{}
+	for _, pid := range m.family(os.Getpid()) {
+		own[strconv.Itoa(pid)] = true
+	}
+	for _, pid := range strings.Fields(string(data)) {
+		if !own[pid] {
+			return false
+		}
+	}
+	return true
+}
+
+// OwnGroup puts this process where systemd-oomd picks no group.
+func OwnGroup() (Standing, error) { return here.ownGroup() }
+
+func (m machine) ownGroup() (Standing, error) {
+	self := strconv.Itoa(os.Getpid())
+	path, ok := m.group(self)
+	if !ok {
+		return Standing{}, ErrNoGroups
+	}
+	top, ok := m.top()
+	if _, err := os.Stat(m.booted); err != nil || path == rootGroup || !ok {
+		return m.stand(self), nil
+	}
+	dir := filepath.Join(top, path)
+	scope := filepath.Dir(dir)
+	// A server that replaced its own program is in the group the server before it made.
+	if filepath.Base(dir) != serverGroup {
+		if !m.alone(dir) {
+			if err := adopt(m, self, path); err != nil {
+				return m.stand(self), fmt.Errorf("the server shares the control group %s, and systemd gave it no scope of its own: %w", path, err)
+			}
+			path, _ = m.group(self)
+			dir = filepath.Join(top, path)
+		}
+		scope, dir = dir, filepath.Join(dir, serverGroup)
+		if err := os.Mkdir(dir, 0o755); err != nil && !errors.Is(err, os.ErrExist) {
+			return m.stand(self), err
+		}
+		if err := os.WriteFile(filepath.Join(dir, "cgroup.procs"), []byte(self), 0); err != nil {
+			return m.stand(self), fmt.Errorf("the server cannot enter the control group %s: %w", dir, err)
+		}
+	}
+	// A group has memory figures only while the group over it asks for them.
+	_ = os.WriteFile(filepath.Join(scope, "cgroup.subtree_control"), []byte("-memory"), 0)
+	_ = unix.Setxattr(dir, omitGroup, []byte("1"), 0)
+	if strings.Contains(path, "/user@") && !m.lingers() {
+		keepSystemd()
+	}
+	return m.stand(self), nil
 }

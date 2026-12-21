@@ -1,18 +1,48 @@
 #!/bin/sh
-# Root runs this through sudo for a user. It makes the out-of-memory killer never take one process of that user.
-# Usage: gmux-shield PID
-pid=$1
-case $pid in
-'' | *[!0-9]*)
-	echo "gmux-shield: name one process by its number" >&2
+# Root runs this through sudo for a user, with the processes of that user to shield.
+# gmux reads this line to learn what the helper can do.
+does=2
+if [ $# -eq 0 ]; then
+	echo "gmux-shield: name a process by its number" >&2
 	exit 2
-	;;
-esac
+fi
+for pid in "$@"; do
+	case $pid in
+	'' | *[!0-9]*)
+		echo "gmux-shield: name each process by its number" >&2
+		exit 2
+		;;
+	esac
+done
 # sudo says who asked. Root that runs this itself may name any process.
 asker=${SUDO_UID:-0}
-owner=$(stat -c %u "/proc/$pid") || exit 3
+first=$1
+owner=$(stat -c %u "/proc/$first") || exit 3
 if [ "$asker" != 0 ] && [ "$owner" != "$asker" ]; then
-	echo "gmux-shield: process $pid is not yours" >&2
+	echo "gmux-shield: process $first is not yours" >&2
 	exit 3
 fi
-echo -1000 >"/proc/$pid/oom_score_adj"
+echo -1000 >"/proc/$first/oom_score_adj" || exit 4
+# A machine that keeps the older hierarchies beside the one of whole processes shows it one directory down.
+root=
+for dir in /sys/fs/cgroup /sys/fs/cgroup/unified; do
+	if [ -z "$root" ] && [ -f "$dir/cgroup.procs" ]; then
+		root=$dir
+	fi
+done
+if [ -z "$root" ]; then
+	exit 0
+fi
+status=0
+for pid in "$@"; do
+	# A program a pane started can end meanwhile, and one it runs as another user is not the asker's to move.
+	owner=$(stat -c %u "/proc/$pid" 2>/dev/null) || continue
+	if [ "$asker" != 0 ] && [ "$owner" != "$asker" ]; then
+		continue
+	fi
+	if ! echo "$pid" >"$root/cgroup.procs" && [ "$pid" = "$first" ]; then
+		echo "gmux-shield: process $first stays in its control group" >&2
+		status=5
+	fi
+done
+exit $status

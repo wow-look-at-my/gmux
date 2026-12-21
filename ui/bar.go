@@ -84,7 +84,24 @@ const (
 	idMainMenu  = "main-menu"
 	idZoom      = "zoom"
 	idDetach    = "detach"
+	idRisk      = "risk"
 )
+
+// riskChip is the cell that warns while something can end the server and every session at once. A click runs the
+// command that ends the risk.
+func (c *Client) riskChip() (chip, bool) {
+	if c.risk == nil {
+		return chip{}, false
+	}
+	risk := c.risk()
+	if risk == "" {
+		return chip{}, false
+	}
+	return chip{
+		id: idRisk, action: "shield", label: "⚠", look: "chip.risk",
+		tip: "At risk: " + risk + ". Run nothing you care about in gmux until `gmux server shield` ran one time on this machine. Click to run it",
+	}, true
+}
 
 // newWindow is the cell after the last tab.
 var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "New window"}
@@ -94,6 +111,9 @@ var newWindow = chip{id: idNewWindow, action: "new-window", label: "+", tip: "Ne
 // when the window has more than one pane.
 func (c *Client) buttons(info mux.SessionInfo) []chip {
 	var cells []chip
+	if risk, ok := c.riskChip(); ok {
+		cells = append(cells, risk)
+	}
 	if next, ok := c.autoNextChip(); ok {
 		cells = append(cells, next)
 	}

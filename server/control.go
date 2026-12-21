@@ -61,7 +61,7 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	if target != "" {
 		found, err := s.mux.Find(target)
 		if err == nil && found.Name != target {
-			err = fmt.Errorf("no session named %q", target)
+			err = fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
 		}
 		if err != nil {
 			_ = WriteMessage(conn, Response{Error: err.Error()})

@@ -11,11 +11,13 @@ import (
 // executable is the path of this program. A test replaces it.
 var executable = os.Executable
 
-// shield is the command that has root tell the kernel never to take this server: `gmux server shield` in a
-// window. This holds where sudo can ask for the password. It is nil on a system with no such killer, and once
-// the killer passes this server over.
+// risk says what can end this server and all its sessions at once, for the cell that warns of it.
+func (s *Server) risk() string { return pty.Stand(os.Getpid()).Risk }
+
+// shield is the command that has root keep off what ends this server: `gmux server shield` in a window. This holds
+// where sudo can ask for the password. It is nil on a system with no such killer, and once nothing ends the server.
 func (s *Server) shield() []string {
-	if _, shielded, ok := pty.Score(); !ok || shielded {
+	if _, passed, ok := pty.Score(); !ok || passed && pty.Stand(os.Getpid()).Free() {
 		return nil
 	}
 	exe, err := executable()
