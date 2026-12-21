@@ -289,7 +289,9 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 			c.mux.KillSession(ending)
 		}
 	case "shield":
-		if c.shield != nil {
+		if arg != "" && c.hosts != nil {
+			c.shieldHost(p, arg)
+		} else if c.shield != nil {
 			if command := c.shield(); command != nil {
 				c.report(p, c.mux.NewWindow(c.session, mux.Spawn{Command: command, Host: mux.LocalHost}))
 			}

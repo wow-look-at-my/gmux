@@ -80,7 +80,7 @@ func (c *control) answerMirror(cmd tmuxctl.Cmd) ([]string, error) {
 		if len(args) == 0 {
 			return nil, nil
 		}
-		vars := map[string]string{"version": ControlVersion, "session_id": "$" + strconv.Itoa(s.ID)}
+		vars := c.s.standing(map[string]string{"version": ControlVersion, "session_id": "$" + strconv.Itoa(s.ID)})
 		return []string{expand(args[0], vars)}, nil
 	case "refresh-client":
 		if size := flags["C"]; size != "" {
