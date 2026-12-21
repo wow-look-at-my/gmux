@@ -5,6 +5,7 @@ package cli
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"os"
 
@@ -26,6 +27,10 @@ var controlServerCmd = &cobra.Command{
 			}
 		}
 		conn, err := server.Dial(socket())
+		if controlAttach != "" && errors.Is(err, server.ErrNoServer) {
+			// The far side reads this as the reason it shows no session. A server that ended took the session with it.
+			return fmt.Errorf("the gmux server that held the session %q is gone: no gmux server runs on this host", controlAttach)
+		}
 		if err != nil {
 			return err
 		}

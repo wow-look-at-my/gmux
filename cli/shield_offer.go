@@ -7,9 +7,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 
 	"github.com/spf13/cobra"
-	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
@@ -39,22 +39,23 @@ func offerShield(cmd *cobra.Command) {
 	if os.Getenv(ShieldEnv) == "off" || shieldInstalled() || !atTerminal() || !rootInReach() {
 		return
 	}
-	if _, score, err := serverScore(); err != nil || score == pty.Floor {
+	if pid, score, err := serverScore(); err != nil || shielded(pid, score) {
 		return
 	}
-	asked := askedPath()
-	if _, err := os.Stat(asked); err == nil {
+	// The file names the helper the user was asked about. A helper that does more is a new question.
+	asked, about := askedPath(), strconv.Itoa(shieldMoves)
+	if data, err := os.ReadFile(asked); err == nil && string(data) == about {
 		return
 	}
 	out := cmd.ErrOrStderr()
 	if err := os.MkdirAll(filepath.Dir(asked), 0o700); err != nil {
 		return
 	}
-	if err := os.WriteFile(asked, nil, 0o600); err != nil {
+	if err := os.WriteFile(asked, []byte(about), 0o600); err != nil {
 		// With no record the next attach asks again, so this does not ask.
 		return
 	}
-	fmt.Fprintln(out, "gmux: root is asked one time, so that Linux's out-of-memory killer never takes the server.")
+	fmt.Fprintln(out, "gmux: root is asked one time, so that nothing on Linux ends the server and all its sessions at once.")
 	fmt.Fprintln(out, "gmux: `gmux server shield --remove` takes that back.")
 	if err := shieldServer(out, true); err != nil {
 		fmt.Fprintf(out, "gmux: the server stays as it was: %v\ngmux: `gmux server shield` asks again.\n", err)

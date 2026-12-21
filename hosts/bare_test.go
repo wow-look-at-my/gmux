@@ -63,8 +63,34 @@ func barePath(t *testing.T, programs map[string]string, without ...string) strin
 func bareManager(t *testing.T, path string) *Manager {
 	t.Helper()
 	m := autoManager(t, path)
+	// This runs after the server of the test is over, and before the directories of the test go.
+	t.Cleanup(endKept)
 	t.Cleanup(func() { m.Shutdown(time.Second) })
 	return m
+}
+
+// endKept ends each program the host of a test still keeps. A host keeps a program past the end of its server.
+// The holder of one writes into the directory of the test while that directory is taken away.
+func endKept() {
+	var pids []int
+	for _, name := range []string{"holder", "spid", "pid", "feed"} {
+		files, _ := filepath.Glob(filepath.Join(os.Getenv("TMPDIR"), "gmux-"+strconv.Itoa(os.Getuid()), "kept", "*", "*", name))
+		for _, file := range files {
+			said, _ := os.ReadFile(file)
+			if pid, err := strconv.Atoi(strings.TrimSpace(string(said))); err == nil && pid > 1 {
+				pids = append(pids, pid)
+				// The holder leads a group of its own, and what it started is in that group.
+				_ = syscall.Kill(-pid, syscall.SIGKILL)
+				_ = syscall.Kill(pid, syscall.SIGKILL)
+			}
+		}
+	}
+	deadline := time.Now().Add(wait)
+	for _, pid := range pids {
+		for syscall.Kill(pid, 0) == nil && time.Now().Before(deadline) {
+			time.Sleep(tick)
+		}
+	}
 }
 
 // sameHost is a second manager for the host of bareManager, as a later server of the same name sees it.

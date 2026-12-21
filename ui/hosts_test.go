@@ -30,9 +30,18 @@ type fakeHosts struct {
 	// up is the hosts whose link is up, and asked the hosts that were asked for their sessions.
 	up    []string
 	asked []string
+	// risks are the hosts whose gmux said that something can end it, and commands what each program started with.
+	risks    []hosts.Risk
+	commands [][]string
 	// shown is the mirrors made for each host, and disconnected the hosts that were disconnected.
 	shown        map[string][]fakeMirror
 	disconnected []string
+}
+
+func (f *fakeHosts) Risks() []hosts.Risk {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.risks
 }
 
 func (f *fakeHosts) Up() []string {
@@ -71,11 +80,12 @@ func (f *fakeHosts) Forget(name string) error {
 	return nil
 }
 
-func (f *fakeHosts) Spawn(host string, _ mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
+func (f *fakeHosts) Spawn(host string, spawn mux.RemoteSpawn, sink mux.Sink) (mux.Backend, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	r := &fakeRemote{host: host, sink: sink, done: make(chan struct{})}
 	f.spawned = append(f.spawned, host)
+	f.commands = append(f.commands, spawn.Command)
 	f.remotes = append(f.remotes, r)
 	return r, nil
 }

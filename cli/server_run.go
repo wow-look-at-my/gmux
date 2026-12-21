@@ -53,25 +53,34 @@ var serverRunCmd = &cobra.Command{
 		}
 		logger.Printf("listening on %s", path)
 		shield(logger.Printf)
-		if group, err := pty.OwnGroup(); err == nil {
-			logger.Printf("the server and each pane have a control group of their own in %s", group)
-		} else if !errors.Is(err, pty.ErrNoGroups) {
-			// A system with no control groups, a Mac, has no such killer.
-			logger.Printf("a killer that takes a whole control group takes the server with the panes: %v", err)
-		}
 		return srv.Serve()
 	},
 }
 
-// shield asks the out-of-memory killer of the host to pass the server over, and says in the log what it got.
+// shield keeps what ends many processes at once off the server, and says in the log where the server stands. The
+// out-of-memory killer of the kernel is one. systemd is the other: its oomd and the stop of a unit end a whole
+// control group.
 func shield(logf func(string, ...any)) {
-	score, shielded, ok := pty.Shield()
-	switch {
-	case !ok:
-	case shielded, shieldSelf():
+	_, passed, scored := pty.Shield()
+	if scored && (!passed || !pty.Stand(os.Getpid()).Free()) {
+		// Root does both at once: the score, and the move out of every control group.
+		shieldSelf()
+	}
+	if score, passed, ok := pty.Score(); ok && passed {
 		logf("the out-of-memory killer passes this server over")
-	default:
+	} else if ok {
 		logf("the out-of-memory killer counts this server at %d, and takes the programs of its panes first. gmux server shield makes it pass this server and every later one over", score)
+	}
+	st, err := pty.OwnGroup()
+	switch {
+	case errors.Is(err, pty.ErrNoGroups):
+		// A system with no control groups, a Mac, has nothing that ends one.
+	case st.Risk != "":
+		logf("error: %s. gmux server shield ends that, one time for this machine (%v)", st.Risk, err)
+	case st.Free():
+		logf("no control group holds this server and its panes")
+	default:
+		logf("this server and its panes are in the control group %s, which systemd-oomd does not pick", st.Group)
 	}
 }
 

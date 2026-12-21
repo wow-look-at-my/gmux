@@ -200,11 +200,11 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 The binary is one portable executable. The tests run on Linux and on a Mac. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
 
-On Linux, a machine that runs out of memory ends the programs in the panes before the server. The server asks the kernel to pass it over, and marks each program it starts as the one to take first. `gmux server shield` goes further. It runs sudo one time, installs a small helper of root with a sudo rule for you, and the kernel then never takes the server. Every server you start later shields itself through the helper and asks nothing. `--once` installs nothing, and `--remove` takes the helper away.
+On Linux, things can end the server and every session at once. This is the out-of-memory killer of the kernel, and systemd-oomd, which ends a whole control group. `gmux server shield` keeps both off. It runs sudo one time and installs a small helper of root with a sudo rule for you. The kernel then never takes the server. The server and its panes also move out of every control group, so systemd-oomd and a sign-out end none of them.
 
-You rarely run it yourself. The Debian package installs the helper for every user. On any other install, the first attach from a terminal asks for the sudo password one time. `GMUX_SHIELD=off` keeps an attach from asking.
+You run it one time for a machine. Every server you start later shields itself through the helper and asks nothing, and so does every gmux you install later. `--once` installs nothing, and `--remove` takes the helper away. The Debian package installs the helper for every user. On any other install, the first attach from a terminal asks for the sudo password one time. `GMUX_SHIELD=off` keeps an attach from asking.
 
-While the server needs it, the main menu has the line "Shield gmux…", which runs the command in a new window.
+With no helper the server still keeps to a control group of its own that systemd-oomd does not pick, where systemd gives it one. While something can still end the server with everything around it, the first row shows a black `⚠` on yellow. Its tooltip says what the risk is. A click runs the command in a new window, and so does "Shield gmux…" in the main menu.
 
 Some killers take a whole control group and not one process: systemd-oomd does. Where systemd gives the server a scope of its own, the server keeps to a control group of its own. The server starts each pane in another. Such a killer then takes the pane with the build. The server stays. The log of the server says whether it has that.
 

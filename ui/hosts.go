@@ -36,6 +36,8 @@ type Hosts interface {
 	Put(h hosts.Host) error
 	// Forget takes a host out of the hosts the user named. Its programs keep running there.
 	Forget(name string) error
+	// Risks are the hosts whose gmux server something can end with all its sessions.
+	Risks() []hosts.Risk
 }
 
 // idHost is the id of the host cell on the information row.
