@@ -3,11 +3,11 @@
 	<Color name="bar" for="the surface of the two bars" light="#e6e9ef" dark="#1f2335"/>
 	<Color name="barText" for="text on a bar and in a menu" light="#4c4f69" dark="#a9b1d6"/>
 	<Color name="dim" for="a label the eye can pass over, and a pull request that was closed" light="#8c8fa1" dark="#565f89"/>
-	<Color name="accent" for="the tab of the window on screen, the marked item of a menu, the CPU graph, and a pull request that was merged" light="#1e66f5" dark="#7aa2f7"/>
+	<Color name="accent" for="the tab of the window on screen, the cell of the host on screen, the marked item of a menu, the CPU graph, and a pull request that was merged" light="#1e66f5" dark="#7aa2f7"/>
 	<Color name="accentText" for="text on a surface filled with the accent, the session chip or the mode chip" light="#eff1f5" dark="#15161e"/>
 	<Color name="hover" for="the bar element under the pointer" light="#ccd0da" dark="#3b4261"/>
 	<Color name="alert" for="a window, a session or a host that rang or holds a program that stopped, the cell that counts them, a close button under the pointer, a command that failed, and a pull request whose checks failed" light="#d20f39" dark="#f7768e"/>
-	<Color name="good" for="the cell of each session on the group row, a note that something worked, a command that did, and a pull request whose checks passed" light="#40a02b" dark="#9ece6a"/>
+	<Color name="good" for="a note that something worked, a command that did, and a pull request whose checks passed" light="#40a02b" dark="#9ece6a"/>
 	<Color name="warm" for="a window, a session or a host with new output or a program that works, a tab that is dragged, the mode chip, and a pull request whose checks run" light="#df8e1d" dark="#e0af68"/>
 	<Color name="risk" for="the surface of the cell that warns that something can end the server and every session at once" light="#ffcc00" dark="#ffcc00"/>
 	<Color name="riskText" for="the mark on the cell that warns that something can end the server and every session at once" light="#000000" dark="#000000"/>
@@ -46,8 +46,9 @@
 
 	<Style name="chip" padding="0 1"/>
 	<Style name="chip.hover" extends="chip" bg="{theme.hover}"/>
-	<Style name="chip.session" extends="chip" bg="{theme.good}" fg="{theme.accentText}" bold="true"/>
-	<Style name="chip.group" extends="chip" fg="{theme.good}" bold="true"/>
+	<!-- The cells of the group row take the look of the tabs under it: the host on screen in the accent. -->
+	<Style name="chip.session" extends="chip" bg="{theme.accent}" fg="{theme.accentText}" bold="true"/>
+	<Style name="chip.group" extends="chip"/>
 	<Style name="chip.group.hover" extends="chip.group" bg="{theme.hover}"/>
 	<!-- A session or a host that rang for the user, and one with new output. -->
 	<Style name="chip.group.alert" extends="chip" fg="{theme.alert}" bold="true"/>
