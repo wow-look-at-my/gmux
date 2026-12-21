@@ -23,6 +23,9 @@ import (
 // helperEnv names the helper of root for a test binary that stands in for gmux.
 const helperEnv = "GMUX_TEST_SHIELD_HELPER"
 
+// gmuxEnv is set for a test binary that stands in for gmux with every command, where no gmux is built yet.
+const gmuxEnv = "GMUX_TEST_AS_GMUX"
+
 // rootEnv is "none" for a test binary that stands in for a gmux with no root to ask, on a machine where it is root.
 const rootEnv = "GMUX_TEST_ROOT"
 
@@ -33,7 +36,7 @@ func TestMain(m *testing.M) {
 		// A server checks that the program it upgrades to starts.
 		os.Exit(0)
 	}
-	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" {
+	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" || os.Getenv(gmuxEnv) != "" {
 		if helper := os.Getenv(helperEnv); helper != "" {
 			shieldHelper = helper
 		}
@@ -290,7 +293,8 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 	if exempt {
 		assert.True(t, pty.Stand(srv.Process.Pid).Free(), "root moved the server out of every control group")
 	}
-	pane := "300\n"
+	// The panes of a server that is never taken are ordinary programs. Any other server offers its panes first.
+	pane := "0\n"
 	if started != "-1000" {
 
 		now, err := strconv.Atoi(started)
@@ -301,6 +305,30 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 		data, _ := os.ReadFile(wrote)
 		return string(data) == pane
 	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane never had the score %q", pane)
+
+	// A program that is no program of a pane never takes the score that is never taken. The tmux of a host is one.
+	script, err := os.ReadFile("testdata/faketmux.sh")
+	require.NoError(t, err)
+	fake, linkScore := filepath.Join(dir, "faketmux"), filepath.Join(dir, "link-score")
+	require.NoError(t, os.WriteFile(fake, script, 0o755))
+	t.Setenv(hosts.FileEnv, filepath.Join(dir, "hosts.json"))
+	var said bytes.Buffer
+	require.Equal(t, 0, Execute([]string{"-S", socket, "host", "add", "far", "--local", "--tmux", fake}, &said, &said),
+		said.String())
+	_, _ = server.Ask(socket, server.Request{Op: server.OpConnect, Target: "far"})
+	other := started
+	if started == "-1000" {
+		other = "0"
+	}
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(linkScore)
+		return len(data) > 0
+	}, ttytest.Wait, 20*time.Millisecond, "the server never started the tmux of the host")
+	scores, err := os.ReadFile(linkScore)
+	require.NoError(t, err)
+	for _, score := range strings.Fields(string(scores)) {
+		assert.Equal(t, other, score, "a program of the server that is no program of a pane has this score")
+	}
 
 	// The command agrees with the kernel about the same server.
 	rootNeverAsks(t)

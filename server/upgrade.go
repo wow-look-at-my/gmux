@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/ui"
 	"golang.org/x/sys/unix"
 )
@@ -55,7 +56,7 @@ func checkUpgrade(exe string) error {
 		return errors.New("name the gmux to run")
 	}
 	argv := viaShell(exe, "--help")
-	if out, err := exec.Command(argv[0], argv[1:]...).CombinedOutput(); err != nil {
+	if out, err := pty.Combined(exec.Command(argv[0], argv[1:]...)); err != nil {
 		return fmt.Errorf("%s does not start: %v: %s", exe, err, out)
 	}
 	return nil

@@ -37,7 +37,7 @@ func TestTheServerTakesTheLowestScoreTheSystemAllows(t *testing.T) {
 }
 
 func TestAProgramOfAPaneStandsAboveTheServer(t *testing.T) {
-	assert.Equal(t, 300, offered(-1000), "a server that is never taken still offers its programs")
+	assert.Equal(t, 0, offered(-1000), "a server that is never taken offers no program: its panes are ordinary programs")
 	assert.Equal(t, 300, offered(0))
 	assert.Equal(t, 500, offered(200))
 	assert.Equal(t, 1000, offered(900), "no score is above the highest")

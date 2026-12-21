@@ -5,6 +5,8 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"syscall"
@@ -270,6 +272,75 @@ func TestAServerInTheGroupOfItsTerminalMovesToAScopeOfItsOwn(t *testing.T) {
 	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane never was in the group of the server")
 }
 
+// A server that reached no systemd shares the group of its terminal, with a program in a pane. It replaces its own
+// program, as an upgrade does, and systemd answers now. The server gets a scope of its own, and the program of
+// the pane is in the group of the server there.
+func TestAServerThatReplacesItselfTakesTheProgramOfItsPaneToItsScope(t *testing.T) {
+	t.Serial("the test puts a busctl that answers late before the one of the machine")
+	if !userSystemd(t) {
+		t.Skip("the systemd of this user gives no scope on this machine")
+	}
+	real, err := exec.LookPath("busctl")
+	require.NoError(t, err)
+	dir, err := os.MkdirTemp("", "gmux")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	bin := filepath.Join(dir, "bin")
+	require.NoError(t, os.Mkdir(bin, 0o755))
+	stub, err := os.ReadFile("testdata/busctl.sh")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "busctl"), stub, 0o755))
+
+	socket, logPath := filepath.Join(dir, "s.sock"), filepath.Join(dir, "log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	defer logFile.Close()
+	srv := exec.Command(os.Args[0], "server", "run", "--socket", socket, "--no-stats")
+	srv.Env = append(os.Environ(), PRsEnv+"=off", "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
+		rootEnv+"=none", "PATH="+bin+":"+os.Getenv("PATH"), "REAL_BUSCTL="+real)
+	srv.Stderr = logFile
+	require.NoError(t, srv.Start())
+	t.Cleanup(func() {
+		_ = srv.Process.Kill()
+		_, _ = srv.Process.Wait()
+	})
+	require.Eventually(t, func() bool {
+		_, err := server.Ask(socket, server.Request{Op: server.OpVersion})
+		return err == nil
+	}, ttytest.Wait, 20*time.Millisecond, "the server never answered")
+	shared := groupOf(t, os.Getpid())
+	require.Equal(t, shared, groupOf(t, srv.Process.Pid), "the server that reached no systemd stays in the group of its terminal")
+
+	// The program of the pane writes which process it is, and stays that process.
+	wrote := filepath.Join(dir, "pane")
+	_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: "work", Env: os.Environ(), Cols: 80, Rows: 24,
+		Command: []string{"/bin/sh", "-c", "echo $$ >" + wrote + ".new; mv " + wrote + ".new " + wrote + "; exec sleep 600"}})
+	require.NoError(t, err)
+	var pane int
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(wrote)
+		pane, _ = strconv.Atoi(strings.TrimSpace(string(data)))
+		return pane > 0
+	}, ttytest.Wait, 20*time.Millisecond, "the pane never had a program")
+	require.Equal(t, shared, groupOf(t, pane))
+
+	// systemd answers from now on, and the server replaces its own program.
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "allowed"), nil, 0o644))
+	_, err = server.Ask(socket, server.Request{Op: server.OpUpgrade, Exe: os.Args[0]})
+	require.NoError(t, err)
+	scope := regexp.MustCompile(`/gmux-[0-9]+-[0-9a-z]+\.scope/gmux-server$`)
+	moved := assert.Eventually(t, func() bool {
+		return scope.MatchString(groupOf(t, srv.Process.Pid))
+	}, ttytest.Wait, 20*time.Millisecond)
+	log, _ := os.ReadFile(logPath)
+	require.True(t, moved, "the next server has no scope of its own: %s", log)
+	assert.Eventually(t, func() bool {
+		return groupOf(t, pane) == groupOf(t, srv.Process.Pid)
+	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane is in %s, and the server in %s", groupOf(t, pane), groupOf(t, srv.Process.Pid))
+	_, err = os.Stat("/proc/" + strconv.Itoa(pane))
+	assert.NoError(t, err, "the program of the pane is the same process")
+}
+
 // userSystemd makes the systemd of this user reachable for the test, and reports whether it gives a scope. A
 // runner of the project has a root that keeps that systemd running, so a runner with none fails the test.
 func userSystemd(t *testing.T) bool {
@@ -277,6 +348,11 @@ func userSystemd(t *testing.T) bool {
 	// A machine that systemd runs, with a root that asks for no password, has all the test needs. It must work there.
 	init, _ := os.ReadFile("/proc/1/comm")
 	must := strings.TrimSpace(string(init)) == "systemd" && rooted("true")
+	// A Linux runner of the project is such a machine. A green run there is a run of the test, never a skip.
+	if runtime.GOOS == "linux" && os.Getenv("GITHUB_ACTIONS") == "true" {
+		require.True(t, must, "this runner cannot run the test: its first process is %q, and root with no password is %v",
+			strings.TrimSpace(string(init)), rooted("true"))
+	}
 	if _, err := exec.LookPath("systemd-run"); err != nil {
 		require.False(t, must, "systemd runs this machine, and it has no systemd-run: %v", err)
 		return false

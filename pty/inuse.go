@@ -18,7 +18,7 @@ func inUse() string {
 		// macOS has a device for each open terminal, and says its limit through sysctl.
 		open, _ := filepath.Glob("/dev/ttys[0-9]*")
 		used = strconv.Itoa(len(open))
-		out, _ := exec.Command("/usr/sbin/sysctl", "-n", "kern.tty.ptmx_max").Output()
+		out, _ := Output(exec.Command("/usr/sbin/sysctl", "-n", "kern.tty.ptmx_max"))
 		limit = strings.TrimSpace(string(out))
 	} else {
 		used, limit = read("/proc/sys/kernel/pty/nr"), read("/proc/sys/kernel/pty/max")

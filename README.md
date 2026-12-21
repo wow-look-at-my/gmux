@@ -200,7 +200,9 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 
 The binary is one portable executable. The tests run on Linux and on a Mac. Windows has no pseudo-terminals: the binary starts there and reports that it cannot open one.
 
-On Linux, things can end the server and every session at once. This is the out-of-memory killer of the kernel, and systemd-oomd, which ends a whole control group. `gmux server shield` keeps both off. It runs sudo one time and installs a small helper of root with a sudo rule for you. The kernel then never takes the server. The server and its panes also move out of every control group, so systemd-oomd and a sign-out end none of them.
+On Linux, things can end the server and every session at once. This is the out-of-memory killer of the kernel, and systemd-oomd, which ends a whole control group. `gmux server shield` keeps both off. It runs sudo one time and installs a small helper of root with a sudo rule for you. The kernel then never takes the server. A program in a pane is an ordinary program to it: no more likely to go than any other on the machine.
+
+The server and its panes also move out of every control group, so systemd-oomd and a sign-out end none of them.
 
 You run it one time for a machine. Every server you start later shields itself through the helper and asks nothing, and so does every gmux you install later. `--once` installs nothing, and `--remove` takes the helper away. The Debian package installs the helper for every user. On any other install, the first attach from a terminal asks for the sudo password one time. `GMUX_SHIELD=off` keeps an attach from asking.
 

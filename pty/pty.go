@@ -62,7 +62,7 @@ func Start(c Command) (*Pty, error) {
 	// Ctty names the child's descriptor, and standard input is the terminal there.
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 0}
 	// A program takes the score its parent has when it starts, so the score is there before its first instruction.
-	own := offer()
+	own := offer(offered)
 	err = cmd.Start()
 	own()
 	if err != nil {

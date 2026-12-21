@@ -62,7 +62,7 @@ var asRoot = func(ask bool, argv ...string) error {
 	if ask {
 		cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
 	}
-	return cmd.Run()
+	return pty.Run(cmd)
 }
 
 // userRule is a name sudo reads as one user.
@@ -156,6 +156,7 @@ func shieldServer(out io.Writer, install bool) error {
 		}
 	}
 	if !shielded(pid, score) {
+		before := score
 		set := []string{"sh", "-c", shieldScript, "gmux-shield"}
 		if shieldInstalled() {
 			set = []string{shieldHelper}
@@ -172,6 +173,8 @@ func shieldServer(out io.Writer, install bool) error {
 		if st := pty.Stand(pid); !st.Free() {
 			return errors.New("the server is still in the control group " + st.Group + ": this machine lets nobody move it out")
 		}
+		// The server stood before its panes no longer, so the programs it offered first are ordinary programs now.
+		pty.Ease(pty.Family(pid)[1:], before)
 	}
 	fmt.Fprintln(out, "the out-of-memory killer never takes the server now")
 	if pty.Stand(pid).Group != "" {
@@ -195,8 +198,8 @@ The command runs sudo one time, which can ask for your password. It installs a s
 /usr/local/libexec/gmux-shield, and a sudo rule that lets you run it with no password. It then shields the running
 server: the kernel never takes it, and it moves with the programs of its panes to the root control group, where
 systemd-oomd picks nothing and no sign-out ends it. Every server you start later shields itself through the helper,
-and asks nothing. A gmux you install later uses the same helper. The programs in the panes stay the first ones the
-killer of the kernel takes.
+and asks nothing. A gmux you install later uses the same helper. A program in a pane is an ordinary program to the
+killer of the kernel then: it stands before no other program of the machine, and after none.
 
 --once installs nothing and shields only the running server. --remove takes the helper and the rule away.
 --system is for the install of a package: run as root, it installs the helper with a rule for every user.
