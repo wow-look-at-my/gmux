@@ -6,6 +6,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -64,7 +65,14 @@ func TestTheOomdOfTheReleaseEndsTheGroupBesideTheServerAndNeverTheServer(t *test
 		require.FailNow(t, "systemd never ran the container", "%s", logs)
 	}
 
-	said, err := docker("exec", name, "sh", "/oomd.sh", strconv.Itoa(os.Getuid()))
+	// The test binary can hold the tests of several packages. It reads which it is from its environment.
+	run := []string{"exec"}
+	for _, pair := range os.Environ() {
+		if strings.HasPrefix(pair, "GO_TEST_UNIT") {
+			run = append(run, "-e", pair)
+		}
+	}
+	said, err := docker(append(run, name, "sh", "/oomd.sh", strconv.Itoa(os.Getuid()))...)
 	t.Logf("%s", said)
 	require.NoError(t, err, "%s", said)
 	assert.Contains(t, said, "release: Ubuntu 22.04", "the release of the report")
