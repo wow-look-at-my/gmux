@@ -3,9 +3,11 @@ package cli
 import (
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/client"
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/internal/ttytest"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
@@ -52,6 +55,64 @@ func scopeOfItsOwn(t *testing.T) string {
 	return ""
 }
 
+// inScope starts a command for a program that runs in a scope, as this user. Root moves the shell into the scope,
+// and the program takes the place of the shell, so nothing but the program is in the scope.
+func inScope(scope string) []string {
+	argv := []string{"sh", "-c", `echo $$ >"$1/cgroup.procs" && shift && exec "$@"`, "sh", scope}
+	if os.Getuid() != 0 {
+		argv = append([]string{"sudo", "-n"}, argv...)
+		argv = append(argv, "setpriv", "--reuid="+strconv.Itoa(os.Getuid()), "--regid="+strconv.Itoa(os.Getgid()), "--init-groups")
+	}
+	return argv
+}
+
+// The helper of root, run for real, takes a process and what it started out of their control group. No group but
+// the root one holds them then, and the kernel never takes the first.
+func TestTheHelperOfRootMovesAProcessAndItsFamilyOutOfTheirControlGroup(t *testing.T) {
+	scope := scopeOfItsOwn(t)
+	under := strings.TrimPrefix(strings.TrimPrefix(scope, "/sys/fs/cgroup/unified"), "/sys/fs/cgroup")
+	wrote := filepath.Join(t.TempDir(), "child")
+	parent := exec.Command(inScope(scope)[0], append(inScope(scope)[1:], "sh", "-c", `sleep 600 & echo $! >"$1"; wait`, "sh", wrote)...)
+	var pid, child int
+	require.NoError(t, parent.Start())
+	go parent.Wait()
+	// The processes leave the scope, so its end does not end them.
+	t.Cleanup(func() {
+		for _, moved := range []int{pid, child} {
+			if moved != 0 {
+				_ = syscall.Kill(moved, syscall.SIGKILL)
+			}
+		}
+	})
+	// Under sudo the process of the command is sudo, so the shell is found by the group it entered.
+	require.Eventually(t, func() bool {
+		procs, _ := os.ReadFile(filepath.Join(scope, "cgroup.procs"))
+		said, _ := os.ReadFile(wrote)
+		child, _ = strconv.Atoi(strings.TrimSpace(string(said)))
+		for _, member := range strings.Fields(string(procs)) {
+			if number, _ := strconv.Atoi(member); number != child {
+				pid = number
+			}
+		}
+		return pid != 0 && child != 0 && len(strings.Fields(string(procs))) == 2
+	}, ttytest.Wait, 20*time.Millisecond, "the shell and what it started never were in the scope")
+	require.Equal(t, under, groupOf(t, pid))
+	require.Equal(t, under, groupOf(t, child))
+
+	shield := append([]string{"sh", "-c", shieldScript, "gmux-shield"}, family(pid)...)
+	if os.Getuid() != 0 {
+		shield = append([]string{"sudo", "-n"}, shield...)
+	}
+	out, err := exec.Command(shield[0], shield[1:]...).CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	assert.Equal(t, "/", groupOf(t, pid), "no control group holds the process")
+	assert.Equal(t, "/", groupOf(t, child), "no control group holds what it started")
+	score, err := os.ReadFile(pty.ScoreFile(pid))
+	require.NoError(t, err)
+	assert.Equal(t, "-1000", strings.TrimSpace(string(score)))
+	assert.True(t, pty.Stand(pid).Free())
+}
+
 // groupOf is the control group of a process, as the kernel says it.
 func groupOf(t *testing.T, pid int) string {
 	t.Helper()
@@ -65,25 +126,56 @@ func groupOf(t *testing.T, pid int) string {
 	return ""
 }
 
-// A server alone in a scope, with a program in each of panes. A killer of a whole control group, such as
-// systemd-oomd, kills every process of the group it picks. It takes one pane, and the server and the other pane
-// stay.
-func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
+// figures is a group whose memory figures systemd-oomd can read. It ranks no group without them.
+func figures(dir string) []string {
+	for _, name := range []string{"memory.pressure", "memory.current", "memory.stat"} {
+		if _, err := os.ReadFile(filepath.Join(dir, name)); err != nil {
+			return nil
+		}
+	}
+	return []string{dir}
+}
+
+// oomdPicks walks the control groups in a directory as systemd-oomd does, and returns each group it can end. Such
+// a group has no group inside it, or is one the kernel ends together. A group whose mark it cannot read ends the
+// walk of the group over it.
+func oomdPicks(dir string) []string {
+	var inside []string
+	entries, _ := os.ReadDir(dir)
+	for _, entry := range entries {
+		if entry.IsDir() {
+			inside = append(inside, filepath.Join(dir, entry.Name()))
+		}
+	}
+	if len(inside) == 0 {
+		return figures(dir)
+	}
+	var picks []string
+	for _, group := range inside {
+		together, err := os.ReadFile(filepath.Join(group, "memory.oom.group"))
+		if err != nil {
+			return picks
+		}
+		if strings.TrimSpace(string(together)) == "1" {
+			picks = append(picks, figures(group)...)
+		} else {
+			picks = append(picks, oomdPicks(group)...)
+		}
+	}
+	return picks
+}
+
+// A server alone in a scope, with a program in each of panes. systemd-oomd ends every process of the group it
+// picks. It picks no group that holds the server or a pane, and it does pick a group beside them.
+func TestOomdPicksNoGroupThatHoldsTheServerOrAPane(t *testing.T) {
 	scope := scopeOfItsOwn(t)
 	dir, err := os.MkdirTemp("", "gmux")
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socket, logPath := filepath.Join(dir, "s.sock"), filepath.Join(dir, "log")
 
-	// Root moves the shell into the scope, and the server starts there as this user, alone: systemd-run does that.
-	start := `echo $$ >"$1/cgroup.procs" && shift && exec "$@"`
-	argv := []string{"sh", "-c", start, "sh", scope}
-	if os.Getuid() != 0 {
-		argv = append([]string{"sudo", "-n"}, argv...)
-		// The program takes the place of the shell, so nothing but the server is in the scope.
-		argv = append(argv, "setpriv", "--reuid="+strconv.Itoa(os.Getuid()), "--regid="+strconv.Itoa(os.Getgid()), "--init-groups")
-	}
-	argv = append(argv, "env", PRsEnv+"=off", "HOME="+dir, "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
+	// The server starts in the scope as this user, alone: systemd-run does that.
+	argv := append(inScope(scope), "env", PRsEnv+"=off", rootEnv+"=none", "HOME="+dir, "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
 		os.Args[0], "server", "run", "--socket", socket, "--no-stats")
 	logFile, err := os.Create(logPath)
 	require.NoError(t, err)
@@ -111,32 +203,69 @@ func TestAKillerOfAWholeGroupTakesOnePaneAndLeavesTheServer(t *testing.T) {
 			Command: []string{"/bin/sh", "-c", "sleep 600 & sleep 600 & wait"}})
 		require.NoError(t, err)
 	}
-	var panes []string
+	group := filepath.Join(scope, "gmux-server")
 	require.Eventually(t, func() bool {
-		panes, _ = filepath.Glob(filepath.Join(scope, "gmux-pane-*"))
-		if len(panes) != 2 {
-			return false
-		}
-		for _, pane := range panes {
-			// The shell and both programs it started at once.
-			procs, _ := os.ReadFile(filepath.Join(pane, "cgroup.procs"))
-			if len(strings.Fields(string(procs))) != 3 {
-				return false
-			}
-		}
-		return true
-	}, ttytest.Wait, 20*time.Millisecond, "each pane never had its three processes in a group of its own: %v", panes)
-	assert.Equal(t, under+"/gmux-server", groupOf(t, pid), "the server is in its own group between the starts")
+		// The server, and in each pane the shell and both programs it started at once.
+		procs, _ := os.ReadFile(filepath.Join(group, "cgroup.procs"))
+		return len(strings.Fields(string(procs))) == 7
+	}, ttytest.Wait, 20*time.Millisecond, "the programs of the panes never were in the group of the server")
+	assert.Empty(t, pty.Stand(pid).Risk, "nothing ends the group of the server whole")
 
-	// The kernel kills every process of the group, as it does for systemd-oomd.
-	require.NoError(t, os.WriteFile(filepath.Join(panes[0], "cgroup.kill"), []byte("1"), 0))
+	// A group beside the scope, as systemd makes one for a terminal: it has memory figures where the machine keeps any.
+	beside := scope + "-beside"
+	require.True(t, rooted(`mkdir "$1"`, beside))
+	t.Cleanup(func() { rooted(`rmdir "$1"`, beside) })
+	picks := oomdPicks(filepath.Dir(scope))
+	for _, pick := range picks {
+		assert.False(t, pick == scope || strings.HasPrefix(pick, scope+"/"), "oomd picks %s, which holds the server or a pane", pick)
+	}
+	if _, err := os.Stat(filepath.Join(beside, "memory.current")); err == nil {
+		assert.Contains(t, picks, beside, "oomd picks a group with memory figures and no group inside it")
+	}
+}
+
+// A server that a program started in the group of that program, as a terminal starts one. systemd gives it a scope
+// of its own, and it keeps to a group there that systemd-oomd does not pick.
+func TestAServerInTheGroupOfItsTerminalMovesToAScopeOfItsOwn(t *testing.T) {
+	t.Serial("the test sets the environment a server reaches systemd with")
+	if !userSystemd(t) {
+		t.Skip("the systemd of this user gives no scope on this machine")
+	}
+	dir, err := os.MkdirTemp("", "gmux")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	socket, logPath := filepath.Join(dir, "s.sock"), filepath.Join(dir, "log")
+	logFile, err := os.Create(logPath)
+	require.NoError(t, err)
+	defer logFile.Close()
+	// The server starts in the group of this test, beside it.
+	srv := exec.Command(os.Args[0], "server", "run", "--socket", socket, "--no-stats")
+	srv.Env = append(os.Environ(), PRsEnv+"=off", "XDG_STATE_HOME="+dir, hosts.FileEnv+"="+filepath.Join(dir, "hosts.json"),
+		rootEnv+"=none")
+	srv.Stderr = logFile
+	require.NoError(t, srv.Start())
+	t.Cleanup(func() {
+		_ = srv.Process.Kill()
+		_, _ = srv.Process.Wait()
+	})
 	require.Eventually(t, func() bool {
-		list, err := server.Ask(socket, server.Request{Op: server.OpList})
-		return err == nil && len(list.Sessions) == 1
-	}, ttytest.Wait, 20*time.Millisecond, "the session of the pane that was killed never ended")
-	left, _ := os.ReadFile(filepath.Join(panes[1], "cgroup.procs"))
-	assert.Len(t, strings.Fields(string(left)), 3, "the other pane has all its programs")
-	assert.Equal(t, under+"/gmux-server", groupOf(t, pid), "the server runs on, in its own group")
+		_, err := server.Ask(socket, server.Request{Op: server.OpVersion})
+		return err == nil
+	}, ttytest.Wait, 20*time.Millisecond, "the server never answered")
+
+	log, _ := os.ReadFile(logPath)
+	group := groupOf(t, srv.Process.Pid)
+	require.Regexp(t, `/gmux-[0-9]+-[0-9a-z]+\.scope/gmux-server$`, group, "the server has a scope of its own: %s", log)
+	assert.NotEqual(t, groupOf(t, os.Getpid()), filepath.Dir(group))
+
+	wrote := filepath.Join(dir, "group")
+	_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: "work", Env: os.Environ(), Cols: 80, Rows: 24,
+		Command: []string{"/bin/sh", "-c", "grep ^0:: /proc/self/cgroup >" + wrote + "; sleep 600"}})
+	require.NoError(t, err)
+	require.Eventually(t, func() bool {
+		data, _ := os.ReadFile(wrote)
+		return strings.TrimSpace(string(data)) == "0::"+group
+	}, ttytest.Wait, 20*time.Millisecond, "the program of the pane never was in the group of the server")
 }
 
 // userSystemd makes the systemd of this user reachable for the test, and reports whether it gives a scope. A
@@ -193,6 +322,7 @@ func TestAClientStartsTheServerInAScopeOfSystemd(t *testing.T) {
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	socket := filepath.Join(dir, "s.sock")
 	t.Setenv(PRsEnv, "off")
+	t.Setenv(rootEnv, "none")
 	t.Setenv("XDG_STATE_HOME", dir)
 	t.Setenv(hosts.FileEnv, filepath.Join(dir, "hosts.json"))
 
@@ -205,34 +335,32 @@ func TestAClientStartsTheServerInAScopeOfSystemd(t *testing.T) {
 	log, _ := os.ReadFile(socket + ".log")
 	group := groupOf(t, pid)
 	require.Regexp(t, `\.scope/gmux-server$`, group, "the server is in a group of its own in a scope of systemd: %s", log)
-	assert.Contains(t, string(log), "the server and each pane have a control group of their own")
+	// The systemd of a user ends at the last sign-out, unless the user lingers. The server asked for that.
+	who, err := user.Current()
+	require.NoError(t, err)
+	if _, err := os.Stat("/var/lib/systemd/linger/" + who.Username); err == nil {
+		assert.Contains(t, string(log), "which systemd-oomd does not pick")
+		assert.Empty(t, pty.Stand(pid).Risk)
+	} else {
+		assert.Contains(t, string(log), "error: systemd ends gmux when you sign out of this machine")
+	}
 
 	for _, name := range []string{"build", "other"} {
 		_, err = server.Ask(socket, server.Request{Op: server.OpNew, Name: name, Env: os.Environ(), Cols: 80, Rows: 24,
 			Command: []string{"/bin/sh", "-c", "sleep 600 & wait"}})
 		require.NoError(t, err)
 	}
-	require.NoError(t, err)
 	scope := filepath.Join("/sys/fs/cgroup", filepath.Dir(group))
 	if _, err := os.Stat(scope); err != nil {
 		// A machine that keeps the older hierarchies shows this a directory down.
 		scope = filepath.Join("/sys/fs/cgroup/unified", filepath.Dir(group))
 	}
-	var panes []string
 	require.Eventually(t, func() bool {
-		panes, _ = filepath.Glob(filepath.Join(scope, "gmux-pane-*"))
-		if len(panes) != 2 {
-			return false
-		}
-		procs, _ := os.ReadFile(filepath.Join(panes[0], "cgroup.procs"))
-		return len(strings.Fields(string(procs))) == 2
-	}, ttytest.Wait, 20*time.Millisecond, "the panes never had a group each in %s: %v", scope, panes)
-
-	// The kernel kills every process of the group of the pane, as it does for systemd-oomd.
-	require.NoError(t, os.WriteFile(filepath.Join(panes[0], "cgroup.kill"), []byte("1"), 0))
-	require.Eventually(t, func() bool {
-		list, err := server.Ask(socket, server.Request{Op: server.OpList})
-		return err == nil && len(list.Sessions) == 1
-	}, ttytest.Wait, 20*time.Millisecond, "the session of the pane that was killed never ended")
-	assert.Equal(t, group, groupOf(t, pid), "the server runs on, in its own group")
+		// The server, and in each pane the shell and the program it started at once.
+		procs, _ := os.ReadFile(filepath.Join(scope, "gmux-server", "cgroup.procs"))
+		return len(strings.Fields(string(procs))) == 5
+	}, ttytest.Wait, 20*time.Millisecond, "the programs of the panes never were in the group of the server in %s", scope)
+	for _, pick := range oomdPicks(filepath.Dir(scope)) {
+		assert.False(t, pick == scope || strings.HasPrefix(pick, scope+"/"), "oomd picks %s, which holds the server or a pane", pick)
+	}
 }

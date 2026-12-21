@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bytes"
+	"errors"
 	"os"
 	"os/exec"
 	"os/user"
@@ -22,6 +23,9 @@ import (
 // helperEnv names the helper of root for a test binary that stands in for gmux.
 const helperEnv = "GMUX_TEST_SHIELD_HELPER"
 
+// rootEnv is "none" for a test binary that stands in for a gmux with no root to ask, on a machine where it is root.
+const rootEnv = "GMUX_TEST_ROOT"
+
 // TestMain lets the test binary stand in for gmux as the program that runs a server. A test has a server in a
 // process of its own.
 func TestMain(m *testing.M) {
@@ -32,6 +36,9 @@ func TestMain(m *testing.M) {
 	if len(os.Args) > 2 && os.Args[1] == "server" && os.Args[2] == "run" {
 		if helper := os.Getenv(helperEnv); helper != "" {
 			shieldHelper = helper
+		}
+		if os.Getenv(rootEnv) == "none" {
+			asRoot = func(bool, ...string) error { return errors.New("this server has no root to ask") }
 		}
 		os.Exit(Execute(os.Args[1:], os.Stdout, os.Stderr))
 	}
@@ -92,7 +99,7 @@ func TestShieldInstallsTheHelperOfRootAndHasItShieldTheServer(t *testing.T) {
 	ran := rootWrites(t)
 	h.ok("session", "new", "-d", "-s", "work")
 
-	score, shielded, ok := pty.Score()
+	score, passed, ok := pty.Score()
 	if !ok {
 		h.fails("no out-of-memory killer", "server", "shield")
 		assert.Empty(t, *ran)
@@ -100,16 +107,26 @@ func TestShieldInstallsTheHelperOfRootAndHasItShieldTheServer(t *testing.T) {
 	}
 	who, err := user.Current()
 	require.NoError(t, err)
+	// The server of the harness runs in this process, and the shell of its pane descends from it.
 	pid := strconv.Itoa(os.Getpid())
-	if shielded {
+	safe := shielded(os.Getpid(), score)
+	// The root of the test shields nothing, so the command says what still stands.
+	stands := "still in the control group " + pty.Stand(os.Getpid()).Group
+	if !passed {
+		stands = "still counts the server at " + strconv.Itoa(score)
+	}
+	shields := func(call rootCall) {
+		assert.True(t, call.ask)
+		require.Greater(t, len(call.argv), 2, "the helper is given the server and the programs of its panes")
+		assert.Equal(t, []string{helper, pid}, call.argv[:2], "the server is the first process the helper is given")
+	}
+	if safe {
 		assert.Contains(t, h.ok("server", "shield"), "every server you start from now on shields itself")
-		require.Len(t, *ran, 1, "a server that is never taken needs only the helper")
+		require.Len(t, *ran, 1, "a server that nothing ends needs only the helper")
 	} else {
-		// The root of the test sets no score, so the command says what the kernel still counts.
-		h.fails("still counts the server at "+strconv.Itoa(score), "server", "shield")
+		h.fails(stands, "server", "shield")
 		require.Len(t, *ran, 2)
-		// The server of the harness runs in this process.
-		assert.Equal(t, rootCall{true, []string{helper, pid}}, (*ran)[1], "the helper sets the score")
+		shields((*ran)[1])
 	}
 	install := (*ran)[0]
 	assert.True(t, install.ask, "sudo may ask for the password when the user runs the command")
@@ -117,9 +134,10 @@ func TestShieldInstallsTheHelperOfRootAndHasItShieldTheServer(t *testing.T) {
 	assert.Contains(t, install.argv[2], "visudo -cf", "sudo checks the rule before it takes its place")
 
 	*ran = nil
-	if !shielded {
-		h.fails("still counts the server", "server", "shield", "--once")
-		assert.Equal(t, []rootCall{{true, []string{helper, pid}}}, *ran, "a helper that is there is not installed again")
+	if !safe {
+		h.fails(stands, "server", "shield", "--once")
+		require.Len(t, *ran, 1, "a helper that is there is not installed again")
+		shields((*ran)[0])
 	}
 	*ran = nil
 	assert.Contains(t, h.ok("server", "shield", "--remove"), "asks root for nothing")
@@ -269,6 +287,9 @@ func serverThroughTheHelper(t *testing.T, exempt bool) {
 	// The server asks root before it serves a session, so the score is set by the time a session is made.
 	started := read()
 	require.Equal(t, exempt, started == "-1000", "the server has the score %s", started)
+	if exempt {
+		assert.True(t, pty.Stand(srv.Process.Pid).Free(), "root moved the server out of every control group")
+	}
 	pane := "300\n"
 	if started != "-1000" {
 

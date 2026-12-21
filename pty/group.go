@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"golang.org/x/sys/unix"
 )
 
@@ -177,12 +178,12 @@ func (m machine) alone(dir string) bool {
 	if err != nil {
 		return false
 	}
-	own := map[string]bool{}
+	own := set.New[string]()
 	for _, pid := range m.family(os.Getpid()) {
-		own[strconv.Itoa(pid)] = true
+		own.Add(strconv.Itoa(pid))
 	}
 	for _, pid := range strings.Fields(string(data)) {
-		if !own[pid] {
+		if !own.Contains(pid) {
 			return false
 		}
 	}
