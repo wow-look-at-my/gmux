@@ -159,11 +159,10 @@ func TestCommandsThatNeedNoTerminal(t *testing.T) {
 	require.Eventually(t, func() bool {
 		return strings.Contains(h.ok("pane", "capture", "-p", "-t", "work"), "cli-7")
 	}, ttytest.Wait, 20*time.Millisecond)
-	// The word can land before the shell prints its next prompt, so nothing is said about what stands before it.
 	h.ok("pane", "send", "-l", "-t", "work", "Enter")
 	require.Eventually(t, func() bool {
-		return strings.Contains(h.ok("pane", "capture", "-t", "work"), "Enter")
-	}, ttytest.Wait, 20*time.Millisecond, "the word was not typed as text")
+		return strings.Contains(h.ok("pane", "capture", "-t", "work"), " Enter")
+	}, ttytest.Wait, 20*time.Millisecond)
 
 	h.ok("session", "rename", "-t", "work", "job")
 	h.fails("no session named", "pane", "capture", "-t", "work")
