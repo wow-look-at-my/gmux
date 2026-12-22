@@ -27,8 +27,7 @@ const (
 	barRows    = topRows + bottomRows
 )
 
-// minFrame is the least time between frames that pane output asks for. Input never waits. Every other change waits
-// settleTime.
+// minFrame is the least time between frames that pane output asks for. Input never waits.
 const minFrame = 8 * time.Millisecond
 
 // Stats is where a client reads the host's load from.
