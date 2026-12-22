@@ -27,7 +27,7 @@ const (
 	barRows    = topRows + bottomRows
 )
 
-// minFrame is the least time between frames that pane output asks for. Input and structure changes never wait.
+// minFrame is the least time between frames that pane output asks for. Input never waits.
 const minFrame = 8 * time.Millisecond
 
 // Stats is where a client reads the host's load from.
@@ -164,6 +164,17 @@ type Client struct {
 	pending bool
 	last    time.Time
 	stop    func()
+	// changing is set while a frame for a change of the structure waits.
+	changing bool
+
+	// settle is the wait of steady.go, zero for none.
+	settle time.Duration
+	// faces is what the cells of this frame show, and facesBefore those of the frame before it.
+	faces, facesBefore map[string]steadied
+	// touched is set from this client's own input to the frame after it.
+	touched bool
+	// wake asks the program for a frame, from any goroutine. It is nil before Start.
+	wake func()
 }
 
 // New loads the view for a client of a session.
@@ -174,6 +185,8 @@ func New(opts Options) (*Client, error) {
 		// The program asks for these key reports as it takes the terminal.
 		out:  outer{keyboard: keys.Outer(0)},
 		pics: pictures{on: opts.Pictures},
+
+		settle: settleTime,
 	}
 	if c.now == nil {
 		c.now = time.Now
@@ -238,6 +251,7 @@ type (
 // Start ties the client to its program: the session's events reach the program from here on. The function it
 // returns unties them.
 func (c *Client) Start(p *tml.Program) (stop func()) {
+	c.wake = func() { p.Send(frameMsg{}) }
 	unwatch := c.mux.Watch(func(event mux.Event) {
 		switch event.Kind {
 		case mux.Dirty:
@@ -245,7 +259,7 @@ func (c *Client) Start(p *tml.Program) (stop func()) {
 				c.pace(p)
 			}
 		case mux.Changed:
-			p.Send(frameMsg{})
+			c.changed(p)
 		case mux.Ended:
 			p.Send(endedMsg{session: event.Session})
 		case mux.Clipboard:

@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/wow-look-at-my/go-tmux/client"
 	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/pty"
@@ -28,11 +29,11 @@ var serverRunCmd = &cobra.Command{
 	Hidden: true,
 	Args:   cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, _ []string) error {
-		logger := log.New(cmd.ErrOrStderr(), "", log.LstdFlags)
 		path := serverRunFlags.socket
 		if path == "" {
 			path = socket()
 		}
+		logger := log.New(newServerLog(cmd.ErrOrStderr(), client.LogPath(path)), "", log.LstdFlags)
 		term, entries := paneTerm(logger.Printf)
 		idle, err := idleTime()
 		if err != nil {

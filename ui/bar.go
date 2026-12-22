@@ -192,9 +192,6 @@ func windowNumber(index int) int { return index + 1 }
 // numberedWindow is the window a digit key names.
 func numberedWindow(digit int) int { return (digit + 9) % 10 }
 
-// tabMark is the mark for what happened in a window nobody looks at.
-func tabMark(w mux.WindowInfo) string { return windowNeed(w).mark() }
-
 // tabLabel is what a window's tab says: its number, its name, and the other hosts its programs run on.
 func tabLabel(w mux.WindowInfo) string {
 	label := strconv.Itoa(windowNumber(w.Index)) + ":" + w.Name
@@ -214,17 +211,18 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 	all := make([]chip, 0, len(info.Windows))
 	active := 0
 	for i, w := range info.Windows {
+		live := c.steady("window-"+strconv.Itoa(w.ID), face{label: tabLabel(w), need: windowNeed(w), stale: w.Stale})
 		style := "tab"
 		switch {
 		case c.drag.kind == dragTab && c.drag.moved && c.drag.index == w.Index:
 			style = "tab.drag"
 		case w.Active:
 			style, active = "tab.active", i
-		case windowNeed(w) >= needAlert:
+		case live.need >= needAlert:
 			style = "tab.alert"
-		case windowNeed(w) != needNone:
+		case live.need != needNone:
 			style = "tab.busy"
-		case w.Stale:
+		case live.stale:
 			style = "tab.stale"
 		}
 		n, number := strconv.Itoa(w.Index), strconv.Itoa(windowNumber(w.Index))
@@ -232,8 +230,8 @@ func (c *Client) tabs(info mux.SessionInfo, room int) []chip {
 		tip := "Window " + number + ". Click to show it, click it again to rename it. Drag it along the row, to a " +
 			"session, or onto a pane: the middle makes it a tab there, an edge splits"
 		all = append(all, chip{
-			id: id, action: actSelect + n, label: tabLabel(w), mark: tabMark(w), look: c.look(id, style), tip: tip,
-			need: windowNeed(w),
+			id: id, action: actSelect + n, label: live.label, mark: live.need.mark(), look: c.look(id, style), tip: tip,
+			need: live.need,
 			close: closer{
 				id: closeID, action: kills, look: c.look(closeID, "close"),
 				tip: "Close window " + number + " and end its programs",
@@ -275,6 +273,7 @@ func sessionLabel(info mux.SessionInfo) (label, tip string) {
 
 // Props is what the view draws from.
 func (c *Client) Props() tml.Props {
+	defer c.steadyFrame()
 	c.listed = c.mux.List()
 	info, _ := c.mux.Info(c.session)
 	actions := c.buttons(info)

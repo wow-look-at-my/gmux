@@ -24,6 +24,9 @@ const startWait = 5 * time.Second
 // NestEnv is the variable a pane's program carries, which is how a client knows it runs inside a session.
 const NestEnv = "GMUX"
 
+// LogPath is the file a server started for a socket writes its log to.
+func LogPath(socket string) string { return socket + ".log" }
+
 // Start makes sure a server answers on the socket, starting one when none does. exe is this program.
 func Start(socket, exe string) error {
 	if conn, err := server.Dial(socket); err == nil {
@@ -33,7 +36,7 @@ func Start(socket, exe string) error {
 	if err := os.MkdirAll(filepath.Dir(socket), 0o700); err != nil {
 		return err
 	}
-	log, err := os.OpenFile(socket+".log", os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	log, err := os.OpenFile(LogPath(socket), os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
 	}
@@ -84,11 +87,11 @@ func launch(socket string, log *os.File, argv []string) error {
 		}
 		select {
 		case err := <-exited:
-			return fmt.Errorf("the server did not start (%v); see %s.log", err, socket)
+			return fmt.Errorf("the server did not start (%v); see %s", err, LogPath(socket))
 		case <-deadline:
 			// A command that never became a server must not become one later, beside the next try.
 			_ = cmd.Process.Kill()
-			return fmt.Errorf("the server did not answer within %s; see %s.log", startWait, socket)
+			return fmt.Errorf("the server did not answer within %s; see %s", startWait, LogPath(socket))
 		case <-time.After(time.Millisecond):
 		}
 	}
