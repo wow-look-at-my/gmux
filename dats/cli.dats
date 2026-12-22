@@ -447,7 +447,7 @@ tests:
 			- "inner holds 1\n1\n1\ninner after 0\n"
 
 	- desc: a session of a gmux host shows here as it is, takes keys from here, and comes back after a restart
-	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo inner-work; exec cat" && gmux session list --host inner && name=$(gmux session mirror --host inner -t work) && shows "$name" inner-work >/dev/null && gmux pane send -t "$name" -l from-outer && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q from-outer; do sleep 0.1; done && echo "inner got it" && gmux server kill --keep-remote && gmux server start && shows "$name" from-outer | grep -c "^from-outer"'
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo inner-work; exec cat" && gmux session list --host inner && name=$(gmux session mirror --host inner -t work) && shows "$name" inner-work >/dev/null && gmux pane send -t "$name" -l from-outer && gmux pane send -t "$name" Enter && seen from-outer inner pane capture -t work && echo "inner got it" && gmux server kill --keep-remote && gmux server start && shows "$name" from-outer | grep -c "^from-outer"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -499,7 +499,7 @@ tests:
 			- "before 0\nshown 1\n"
 
 	- desc: the sessions of the gmux of a host show over one connection, and a session of its tmux over its own
-	  cmd: dats/with-socket.sh 'farhost far && gmux session new -d -s here && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && far session new -d -s play -- sh -c "stty -echo; echo far-play; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux host mirror far | sort && shows work far-work >/dev/null && shows play far-play >/dev/null && shows logs far-logs >/dev/null && listed "zstd .* 3 mirrors, 2 on one connection" >/dev/null && echo "clients $(pgrep -f "far[.]sock server control" | wc -l)" && gmux pane send -t play -l from-here && gmux pane send -t play Enter && until far pane capture -t play | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host disconnect far && echo "left $(gmux session list | grep -c "@far")"'
+	  cmd: dats/with-socket.sh 'farhost far && gmux session new -d -s here && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && far session new -d -s play -- sh -c "stty -echo; echo far-play; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux host mirror far | sort && shows work far-work >/dev/null && shows play far-play >/dev/null && shows logs far-logs >/dev/null && listed "zstd .* 3 mirrors, 2 on one connection" >/dev/null && echo "clients $(pgrep -f "far[.]sock server control" | wc -l)" && gmux pane send -t play -l from-here && gmux pane send -t play Enter && seen from-here far pane capture -t play && echo "the gmux there got it" && gmux host disconnect far && echo "left $(gmux session list | grep -c "@far")"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -513,7 +513,7 @@ tests:
 			- "proj shows a session of t, and closes with it: gmux host disconnect t\nrefused\nshown 2\nleft 0\nthere logs proj \nlogs\nproj\n"
 
 	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
-	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && until far pane capture -t work | grep -q from-here; do sleep 0.1; done && echo "the gmux there got it" && gmux host mirror far && echo again'
+	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && seen from-here far pane capture -t work && echo "the gmux there got it" && gmux host mirror far && echo again'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -527,14 +527,14 @@ tests:
 			- "far holds 1\n1\ntmux holds 0\n"
 
 	- desc: a host whose gmux and tmux do not start keeps a program with script, and a new server finds it again
-	  cmd: dats/with-socket.sh 'barehost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "· connected ·" | grep -c "far · this machine · no gmux and no tmux: script keeps the programs · connected · 1 program" && gmux server kill --keep-remote && gmux server start && shows r on-far >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
+	  cmd: dats/with-socket.sh 'barehost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "far · this machine · no gmux and no tmux: script keeps the programs · connected · 1 program" | grep -c "1 program" && gmux server kill --keep-remote && gmux server start && shows r on-far >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "1\n1\n"
 
 	- desc: a host with no script either runs a program that ends with its connection, and the host list says so
-	  cmd: dats/with-socket.sh 'barehost far plain && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "· connected ·" | grep -c "far · this machine · no gmux, no tmux and no script: a program ends with its connection · connected · 1 program" && gmux pane send -t r -l typed && gmux pane send -t r Enter && shows r typed | grep -c "^typed"'
+	  cmd: dats/with-socket.sh 'barehost far plain && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "far · this machine · no gmux, no tmux and no script: a program ends with its connection · connected · 1 program" | grep -c "1 program" && gmux pane send -t r -l typed && gmux pane send -t r Enter && shows r typed | grep -c "^typed"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -586,7 +586,7 @@ tests:
 			- "remote: "
 
 	- desc: a floating pane of a session on a gmux host floats here too, and takes keys from here
-	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo tiled; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" tiled >/dev/null && inner pane float -t work -- sh -c "stty -echo; echo in-a-float; exec cat" && shows "$name" in-a-float >/dev/null && gmux pane send -t "$name" -l to-the-float && gmux pane send -t "$name" Enter && until inner pane capture -t work | grep -q to-the-float; do sleep 0.1; done && echo "the float got it"'
+	  cmd: dats/with-socket.sh 'gmuxhost inner && inner() { "$work/gmux" -S "$work/inner.sock" "$@"; } && inner session new -d -s work -- sh -c "stty -echo; echo tiled; exec cat" && name=$(gmux session mirror --host inner -t work) && shows "$name" tiled >/dev/null && inner pane float -t work -- sh -c "stty -echo; echo in-a-float; exec cat" && shows "$name" in-a-float >/dev/null && gmux pane send -t "$name" -l to-the-float && gmux pane send -t "$name" Enter && seen to-the-float inner pane capture -t work && echo "the float got it"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -600,7 +600,7 @@ tests:
 			- "before 1\nafter 0\n"
 
 	- desc: pane list names each pane, and the id of a pane that is not active is a target for send and capture
-	  cmd: dats/with-socket.sh 'gmux session new -d -s f -- sh -c "stty -echo; echo tiled; exec cat" && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && until gmux pane list | grep -c " cat " | grep -q 2; do sleep 0.1; done && gmux pane list -t f | cut -d" " -f1-4 && gmux pane send -t %1 -l to-the-tiled && gmux pane send -t %1 Enter && until gmux pane capture -t %1 | grep -q "^to-the-tiled"; do sleep 0.1; done && echo "tiled $(gmux pane capture -t %1 | grep -c "^to-the-tiled")" && echo "window $(gmux pane capture -t f:0 | grep -c "^to-the-tiled")"'
+	  cmd: dats/with-socket.sh 'gmux session new -d -s f -- sh -c "stty -echo; echo tiled; exec cat" && gmux pane float -t f -- sh -c "stty -echo; echo floating; exec cat" && shows f floating >/dev/null && cats() { gmux pane list | grep -c " cat "; } && seen 2 cats && gmux pane list -t f | cut -d" " -f1-4 && gmux pane send -t %1 -l to-the-tiled && gmux pane send -t %1 Enter && seen "^to-the-tiled" gmux pane capture -t %1 && echo "tiled $(gmux pane capture -t %1 | grep -c "^to-the-tiled")" && echo "window $(gmux pane capture -t f:0 | grep -c "^to-the-tiled")"'
 	  exit: 0
 	  outputs:
 		stdout:

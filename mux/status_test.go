@@ -31,6 +31,16 @@ func newClockedMux(t *testing.T) (*Mux, *clock) {
 // quiet is a program that draws nothing by itself.
 var quiet = Spawn{Command: []string{"cat"}}
 
+// runsQuiet waits until each pane's terminal has the quiet program in the
+// foreground. A status names the program that said it.
+func runsQuiet(t *testing.T, panes ...*Pane) {
+	t.Helper()
+	for _, p := range panes {
+		require.Eventually(t, func() bool { return p.backend.Process().Name == "cat" }, wait, 10*time.Millisecond,
+			"pane %d never ran cat", p.ID)
+	}
+}
+
 // queued is the panes of the queue, in its order.
 func queued(m *Mux) []*Pane {
 	panes := []*Pane{}
@@ -51,6 +61,7 @@ func TestThePanesThatWaitAreAQueue(t *testing.T) {
 	b := newSession(t, m, SessionOptions{Name: "b", Spawn: quiet})
 	require.NoError(t, m.NewWindow(b, quiet))
 	first, second := m.ActivePane(a), m.ActivePane(b)
+	runsQuiet(t, first, second)
 	assert.Empty(t, m.Queue())
 
 	m.Say(first, Report{Status: Working})
@@ -113,6 +124,7 @@ func TestAnAnswerTakesAPaneOutOfTheQueueAndAQuietProgramComesBack(t *testing.T) 
 	m, clock := newClockedMux(t)
 	s := newSession(t, m, SessionOptions{Spawn: quiet})
 	pane := m.ActivePane(s)
+	runsQuiet(t, pane)
 	assert.False(t, m.Answered(pane), "a pane that does not wait has nothing to answer")
 
 	m.Say(pane, Report{Status: Asking})

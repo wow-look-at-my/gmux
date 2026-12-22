@@ -15,6 +15,9 @@ export XDG_STATE_HOME="$work/state"
 export XDG_CACHE_HOME="$work/cache"
 export SHELL=/bin/sh
 export PS1='$ '
+# The profile of a Mac gives a login shell a prompt with the name of the machine. A shell reads this file after it.
+export ENV="$work/env"
+echo "PS1='\$ '" >"$ENV"
 # No test asks GitHub anything: fakegh turns the question on, with a gh of its own.
 export GMUX_PRS=off
 # No test asks root for anything.
@@ -36,6 +39,22 @@ shows() {
 		sleep 0.1
 	done
 	gmux pane capture -t "$1"
+}
+
+# seen waits until the output of a command holds a text. A wait with no limit hangs the whole suite and names no test.
+seen() {
+	text=$1
+	shift
+	tries=0
+	until "$@" | grep -q -- "$text"; do
+		tries=$((tries + 1))
+		if [ "$tries" -gt 100 ]; then
+			echo "$* never showed $text" >&2
+			"$@" >&2
+			return 1
+		fi
+		sleep 0.1
+	done
 }
 
 # stamp prints one setting of the release a build wrote into the binary. It prints nothing for a build with no release.
@@ -83,6 +102,16 @@ barehost() {
 		printf '#!/bin/sh\necho "%s: no loader on this host" >&2\nexit 121\n' "$program" >"$work/bin/$program"
 		chmod +x "$work/bin/$program"
 	done
+	# gmux also looks for both in directories that the PATH leaves out, and this machine can have a tmux there. The
+	# sh of the host gets each line with none of those directories in it.
+	cat >"$work/bin/sh" <<-'END'
+		#!/bin/sh
+		[ "${1-}" = -c ] || exec /bin/sh "$@"
+		line=$(printf '%s\n' "$2" | LC_ALL=C sed "s|'/[^' ]*/bin'|'/nowhere'|g")
+		shift 2
+		exec /bin/sh -c "$line" "$@"
+	END
+	chmod +x "$work/bin/sh"
 	PATH="$work/bin:$PATH"
 	HOME="$work/home"
 	TMPDIR="$work"
