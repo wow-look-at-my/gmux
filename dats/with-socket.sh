@@ -15,6 +15,9 @@ export XDG_STATE_HOME="$work/state"
 export XDG_CACHE_HOME="$work/cache"
 export SHELL=/bin/sh
 export PS1='$ '
+# The profile of a Mac gives a login shell a prompt with the name of the machine. A shell reads this file after it.
+export ENV="$work/env"
+echo "PS1='\$ '" >"$ENV"
 # No test asks GitHub anything: fakegh turns the question on, with a gh of its own.
 export GMUX_PRS=off
 # No test asks root for anything.
@@ -99,6 +102,16 @@ barehost() {
 		printf '#!/bin/sh\necho "%s: no loader on this host" >&2\nexit 121\n' "$program" >"$work/bin/$program"
 		chmod +x "$work/bin/$program"
 	done
+	# gmux also looks for both in directories that the PATH leaves out, and this machine can have a tmux there. The
+	# sh of the host gets each line with none of those directories in it.
+	cat >"$work/bin/sh" <<-'END'
+		#!/bin/sh
+		[ "${1-}" = -c ] || exec /bin/sh "$@"
+		line=$(printf '%s\n' "$2" | LC_ALL=C sed "s|'/[^' ]*/bin'|'/nowhere'|g")
+		shift 2
+		exec /bin/sh -c "$line" "$@"
+	END
+	chmod +x "$work/bin/sh"
 	PATH="$work/bin:$PATH"
 	HOME="$work/home"
 	TMPDIR="$work"

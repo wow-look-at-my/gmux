@@ -527,14 +527,14 @@ tests:
 			- "far holds 1\n1\ntmux holds 0\n"
 
 	- desc: a host whose gmux and tmux do not start keeps a program with script, and a new server finds it again
-	  cmd: dats/with-socket.sh 'barehost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "· connected ·" | grep -c "far · this machine · no gmux and no tmux: script keeps the programs · connected · 1 program" && gmux server kill --keep-remote && gmux server start && shows r on-far >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
+	  cmd: dats/with-socket.sh 'barehost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "far · this machine · no gmux and no tmux: script keeps the programs · connected · 1 program" | grep -c "1 program" && gmux server kill --keep-remote && gmux server start && shows r on-far >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
 	  exit: 0
 	  outputs:
 		stdout:
 			- "1\n1\n"
 
 	- desc: a host with no script either runs a program that ends with its connection, and the host list says so
-	  cmd: dats/with-socket.sh 'barehost far plain && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "· connected ·" | grep -c "far · this machine · no gmux, no tmux and no script: a program ends with its connection · connected · 1 program" && gmux pane send -t r -l typed && gmux pane send -t r Enter && shows r typed | grep -c "^typed"'
+	  cmd: dats/with-socket.sh 'barehost far plain && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "far · this machine · no gmux, no tmux and no script: a program ends with its connection · connected · 1 program" | grep -c "1 program" && gmux pane send -t r -l typed && gmux pane send -t r Enter && shows r typed | grep -c "^typed"'
 	  exit: 0
 	  outputs:
 		stdout:

@@ -121,30 +121,32 @@ click_adds_window() {
 	add_window 2 && click 0 "$windows_row" "+" && shows outer " 3:sh " >/dev/null && row "$windows_row" && row "$info_row"
 }
 
-# A pane alone in its place has no row of tabs. The key adds a tab, and the place then has a row. The cell after
-# the tabs adds a tab. A click on a tab shows its pane, and its close cell closes it.
+# Consider the cell before a close cell. That cell is free, or has the mark of output nobody saw: a slow shell prints
+# its prompt after the next tab hides it. A pane alone in its place has no row of tabs. The key adds a tab, and the
+# place then has a row. The cell after the tabs adds a tab. A click on a tab shows its pane, and its close cell closes
+# it.
 pane_tabs() {
-	echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
-	marked first-tab && gmux pane send -t outer C-b C && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
-		click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  sh ×  +" >/dev/null &&
+	echo "row of tabs: $(row "$tabs_row" | grep -c "sh.×  +")"
+	marked first-tab && gmux pane send -t outer C-b C && shows outer " sh.×  sh.×  +" >/dev/null && gone outer "^first-tab" &&
+		click 0 "$tabs_row" "+" && shows outer " sh.×  sh.×  sh.×  +" >/dev/null &&
 		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" &&
 		click 0 "$tabs_row" "sh" && shows outer "^first-tab" | grep -c "^first-tab" | sed 's/^/the first tab shows: /' || return 1
 	x=$(column "$tabs_row" "+") || return 1
-	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×  sh ×" &&
+	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh.×  sh.×  sh.×" &&
 		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" || return 1
 	x=$(column "$tabs_row" "+") || return 1
-	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×" &&
-		echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
+	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh.×  sh.×" &&
+		echo "row of tabs: $(row "$tabs_row" | grep -c "sh.×  +")"
 }
 
 # A tab let go on the right of its pane takes the right half of it. Each pane is then alone in its place, with
 # no row of tabs.
 tab_drags_to_a_side() {
-	gmux pane send -t outer C-b C && shows outer " sh ×  sh ×  +" >/dev/null && whole=$(size) || return 1
+	gmux pane send -t outer C-b C && shows outer " sh.×  sh.×  +" >/dev/null && whole=$(size) || return 1
 	from=$(column "$tabs_row" "sh") || return 1
 	report 0 "$from" "$tabs_row" M && report 32 40 8 M && report 32 75 12 M && report 0 75 12 m &&
 		gone outer " $whole " && echo "panes side by side: $(size)" &&
-		row "$tabs_row" | grep -c "sh ×" | sed 's/^/rows of tabs: /'
+		row "$tabs_row" | grep -c "sh.×" | sed 's/^/rows of tabs: /'
 }
 
 # The group row is the first row of what gmux draws, the window row the second, and the information row the last.
