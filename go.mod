@@ -22,3 +22,5 @@ require (
 	github.com/wow-look-at-my/xml-validator/validator v0.0.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 )
+
+godebug requires-go-toolchain=1 // upstream go cannot build this module: run go-toolchain
