@@ -76,6 +76,8 @@ func newRigOn(t *testing.T, width, height int, cfg mux.Config, hosts Hosts) *rig
 		Mux: r.mux, Session: r.session, ID: 1, Stats: fakeStats{}, Hosts: hosts, Now: func() time.Time { return r.now },
 	})
 	require.NoError(t, err)
+	// A frame shows what the multiplexer holds at that moment. A test of the wait sets it back.
+	r.client.settle = 0
 	r.program, err = tml.NewProgram(r.client.View(), r.client, tml.ProgramOptions{
 		Input: strings.NewReader(""), Output: io.Discard, Width: width, Height: height,
 	})

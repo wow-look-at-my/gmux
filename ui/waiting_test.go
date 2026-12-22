@@ -31,7 +31,7 @@ func (r *rig) mark() string {
 	info, _ := r.mux.Info(r.client.Session())
 	for _, w := range info.Windows {
 		if w.Active {
-			return tabMark(w)
+			return windowNeed(w).mark()
 		}
 	}
 	return ""

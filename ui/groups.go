@@ -55,6 +55,7 @@ func (c *Client) groups(room int) []chip {
 		for _, other := range of {
 			asks = max(asks, sessionNeed(other))
 		}
+		asks = c.steady("host-"+info.On, face{need: asks}).need
 		cell := chip{id: idSession, action: "sessions", label: label, look: "chip.session", tip: tip}
 		if !on {
 			id := strconv.Itoa(info.ID)

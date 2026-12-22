@@ -20,9 +20,15 @@ func (c *Client) Update(p *tml.Program, msg tml.Msg) bool {
 	if c.heard(p, msg) {
 		return false
 	}
-	switch msg.(type) {
-	case tml.Key, tml.Paste, tml.Mouse:
+	switch msg := msg.(type) {
+	case tml.Key, tml.Paste:
 		c.input()
+		c.touched = true
+	case tml.Mouse:
+		c.input()
+		c.touched = c.touched || msg.Action != input.Motion
+	case tml.Event:
+		c.touched = true
 	}
 	switch msg := msg.(type) {
 	case tml.Resize:

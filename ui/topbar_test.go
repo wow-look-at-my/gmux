@@ -91,9 +91,9 @@ func TestAMarkOnATabMovesNoCell(t *testing.T) {
 	plain := mux.WindowInfo{Index: 1, Name: "logs"}
 	busy, rang := plain, plain
 	busy.Activity, rang.Bell = true, true
-	assert.Equal(t, "", tabMark(plain))
-	assert.Equal(t, "#", tabMark(busy))
-	assert.Equal(t, "!", tabMark(rang))
+	assert.Equal(t, "", windowNeed(plain).mark())
+	assert.Equal(t, "#", windowNeed(busy).mark())
+	assert.Equal(t, "!", windowNeed(rang).mark())
 	assert.Equal(t, tabLabel(plain), tabLabel(busy), "the mark is no part of the label")
 
 	r := newRig(t, 100, 12)

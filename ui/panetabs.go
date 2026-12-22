@@ -130,7 +130,11 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			tip = "A tab that holds several panes. Click to show it. Drag it to another pane, or to the bars for a window of its own"
 		}
 		// A tab that shows has no mark of what nobody saw, and still says what its program does.
-		asks := statusNeed(tab.Status, tab.Bell && !tab.Shown, tab.Activity && !tab.Shown)
+		live := c.steady("pane-"+n+"-"+strconv.Itoa(tab.Pane.ID), face{
+			label: label, need: statusNeed(tab.Status, tab.Bell && !tab.Shown, tab.Activity && !tab.Shown),
+			stale: info.Link == mux.LinkStale || info.Link == mux.LinkWaiting,
+		})
+		asks := live.need
 		style, mark := "tab", asks.mark()
 		switch {
 		case c.drag.kind == dragPaneTab && c.drag.moved && c.drag.tab == tab.ID:
@@ -141,7 +145,7 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			style = "tab.shown"
 		case asks != needNone:
 			style = asks.look("tab", style)
-		case info.Link == mux.LinkStale || info.Link == mux.LinkWaiting:
+		case live.stale:
 			style = "tab.stale"
 		}
 		if tab.Shown {
@@ -153,7 +157,7 @@ func (c *Client) paneTabs(bar mux.BarView, room int) []chip {
 			closeTip = "Close this tab and end the program of each of its panes"
 		}
 		all = append(all, chip{
-			id: id, action: actSelectTab + n, label: label, mark: mark, look: c.look(id, style), tip: tip, need: asks,
+			id: id, action: actSelectTab + n, label: live.label, mark: mark, look: c.look(id, style), tip: tip, need: asks,
 			close: closer{id: closeID, action: actKillTab + n, look: c.look(closeID, "close"), tip: closeTip},
 		})
 	}

@@ -104,7 +104,8 @@ func (c *Client) hostTabs(host string, room int) []chip {
 	here := 0
 	for i, info := range c.onHostOf(host) {
 		n := strconv.Itoa(info.ID)
-		cell := chip{id: hostTabPrefix + n, action: "switch-session:" + n, label: hostLabel(info)}
+		live := c.steady("session-"+n, face{label: hostLabel(info), need: sessionNeed(info)})
+		cell := chip{id: hostTabPrefix + n, action: "switch-session:" + n, label: live.label}
 		if info.ID == c.session.ID {
 			here = i
 			cell.look = "tab.active"
@@ -112,7 +113,7 @@ func (c *Client) hostTabs(host string, room int) []chip {
 		} else {
 			cell.look = c.look(cell.id, "tab")
 			cell.tip = "The session " + cell.label + " of " + name + ". Click to show it"
-			cell = asking(cell, sessionNeed(info))
+			cell = asking(cell, live.need)
 			// A held tab can go to a session that takes one, and the tab it is over says so louder.
 			switch {
 			case !held || info.Held:

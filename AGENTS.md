@@ -51,7 +51,8 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A test that drives tmux or sshd fails when the binary is missing. It never skips.
 - A pane's input goes through its queue (`Pane.Input`). Nothing writes to a pty while it holds a lock.
 - One call of `Pane.Input` is one write to the program, and one command to a host (`tmuxctl.Keys`). A program reads an escape that comes apart from its sequence as the escape key.
-- Pane output asks for at most one frame per `ui.minFrame`. Input and structure changes ask at once.
+- Pane output asks for at most one frame per `ui.minFrame`. Input asks at once.
+- A change that is not this client's own input waits `ui.settleTime` (`ui/steady.go`). `Client.changed` asks for one frame for all of them. `Client.steady` holds the name and the mark of each tab and cell. The client's own input shows everything at once.
 - tml reports the pointer only for widgets. A clickable piece of a bar is a `<Hit>` around its content.
 - The group row is the first row of the screen, the window row the second, and the information row the last (`ui.topRows`, `ui.bottomRows`). A host with more than one session has the session row between the group row and the window row. A pane's rows count from the top of the window area, so `Client.mouse` moves a pointer event up by `Client.top` before it reaches a pane.
 - The group row has one cell for each host. This machine is a host named `local`. A session is of the host it mirrors, or of the host all its programs run on, and else of this machine (`mux.SessionInfo.On`). The sessions of a host share its cell, at the place of the first. The session row has a tab for each of them. The cell shows the one this client showed last.
@@ -101,6 +102,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - `Client.sync` sends the terminal each picture its panes show, one time (`ui/pictures.go`). The pane's widget draws placeholder cells and never a picture's bytes.
 - A program on another host names no file this server reads: only a local pane reads a picture from a file (`mux.readPicture`).
 - A screen draws no frame of an animation. It keeps each step as the program sent it (`vt/animation.go`), and `Client.sync` hands the steps to the terminal for the terminal's own picture.
+- The log of a server is `client.LogPath`, which is also its stderr. `cli/server_log.go` cuts it in place at `logLimit`.
 - A colour a program sets is its pane's (`vt/palette.go`). The pane's widget draws it as a true colour, and the palette of the terminal around gmux stays as it is.
 - Only a terminal says what the clipboard holds. A program's question waits in its pane (`mux/clipboard.go`). Every client asks its terminal (`ui/clipboard.go`). The first answer is the program's. gmux never answers from what it copied itself.
 - A session fits the smallest client that counts (`Mux.fit`). A client stops counting when it is `Config.Idle` behind the newest input of the session, or after a `Mux.Claim` by another client. A client reports input with `Mux.Input`. No timer runs: only input or an attach changes who counts.
