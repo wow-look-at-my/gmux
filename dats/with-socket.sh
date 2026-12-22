@@ -38,6 +38,22 @@ shows() {
 	gmux pane capture -t "$1"
 }
 
+# seen waits until the output of a command holds a text. A wait with no limit hangs the whole suite and names no test.
+seen() {
+	text=$1
+	shift
+	tries=0
+	until "$@" | grep -q -- "$text"; do
+		tries=$((tries + 1))
+		if [ "$tries" -gt 100 ]; then
+			echo "$* never showed $text" >&2
+			"$@" >&2
+			return 1
+		fi
+		sleep 0.1
+	done
+}
+
 # stamp prints one setting of the release a build wrote into the binary. It prints nothing for a build with no release.
 stamp() { grep -a -o "$(printf 'build\t%s=[0-9a-f]*' "$1")" "$work/gmux" | head -n 1 | cut -d= -f2; }
 

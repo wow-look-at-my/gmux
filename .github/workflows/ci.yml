@@ -17,55 +17,48 @@ permissions:
   artifact-metadata: write
 
 jobs:
+  # One job for every host gmux runs on. A host tests the one APE that is published for all of them.
   test:
-    runs-on: ${{ github.event.repository.visibility == 'public' && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
-    steps:
-      - uses: actions/checkout@v4
-      # The tests drive a real tmux: the runner's own, the oldest release gmux supports, the first that pauses a pane, and the release Homebrew installs.
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tmux-3.0a
-          key: tmux-3.0a-${{ runner.os }}-${{ runner.arch }}
-      - run: sh ci/tmux.sh 3.0a "${{ runner.temp }}/tmux-3.0a"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tmux-3.2a
-          key: tmux-3.2a-${{ runner.os }}-${{ runner.arch }}
-      - run: sh ci/tmux.sh 3.2a "${{ runner.temp }}/tmux-3.2a"
-      - uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/tmux-3.8
-          key: tmux-3.8-${{ runner.os }}-${{ runner.arch }}
-      - run: sh ci/tmux.sh 3.8 "${{ runner.temp }}/tmux-3.8"
-      # gmux needs pseudo-terminals, which Windows does not have. The Windows payload stays in the set because the release build cannot read the build info of an executable built without it.
-      - uses: wow-look-at-my/go-toolchain@lkgb
-        env:
-          GMUX_TEST_TMUX: ${{ runner.temp }}/tmux-3.0a/bin/tmux:${{ runner.temp }}/tmux-3.2a/bin/tmux:${{ runner.temp }}/tmux-3.8/bin/tmux
-        with:
-          cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
-          # The Debian package runs these as root: the helper that keeps Linux's out-of-memory killer off the server.
-          install-args: |
-            server
-            shield
-            --system
-          remove-args: |
-            server
-            shield
-            --remove
-
-  # Every test on a Mac, as the cosmo APE a mac downloads: ptys, the attach over a unix socket.
-  macos:
-    if: github.event.repository.visibility == 'public'
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event.repository.visibility == 'public' && fromJSON('["ubuntu-latest","macos-latest"]') || fromJSON('["ubuntu-latest"]') }}
+    runs-on: ${{ github.event.repository.visibility == 'public' && matrix.os || vars.CI_RUNNER || matrix.os }}
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      # The tests drive a real tmux, and the runner has none.
-      - run: brew install tmux
-      # The same inputs as the test job: both jobs publish the one APE, and the two publishes must agree.
+      # The tests drive a real tmux. A Mac has the release Homebrew installs.
+      - if: runner.os == 'macOS'
+        run: brew install tmux
+      # Linux has the runner's own, the oldest release gmux supports, the first that pauses a pane, and the release Homebrew installs.
+      - if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.0a
+          key: tmux-3.0a-${{ runner.os }}-${{ runner.arch }}
+      - if: runner.os == 'Linux'
+        run: sh ci/tmux.sh 3.0a "${{ runner.temp }}/tmux-3.0a"
+      - if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.2a
+          key: tmux-3.2a-${{ runner.os }}-${{ runner.arch }}
+      - if: runner.os == 'Linux'
+        run: sh ci/tmux.sh 3.2a "${{ runner.temp }}/tmux-3.2a"
+      - if: runner.os == 'Linux'
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/tmux-3.8
+          key: tmux-3.8-${{ runner.os }}-${{ runner.arch }}
+      - if: runner.os == 'Linux'
+        run: sh ci/tmux.sh 3.8 "${{ runner.temp }}/tmux-3.8"
+      # gmux needs pseudo-terminals, which Windows does not have. The Windows payload stays in the set because the release build cannot read the build info of an executable built without it.
       - uses: wow-look-at-my/go-toolchain@lkgb
+        env:
+          GMUX_TEST_TMUX: ${{ runner.os == 'Linux' && format('{0}/tmux-3.0a/bin/tmux:{0}/tmux-3.2a/bin/tmux:{0}/tmux-3.8/bin/tmux', runner.temp) || '' }}
         with:
           cosmo-platforms: linux/amd64,linux/arm64,darwin/arm64,windows/amd64
+          # The Debian package runs these as root: the helper that keeps Linux's out-of-memory killer off the server.
           install-args: |
             server
             shield
