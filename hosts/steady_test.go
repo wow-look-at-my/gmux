@@ -281,9 +281,11 @@ func TestASessionWhoseNameIsNotPlainLettersIsListedAsItIs(t *testing.T) {
 		made, err := manager.MirrorAll(m, "t")
 		require.NoError(t, err)
 		require.Len(t, made, 1)
-		require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp && len(m.View(made[0]).Panes) == 1 }, wait, tick,
-			"the view of the session never came up")
-		shows(t, m.View(made[0]).Panes[0].Pane, "in-cafe")
+		// The view has one pane before the host answers too: the pane that shows its link. So the text decides.
+		require.Eventually(t, func() bool {
+			panes := m.View(made[0]).Panes
+			return manager.Status()[0].MirrorUp && len(panes) == 1 && strings.Contains(panes[0].Pane.Capture(), "in-cafe")
+		}, wait, tick, "the view of the session never showed its program")
 		assert.Contains(t, strings.Join(autoSessions(), " "), `"$t" -u list-windows`, "a host that picks its tmux lists the same way")
 	})
 }
