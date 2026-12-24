@@ -57,7 +57,7 @@ func TestAHostBehindAJumpHostIsKnownFromTheUsersConfig(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(control) })
 	m := New(Options{ControlDir: control})
-	far :=strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
+	far := strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
 	assert.NotContains(t, far, "ConnectTimeout", "the sign-in at the jump host can wait for a person")
 	assert.Contains(t, far, "ControlMaster=auto")
 	near := strings.Join(m.mastered(Host{Name: "near", SSH: ssh}).Transport().Command([]string{"true"}), " ")
