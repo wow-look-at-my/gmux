@@ -123,6 +123,8 @@ func (u *Update) Drop(key ssh.PublicKey) {
 // Apply writes the change. The new keys go to the first file, and the ones go
 // from all of them.
 func (u *Update) Apply(hashed bool) error {
+	changing.Lock()
+	defer changing.Unlock()
 	var failures []error
 	for i, file := range u.files {
 		text, err := os.ReadFile(file)

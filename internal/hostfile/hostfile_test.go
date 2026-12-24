@@ -1,11 +1,13 @@
 package hostfile
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -134,6 +136,27 @@ func TestTheKeysAHostSaysItHasReplaceTheOldOnes(t *testing.T) {
 	u.Drop(fresh)
 	require.NoError(t, u.Apply(true))
 	assert.NotContains(t, func() string { b, _ := os.ReadFile(u.files[0]); return string(b) }(), written(fresh))
+}
+
+func TestConnectionsThatChangeAFileTogetherLoseNoLine(t *testing.T) {
+	old, _ := newKey(t, "ed25519")
+	fresh, _ := newKey(t, "ecdsa")
+	file := put(t, "box "+written(old)+"\n")
+	var work sync.WaitGroup
+	for i := range 40 {
+		work.Go(func() { assert.NoError(t, Add(file, fmt.Sprintf("host%d", i), "", old, false)) })
+	}
+	for range 10 {
+		work.Go(func() {
+			u := &Update{files: []string{file}, host: "box", keys: []ssh.PublicKey{fresh}}
+			assert.NoError(t, u.Apply(false))
+		})
+	}
+	work.Wait()
+	for i := range 40 {
+		assert.Len(t, Load([]string{file}, fmt.Sprintf("host%d", i)), 1)
+	}
+	assert.Len(t, Load([]string{file}, "box"), 1)
 }
 
 func TestFilesSomebodyWroteByHandStay(t *testing.T) {

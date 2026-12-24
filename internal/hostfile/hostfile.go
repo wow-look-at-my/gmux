@@ -10,6 +10,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
@@ -193,8 +194,13 @@ func hashName(host string) string {
 	return hash(strings.ToLower(host), salt)
 }
 
+// changing is held for each change of a file, so that one put in place whole loses no line another connection added.
+var changing sync.Mutex
+
 // Add writes a key of a host at the end of a file, and makes the file where there is none.
 func Add(file, host, address string, key ssh.PublicKey, hashed bool) error {
+	changing.Lock()
+	defer changing.Unlock()
 	f, err := os.OpenFile(file, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
 		return err
