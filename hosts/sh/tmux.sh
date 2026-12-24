@@ -107,7 +107,7 @@ apart() {
 fresh() {
 	fn=$2-$1-$$
 	# One command makes the session and marks it. A tmux.conf can end a session, or the server. That has no client. $4 is a command for a server that is this server's alone, with its own separator.
-	ts=$(tmnew new-session -d -P -F "#{session_id}" -s "$fn" -n gmux "$3" wait-for gmux-anchor \; $4 set-option -t "=$fn" destroy-unattached off \; set-option -t "=$fn" @gmux_keeper "$1" \; set-option -w -t "=$fn:" @gmux_internal 1) || exit $?
+	ts=$(tmnew new-session -d -P -F "#{session_id}" -s "$fn" -n gmux "$3" wait-for gmux-anchor \; $4 set-option -t "$fn" destroy-unattached off \; set-option -t "$fn" @gmux_keeper "$1" \; set-option -w -t "$fn:" @gmux_internal 1) || exit $?
 	case $ts in
 	\$[0-9]*)
 		;;

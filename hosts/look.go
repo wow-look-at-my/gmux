@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
@@ -72,7 +73,7 @@ func sshProxied(t link.Transport) bool {
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "-G", t.Dest)...)
 	cmd.WaitDelay = time.Second
-	out, err := cmd.Output()
+	out, err := pty.Output(cmd)
 	if err != nil {
 		return false
 	}
