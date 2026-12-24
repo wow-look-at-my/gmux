@@ -45,14 +45,17 @@ func TestAHostBehindAJumpHostIsKnownFromTheUsersConfig(t *testing.T) {
 	config := filepath.Join(t.TempDir(), "config")
 	require.NoError(t, os.WriteFile(config, []byte(
 		"Host near\n  HostName 127.0.0.1\nHost far\n  HostName 127.0.0.1\n  ProxyJump near\n"+
-			"Host piped\n  HostName 127.0.0.1\n  ProxyCommand cat\nHost plain\n  HostName 127.0.0.1\n  ProxyJump none\n"), 0o600))
+			"Host piped\n  HostName 127.0.0.1\n  ProxyCommand cat\nHost plain\n  HostName 127.0.0.1\n  ProxyJump none\n"+
+			"Host slow\n  ConnectTimeout 40\nHost menu\n  RemoteCommand top\n"), 0o600))
 	ssh := []string{"ssh", "-F", config}
-	for name, want := range map[string]bool{"near": false, "far": true, "piped": true, "plain": false} {
-		proxied, ok := sshProxied(link.Transport{Kind: "ssh", Dest: name, SSH: ssh})
+	for name, want := range map[string]link.Config{
+		"near": {}, "far": {Proxied: true}, "piped": {Proxied: true}, "plain": {}, "slow": {Timed: true}, "menu": {Command: true},
+	} {
+		says, ok := sshConfig(link.Transport{Kind: "ssh", Dest: name, SSH: ssh})
 		assert.True(t, ok, name)
-		assert.Equal(t, want, proxied, name)
+		assert.Equal(t, want, says, name)
 	}
-	_, ok := sshProxied(link.Transport{Kind: "ssh", Dest: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}})
+	_, ok := sshConfig(link.Transport{Kind: "ssh", Dest: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}})
 	assert.False(t, ok, "an ssh that gives no answer says nothing of a proxy")
 
 	// A socket path has a small limit, so the directory is short.
@@ -62,29 +65,29 @@ func TestAHostBehindAJumpHostIsKnownFromTheUsersConfig(t *testing.T) {
 	m := New(Options{ControlDir: control})
 	// The host of a link is made under the locks of the multiplexer, so nothing asks ssh then.
 	first := m.mastered(Host{Name: "far", SSH: ssh}).Transport()
-	assert.False(t, first.Proxied, "ssh was asked while the host was made")
+	assert.False(t, first.Config.Proxied, "ssh was asked while the host was made")
 	require.NotNil(t, first.Probe)
 	assert.Contains(t, strings.Join(first.Command([]string{"true"}), " "), "ControlMaster=auto")
 	// The try that connects asks.
-	assert.True(t, first.Probe(), "the sign-in at the jump host can wait for a person")
-	assert.True(t, m.mastered(Host{Name: "far", SSH: ssh}).Transport().Proxied, "the next host of that name starts from the last answer")
+	assert.True(t, first.Probe().Proxied, "the sign-in at the jump host can wait for a person")
+	assert.True(t, m.mastered(Host{Name: "far", SSH: ssh}).Transport().Config.Proxied, "the next host of that name starts from the last answer")
 	near := m.mastered(Host{Name: "near", SSH: ssh}).Transport()
-	assert.False(t, near.Probe())
+	assert.False(t, near.Probe().Proxied)
 
 	// The answer is not for good: the config can change, or pick a jump host by the network of the moment.
 	require.NoError(t, os.WriteFile(config, []byte("Host far\n  HostName 127.0.0.1\n"), 0o600))
-	assert.True(t, first.Probe(), "an answer stands for a short time, so a link that tries every second does not ask every second")
+	assert.True(t, first.Probe().Proxied, "an answer stands for a short time, so a link that tries every second does not ask every second")
 	m.gateMu.Lock()
 	for key, answer := range m.owned {
-		answer.at = answer.at.Add(-2 * proxyFresh)
+		answer.at = answer.at.Add(-2 * configFresh)
 		m.owned[key] = answer
 	}
 	m.gateMu.Unlock()
-	assert.False(t, first.Probe(), "ssh is asked again once the answer is old")
+	assert.False(t, first.Probe().Proxied, "ssh is asked again once the answer is old")
 
 	// An ssh that gives no answer leaves the last one.
 	broken := m.mastered(Host{Name: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}}).Transport()
-	assert.False(t, broken.Probe())
+	assert.False(t, broken.Probe().Proxied)
 }
 
 func TestTwoNamesOfOneMachineDoNotTakeEachOtherOffTheirSession(t *testing.T) {

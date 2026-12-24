@@ -236,6 +236,39 @@ func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins(), "each link signed in on its own")
 }
 
+// Each start of a program slows a machine that inspects them. A host that is connected costs none.
+func TestAConnectedHostStartsNoMoreSSH(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	starts := filepath.Join(sshd.Dir, "starts")
+	counting := filepath.Join(sshd.Dir, "ssh")
+	require.NoError(t, os.WriteFile(counting, []byte("#!/bin/sh\necho start >>'"+starts+"'\nexec ssh \"$@\"\n"), 0o700))
+	count := func() int {
+		data, _ := os.ReadFile(starts)
+		return strings.Count(string(data), "\n")
+	}
+	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, _ *Options) { h.SSH[0] = counting })
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	first := count()
+	assert.LessOrEqual(t, first, 2, "a connect asks ssh for its config and signs in, and no more")
+
+	for range 5 {
+		_, err := manager.Follow(m, "t")
+		require.NoError(t, err)
+	}
+	require.NotEmpty(t, mirrorsOf(m, "t"))
+	require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+	names, err := manager.Sessions("t")
+	require.NoError(t, err)
+	assert.NotEmpty(t, names)
+	assert.Equal(t, first, count(), "a look at the host or a view of its sessions started an ssh")
+	assert.Equal(t, 1, sshd.Logins())
+}
+
 func TestTheMasterOfGmuxIsInGmuxsOwnDirectory(t *testing.T) {
 	sshd := sshtest.Start(t)
 	control := filepath.Join(sshd.Dir, "cm")
