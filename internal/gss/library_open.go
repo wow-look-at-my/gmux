@@ -1,4 +1,3 @@
-
 // library_open.go holds openLibrary.
 
 package gss
