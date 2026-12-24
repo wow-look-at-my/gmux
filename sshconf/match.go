@@ -63,7 +63,7 @@ func (r *reader) matchLine(words []string, b *block) error {
 				}
 				arg = words[i]
 			}
-			if arg == "" && name != "tagged" {
+			if arg == "" && name != "tagged" && name != "command" {
 				return fmt.Errorf("Match %s has no argument", name)
 			}
 			var err error
@@ -90,13 +90,18 @@ func (r *reader) criterion(name, arg string, holds bool) (bool, error) {
 	case "localuser":
 		return matchList(c.local, arg, false) == 1, nil
 	case "tagged":
-		if tag := c.values["tag"]; tag != "" && arg != "" {
-			return matchList(tag, arg, false) == 1, nil
-		} else {
-			return tag == arg, nil
-		}
+		return matchWord(c.values["tag"], arg), nil
+	case "command":
+		// The commands of gmux are its own.
+		return matchWord("", arg), nil
 	case "sessiontype":
-		return matchList("exec", arg, false) == 1, nil
+		kind := "shell"
+		if asked := strings.ToLower(c.values["sessiontype"]); asked == "none" || asked == "subsystem" {
+			kind = asked
+		}
+		return matchList(kind, arg, false) == 1, nil
+	case "version":
+		return matchList(Version, arg, false) == 1, nil
 	case "localnetwork":
 		return onNetwork(arg)
 	case "exec":
@@ -106,6 +111,17 @@ func (r *reader) criterion(name, arg string, holds bool) (bool, error) {
 		return r.runs(arg)
 	}
 	return false, fmt.Errorf("the criterion %q is not known here", name)
+}
+
+// Version is the release of OpenSSH this package reads a config as. A Match version line sees it.
+const Version = "OpenSSH_10.2p1"
+
+// matchWord matches a word that can be missing. Only an empty pattern stands for a missing one.
+func matchWord(word, list string) bool {
+	if word == "" || list == "" {
+		return word == list
+	}
+	return matchList(word, list, false) == 1
 }
 
 // hostNow is the host as the settings read so far give it.

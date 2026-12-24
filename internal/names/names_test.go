@@ -1,4 +1,4 @@
-package sshc
+package names
 
 import (
 	"context"
@@ -15,6 +15,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
+
+const wait = 10 * time.Second
 
 // reply is one answer of mDNSResponder as it goes over the socket.
 func reply(flags uint32, code int32, kind uint16, data []byte) []byte {
@@ -72,13 +74,13 @@ func TestNamesComeFromTheServiceOfMacOS(t *testing.T) {
 	questions := respond(t, 0, reply(flagAdd, 0, 5, []byte("alias")), reply(flagAdd, 0, 1, v4), reply(flagAdd, 0, 28, v6))
 	got, err := asked(ctx, "tcp", "box")
 	require.NoError(t, err)
-	assert.Equal(t, []netip.Addr{netip.MustParseAddr("192.0.2.7"), netip.MustParseAddr("fe80::1%4")}, got)
+	assert.Equal(t, Host{Addresses: []netip.Addr{netip.MustParseAddr("192.0.2.7"), netip.MustParseAddr("fe80::1%4")}, Canonical: "box.example.com"}, got)
 	assert.Equal(t, "\x00\x00\x10\x00\x00\x00\x00\x00\x00\x00\x00\x00box\x00", <-questions)
 
 	respond(t, 0, reply(0, noSuchRecord, 0, nil), reply(flagAdd, 0, 1, v4))
 	got, err = asked(ctx, "tcp", "box")
 	require.NoError(t, err, "the other kind of address is enough")
-	assert.Len(t, got, 1)
+	assert.Len(t, got.Addresses, 1)
 
 	respond(t, 0, reply(0, noSuchRecord, 0, nil), reply(0, noSuchRecord, 0, nil))
 	_, err = asked(ctx, "tcp", "box")
@@ -99,13 +101,13 @@ func TestTheNamesOfThisMachineResolve(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), wait)
 	defer cancel()
 	// On a Mac this asks the real service.
-	conn, err := dialName(ctx, &net.Dialer{}, "tcp", "localhost", port)
+	conn, err := Dial(ctx, &net.Dialer{}, "tcp", "localhost", port)
 	require.NoError(t, err)
 	conn.Close()
 	if _, err := os.Stat("/var/run/mDNSResponder"); err == nil {
 		got, err := asked(ctx, "tcp4", "localhost")
 		require.NoError(t, err)
-		assert.Contains(t, got, netip.MustParseAddr("127.0.0.1"))
+		assert.Contains(t, got.Addresses, netip.MustParseAddr("127.0.0.1"))
 	}
 }
 

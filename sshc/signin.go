@@ -22,10 +22,13 @@ type signIn struct {
 	ctx  context.Context
 	conf *sshconf.Config
 	o    Options
-	// address is the name and the port the host's key is known by.
+	// address is the name and the port of the host.
 	address string
 	// why is the reason this side ended the try. The library hides it in a longer one.
-	why *Error
+	why  *Error
+	keys *hostKeys
+	// unsafe is set for a host whose key is not the known one, which the config takes all the same.
+	unsafe bool
 	// program is why the ssh program can sign in where this client cannot.
 	program string
 	socket  net.Conn
@@ -48,12 +51,6 @@ func (s *signIn) tell(format string, args ...any) {
 	}
 }
 
-// plain is the address with the usual port.
-func (s *signIn) plain() string {
-	host, _, _ := net.SplitHostPort(s.address)
-	return net.JoinHostPort(host, "22")
-}
-
 func (s *signIn) close() {
 	if s.socket != nil {
 		s.socket.Close()
@@ -64,13 +61,11 @@ func (s *signIn) close() {
 func (s *signIn) config() (*ssh.ClientConfig, error) {
 	conf := s.conf
 	s.address = net.JoinHostPort(conf.HostName, strconv.Itoa(conf.Port))
-	if alias := conf.Value("hostkeyalias"); alias != "" {
-		s.address = net.JoinHostPort(strings.ToLower(alias), "22")
-	}
 	keys, err := s.hostKeys()
 	if err != nil {
 		return nil, err
 	}
+	s.keys = keys
 	config := &ssh.ClientConfig{
 		User: conf.User, HostKeyCallback: keys.verify, AuthCallback: s.next,
 		BannerCallback: func(message string) error {
@@ -135,7 +130,7 @@ func (s *signIn) next(now *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 				// The program can come in without a question, so it goes first.
 				return nil, s.refuse(Program, "%s", s.program)
 			}
-			if !s.asks() || !s.conf.Yes(map[string]string{
+			if !s.asks() || s.unsafe || !s.conf.Yes(map[string]string{
 				"password": "passwordauthentication", "keyboard-interactive": "kbdinteractiveauthentication",
 			}[way]) {
 				continue

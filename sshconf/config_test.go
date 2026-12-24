@@ -32,7 +32,7 @@ func asked(t *testing.T, args []string, dest string) (map[string][]string, bool)
 func agrees(t *testing.T, args []string, dest string) {
 	t.Helper()
 	want, ok := asked(t, args, dest)
-	got, err := Resolve(args, dest)
+	got, err := Resolve(t.Context(), args, dest)
 	if !ok {
 		assert.Error(t, err, "%s: ssh refuses this config", dest)
 		return
@@ -164,26 +164,27 @@ func TestResolveRefusesWhatItDoesNotFollow(t *testing.T) {
 		"empty":                          "Port\n",
 		"port":                           "Port many\n",
 		"two words":                      "Port 1 2\n",
-		"canonical":                      "CanonicalizeHostname yes\nCanonicalDomains example.com\n",
 		"token":                          "HostName %z\n",
-		"version":                        "Match version OpenSSH_9*\n  Port 3\n",
+		"value":                          "Host other\n  BatchMode perhaps\n",
+		"number":                         "ConnectionAttempts few\n",
+		"variable":                       "SetEnv NAME\n",
 	} {
 		file := write(t, filepath.Join(dir, "config"), text)
-		_, err := Resolve([]string{"-F", file}, "box")
+		_, err := Resolve(t.Context(), []string{"-F", file}, "box")
 		assert.Error(t, err, name)
 	}
-	_, err := Resolve([]string{"-F", filepath.Join(dir, "gone")}, "box")
+	_, err := Resolve(t.Context(), []string{"-F", filepath.Join(dir, "gone")}, "box")
 	assert.Error(t, err)
 	for _, args := range [][]string{{"-W", "a:1"}, {"-p"}, {"word"}, {"-o", "Host=x"}} {
-		_, err := Resolve(append([]string{"-F", "none"}, args...), "box")
+		_, err := Resolve(t.Context(), append([]string{"-F", "none"}, args...), "box")
 		assert.Error(t, err, args)
 	}
 	for _, dest := range []string{"", "-oProxyCommand=x", "a b", "$(x)", "@box"} {
-		_, err := Resolve([]string{"-F", "none"}, dest)
+		_, err := Resolve(t.Context(), []string{"-F", "none"}, dest)
 		assert.Error(t, err, dest)
 	}
 	loop := write(t, filepath.Join(dir, "loop"), "Include "+dir+"/loop\n")
-	_, err = Resolve([]string{"-F", loop}, "box")
+	_, err = Resolve(t.Context(), []string{"-F", loop}, "box")
 	assert.ErrorContains(t, err, "too many levels")
 }
 
@@ -191,23 +192,23 @@ func TestJumpHostsHaveSettingsOfTheirOwn(t *testing.T) {
 	file := write(t, filepath.Join(t.TempDir(), "config"),
 		"Host far\n  HostName 10.0.0.9\n  User inside\n  ProxyJump first,me@second:2022\nHost second\n  HostName 192.0.2.2\n  User unused\n"+
 			"Host first\n  Port 2021\nHost self\n  ProxyJump self\n")
-	far, err := Resolve([]string{"-F", file, "-o", "Port=99"}, "far")
+	far, err := Resolve(t.Context(), []string{"-F", file, "-o", "Port=99"}, "far")
 	require.NoError(t, err)
-	second, err := far.Jump()
+	second, err := far.Jump(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, "192.0.2.2", second.HostName)
 	assert.Equal(t, "me", second.User)
 	assert.Equal(t, 2022, second.Port, "the port of the command line is the host's")
-	first, err := second.Jump()
+	first, err := second.Jump(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, 2021, first.Port)
-	none, err := first.Jump()
+	none, err := first.Jump(t.Context())
 	require.NoError(t, err)
 	assert.Nil(t, none)
 
-	self, err := Resolve([]string{"-F", file}, "self")
+	self, err := Resolve(t.Context(), []string{"-F", file}, "self")
 	require.NoError(t, err)
-	_, err = self.Jump()
+	_, err = self.Jump(t.Context())
 	assert.Error(t, err)
 }
 
@@ -215,21 +216,21 @@ func TestTheFilesOfASettingHaveTheirTokensPutIn(t *testing.T) {
 	home, err := os.UserHomeDir()
 	require.NoError(t, err)
 	t.Setenv("GMUX_KEY", "mine")
-	c, err := Resolve([]string{"-F", "none", "-o", "IdentityFile=~/.ssh/%n-%p-${GMUX_KEY}"}, "Box")
+	c, err := Resolve(t.Context(), []string{"-F", "none", "-o", "IdentityFile=~/.ssh/%n-%p-${GMUX_KEY}"}, "Box")
 	require.NoError(t, err)
 	files, named, err := c.Identities()
 	require.NoError(t, err)
 	assert.True(t, named)
 	assert.Equal(t, []string{filepath.Join(home, ".ssh", "Box-22-mine")}, files)
 
-	c, err = Resolve([]string{"-F", "none"}, "box")
+	c, err = Resolve(t.Context(), []string{"-F", "none"}, "box")
 	require.NoError(t, err)
 	files, named, err = c.Identities()
 	require.NoError(t, err)
 	assert.False(t, named)
 	assert.Contains(t, files, filepath.Join(home, ".ssh", "id_ed25519"))
 
-	c, err = Resolve([]string{"-F", "none", "-o", "IdentityFile=none"}, "box")
+	c, err = Resolve(t.Context(), []string{"-F", "none", "-o", "IdentityFile=none"}, "box")
 	require.NoError(t, err)
 	files, named, err = c.Identities()
 	require.NoError(t, err)

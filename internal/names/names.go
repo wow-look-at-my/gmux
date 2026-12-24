@@ -2,7 +2,7 @@
 // its own, mDNSResponder, and not in resolv.conf. So its socket is asked where there is one. dnssd_ipc.h of Apple's
 // mDNSResponder has the protocol.
 
-package sshc
+package names
 
 import (
 	"bytes"
@@ -14,6 +14,7 @@ import (
 	"net"
 	"net/netip"
 	"os"
+	"strings"
 	"time"
 )
 
@@ -47,19 +48,19 @@ const (
 // errNoResponder is for a machine with no such service, or with one that does not answer as it should.
 var errNoResponder = errors.New("no mDNSResponder")
 
-// dialName connects to a host by its name.
-func dialName(ctx context.Context, dialer *net.Dialer, network, host, port string) (net.Conn, error) {
+// Dial connects to a host by its name.
+func Dial(ctx context.Context, dialer *net.Dialer, network, host, port string) (net.Conn, error) {
 	if _, err := netip.ParseAddr(host); err == nil {
 		return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
 	}
-	addresses, err := asked(ctx, network, host)
+	found, err := asked(ctx, network, host)
 	if errors.Is(err, errNoResponder) {
 		return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
 	}
 	if err != nil {
 		return nil, err
 	}
-	return dialFirst(ctx, addresses, func(ctx context.Context, address netip.Addr) (net.Conn, error) {
+	return dialFirst(ctx, found.Addresses, func(ctx context.Context, address netip.Addr) (net.Conn, error) {
 		return dialer.DialContext(ctx, network, net.JoinHostPort(address.String(), port))
 	})
 }
@@ -111,11 +112,11 @@ func dialFirst(ctx context.Context, addresses []netip.Addr, dial func(context.Co
 }
 
 // asked asks the service of macOS for the addresses of a host.
-func asked(ctx context.Context, network, host string) ([]netip.Addr, error) {
+func asked(ctx context.Context, network, host string) (Host, error) {
 	var dialer net.Dialer
 	conn, err := dialer.DialContext(ctx, "unix", responder())
 	if err != nil {
-		return nil, errNoResponder
+		return Host{}, errNoResponder
 	}
 	defer conn.Close()
 	defer context.AfterFunc(ctx, func() { conn.Close() })()
@@ -138,39 +139,40 @@ func asked(ctx context.Context, network, host string) ([]netip.Addr, error) {
 	binary.BigEndian.PutUint32(request[4:], uint32(len(body)))
 	binary.BigEndian.PutUint32(request[12:], addressRequest)
 	if _, err := conn.Write(append(request, body...)); err != nil {
-		return nil, errNoResponder
+		return Host{}, errNoResponder
 	}
 	var code int32
 	if err := binary.Read(conn, binary.BigEndian, &code); err != nil || code != 0 && code != noAuth {
-		return nil, errNoResponder
+		return Host{}, errNoResponder
 	}
 
-	var found []netip.Addr
+	var found Host
 	for waiting > 0 {
 		answer, err := readAnswer(conn)
 		if err != nil {
-			if len(found) > 0 {
+			if len(found.Addresses) > 0 {
 				break
 			}
 			if ctx.Err() != nil {
-				return nil, ctx.Err()
+				return Host{}, ctx.Err()
 			}
-			return nil, errNoResponder
+			return Host{}, errNoResponder
 		}
 		switch {
 		case answer.code == noSuchRecord || answer.code == noSuchName:
 			waiting--
 		case answer.code != 0:
-			return nil, fmt.Errorf("macOS does not resolve %s: error %d", host, answer.code)
+			return Host{}, fmt.Errorf("macOS does not resolve %s: error %d", host, answer.code)
 		case answer.address.IsValid() && answer.flags&flagAdd != 0:
-			if len(found) == 0 {
+			if len(found.Addresses) == 0 {
 				_ = conn.SetReadDeadline(time.Now().Add(secondFamily))
 			}
-			found = append(found, answer.address)
+			found.Addresses = append(found.Addresses, answer.address)
+			found.Canonical = answer.name
 		}
 	}
-	if len(found) == 0 {
-		return nil, fmt.Errorf("could not resolve hostname %s: no such name", host)
+	if len(found.Addresses) == 0 {
+		return Host{}, fmt.Errorf("could not resolve hostname %s: no such name", host)
 	}
 	return found, nil
 }
@@ -180,6 +182,8 @@ type answer struct {
 	flags   uint32
 	code    int32
 	address netip.Addr
+	// name is the name the address belongs to, at the end of the aliases.
+	name string
 }
 
 func readAnswer(conn io.Reader) (answer, error) {
@@ -205,6 +209,7 @@ func readAnswer(conn io.Reader) (answer, error) {
 	if end < 0 {
 		return a, errNoResponder
 	}
+	a.name = strings.TrimSuffix(string(body[12:12+end]), ".")
 	record := body[12+end+1:]
 	if len(record) < 6 {
 		return a, errNoResponder

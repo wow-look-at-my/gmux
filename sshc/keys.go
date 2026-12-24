@@ -4,7 +4,6 @@ package sshc
 
 import (
 	"context"
-	"crypto/rsa"
 	"errors"
 	"fmt"
 	"io"
@@ -301,13 +300,4 @@ func (s *signIn) lend(raw any, path string) {
 	if err := s.keyring.Add(agent.AddedKey{PrivateKey: raw, Comment: path}); err != nil {
 		s.o.logf("%s: the key agent did not take %s: %v", s.conf.Name, path, err)
 	}
-}
-
-func rsaBits(key ssh.PublicKey) int {
-	if with, ok := key.(ssh.CryptoPublicKey); ok {
-		if plain, ok := with.CryptoPublicKey().(*rsa.PublicKey); ok {
-			return plain.N.BitLen()
-		}
-	}
-	return 0
 }

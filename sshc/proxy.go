@@ -6,7 +6,6 @@ import (
 	"io"
 	"net"
 	"os"
-	"os/exec"
 	"sync"
 	"syscall"
 	"time"
@@ -33,17 +32,11 @@ func proxied(conf *sshconf.Config, o Options) (net.Conn, error) {
 		return nil, err
 	}
 	defer outW.Close()
-	shell := os.Getenv("SHELL")
-	if shell == "" {
-		shell = "/bin/sh"
-	}
-	cmd := exec.Command(shell, "-c", "exec "+line)
+	cmd := shell("exec " + line)
 	cmd.Stdin, cmd.Stdout = inR, outW
 	if o.Console != nil {
 		cmd.Stderr = o.Console
 	}
-	cmd.WaitDelay = time.Second
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
 	if err := pty.Begin(cmd); err != nil {
 		inW.Close()
 		outR.Close()

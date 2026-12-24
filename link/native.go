@@ -151,7 +151,7 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch bool, a
 	if program {
 		return nil, errProgram
 	}
-	conf, err := sshconf.Resolve(n.args, n.dest)
+	conf, err := sshconf.Resolve(ctx, n.args, n.dest)
 	var conn *sshc.Conn
 	if err == nil {
 		conn, err = sshc.Dial(ctx, conf, sshc.Options{

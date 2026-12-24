@@ -9,13 +9,10 @@ import (
 	"io/fs"
 	"os"
 	"os/exec"
-	"os/user"
 	"path/filepath"
 	"slices"
 	"strings"
 	"syscall"
-
-	"github.com/wow-look-at-my/go-containers/set"
 )
 
 // The kinds of setting, by how many values it takes and which of them stand.
@@ -49,10 +46,10 @@ var keywords = func() map[string]kind {
 			kbdinteractiveauthentication kbdinteractivedevices kexalgorithms loglevel macs
 			nohostauthenticationforlocalhost numberofpasswordprompts obscurekeystroketiming passwordauthentication
 			permitlocalcommand pkcs11provider port preferredauthentications proxyusefdpass pubkeyacceptedalgorithms
-			pubkeyauthentication requesttty requiredrsasize securitykeyprovider serveralivecountmax
+			pubkeyauthentication requesttty requiredrsasize refuseconnection securitykeyprovider serveralivecountmax
 			serveraliveinterval sessiontype stdinnull streamlocalbindmask streamlocalbindunlink
 			stricthostkeychecking syslogfacility tag tcpkeepalive tunnel tunneldevice updatehostkeys usekeychain
-			user verifyhostkeydns visualhostkey xauthlocation`,
+			user verifyhostkeydns visualhostkey warnweakcrypto xauthlocation`,
 		line: `addkeystoagent canonicaldomains canonicalizepermittedcnames channeltimeout globalknownhostsfile ipqos
 			logverbose permitremoteopen rekeylimit revokedhostkeys setenv userknownhostsfile`,
 		every: `certificatefile dynamicforward identityfile localforward remoteforward sendenv`,
@@ -73,7 +70,7 @@ var aliases = map[string]string{
 	"challengeresponseauthentication": "kbdinteractiveauthentication", "dsaauthentication": "pubkeyauthentication",
 	"hostbasedkeytypes": "hostbasedacceptedalgorithms", "identityfile2": "identityfile",
 	"pubkeyacceptedkeytypes": "pubkeyacceptedalgorithms", "skeyauthentication": "kbdinteractiveauthentication",
-	"smartcarddevice": "pkcs11provider", "tisauthentication": "kbdinteractiveauthentication",
+	"keepalive": "tcpkeepalive", "smartcarddevice": "pkcs11provider", "tisauthentication": "kbdinteractiveauthentication",
 }
 
 // blank are the characters between the words of a line.
@@ -89,6 +86,8 @@ type reader struct {
 	host string
 	// tag is the value of Tag or -P so far.
 	final, again bool
+	// typed is set for a user that -l or the destination names.
+	typed bool
 }
 
 // block says which lines of a file count.
@@ -98,79 +97,6 @@ type block struct {
 	never bool
 	// own is set for a file of the user, and not for one of the machine.
 	own bool
-}
-
-// Resolve reads what the config says of a destination. args are the options of the ssh command, without its name.
-func Resolve(args []string, dest string) (*Config, error) {
-	me, err := user.Current()
-	if err != nil {
-		return nil, err
-	}
-	c := &Config{values: map[string]string{}, lists: map[string][]string{}, home: me.HomeDir, local: me.Username, uid: me.Uid}
-	r := &reader{c: c}
-	if err := r.commandLine(args); err != nil {
-		return nil, err
-	}
-	to, err := parseDest(dest, false)
-	if err != nil {
-		return nil, err
-	}
-	c.Name, c.HostName, r.host = to.Host, to.Host, to.Host
-	if to.User != "" {
-		c.first("user", to.User)
-	}
-	if to.Port != 0 {
-		c.first("port", fmt.Sprint(to.Port))
-	}
-	if err := r.files(); err != nil {
-		return nil, err
-	}
-	if err := r.settle(); err != nil {
-		return nil, err
-	}
-	if r.again {
-		r.final, r.host = true, c.HostName
-		if err := r.files(); err != nil {
-			return nil, err
-		}
-		if err := r.settle(); err != nil {
-			return nil, err
-		}
-	}
-	return c, nil
-}
-
-// settle works out the host, the user and the port from the settings so far.
-func (r *reader) settle() error {
-	c := r.c
-	if name := c.values["hostname"]; name != "" && !r.final {
-		host, err := expand(name, map[byte]string{'h': c.Name}, false)
-		if err != nil {
-			return err
-		}
-		c.HostName = host
-	}
-	c.HostName = strings.ToLower(c.HostName)
-	if how := c.Value("canonicalizehostname"); how != "no" && how != "false" {
-		return errors.New("CanonicalizeHostname is set")
-	}
-	c.User = c.local
-	if name := c.values["user"]; name != "" {
-		// A newer ssh expands these and an older one does not.
-		if strings.ContainsAny(name, "%$") {
-			return fmt.Errorf("the user %q has a token in it", name)
-		}
-		c.User = name
-	}
-	c.Port = 22
-	if text := c.values["port"]; text != "" {
-		port, err := parsePort(text)
-		if err != nil {
-			return err
-		}
-		c.Port = port
-	}
-	return nil
 }
 
 // first sets a value, unless it is set.
@@ -285,10 +211,15 @@ func (r *reader) set(keyword, raw string, words []string, active bool) error {
 	if (k == one || k == every && !strings.HasSuffix(keyword, "forward") && keyword != "sendenv") && len(words) > 1 {
 		return fmt.Errorf("%q has more than one argument", keyword)
 	}
+	if err := check(keyword, words); err != nil {
+		return err
+	}
 	if !active || k == ignored {
 		return nil
 	}
 	switch {
+	case keyword == "refuseconnection":
+		return fmt.Errorf("%w: %s", ErrRefused, words[0])
 	case keyword == "proxyjump":
 		r.jump(raw)
 	case keyword == "sendenv":
@@ -299,7 +230,7 @@ func (r *reader) set(keyword, raw string, words []string, active bool) error {
 		c.first(keyword, raw)
 	case k == line:
 		if len(c.lists[keyword]) == 0 {
-			c.lists[keyword] = words
+			c.lists[keyword] = once(keyword, words)
 		}
 	case k == every:
 		if value := strings.Join(words, " "); !slices.Contains(c.lists[keyword], value) {
@@ -371,6 +302,9 @@ func (r *reader) include(words []string, b block, depth int) error {
 	return nil
 }
 
+// Words cuts a line as ssh cuts the arguments of a setting.
+func Words(text string) ([]string, error) { return split(text) }
+
 // split cuts the rest of a line into words. A quote holds a word together, and a hash that starts a word starts a
 // comment.
 func split(text string) ([]string, error) {
@@ -414,85 +348,4 @@ func split(text string) ([]string, error) {
 		words = append(words, string(word))
 	}
 	return words, nil
-}
-
-// flags are the options of the command line that stand for a setting.
-var flags = map[byte]string{
-	'4': "addressfamily=inet", '6': "addressfamily=inet6", 'A': "forwardagent=yes", 'a': "forwardagent=no",
-	'C': "compression=yes", 'K': "gssapiauthentication=yes", 'k': "gssapidelegatecredentials=no",
-	'X': "forwardx11=yes", 'x': "forwardx11=no", 'Y': "forwardx11=yes",
-}
-
-// valued are the options that take a value and stand for a setting.
-var valued = map[byte]string{
-	'B': "bindinterface", 'b': "bindaddress", 'c': "ciphers", 'i': "identityfile", 'l': "user", 'm': "macs",
-	'P': "tag", 'p': "port",
-}
-
-// quiet are the options that say nothing of how a host is reached.
-var quiet = set.Of[byte]('n', 'q', 'T', 't', 'v')
-
-func (r *reader) commandLine(args []string) error {
-	for i := 0; i < len(args); i++ {
-		arg := args[i]
-		if len(arg) < 2 || arg[0] != '-' {
-			return fmt.Errorf("%q is not an option of ssh", arg)
-		}
-		for j := 1; j < len(arg); j++ {
-			opt := arg[j]
-			if setting, ok := flags[opt]; ok {
-				name, value, _ := strings.Cut(setting, "=")
-				r.c.first(name, value)
-				continue
-			}
-			if quiet.Contains(opt) {
-				continue
-			}
-			value := arg[j+1:]
-			if value == "" {
-				i++
-				if i >= len(args) {
-					return fmt.Errorf("-%c has no value", opt)
-				}
-				value = args[i]
-			}
-			if err := r.option(opt, value); err != nil {
-				return err
-			}
-			break
-		}
-	}
-	return nil
-}
-
-func (r *reader) option(opt byte, value string) error {
-	switch opt {
-	case 'F':
-		r.c.file = value
-		return nil
-	case 'J':
-		r.jump(value)
-		return nil
-	case 'o':
-		keyword, _, _ := strings.Cut(strings.TrimLeft(strings.ReplaceAll(value, "=", " "), blank), " ")
-		switch strings.ToLower(keyword) {
-		case "host", "match", "include":
-			return fmt.Errorf("-o %s is not an option", value)
-		}
-		return r.line(value, &block{active: true, own: true}, 0)
-	}
-	keyword, ok := valued[opt]
-	if !ok {
-		return fmt.Errorf("-%c is not known here", opt)
-	}
-	if opt == 'i' {
-		path, err := r.c.tilde(value)
-		if err != nil {
-			return err
-		}
-		if _, err := os.Stat(path); err != nil {
-			return nil
-		}
-	}
-	return r.set(keyword, value, []string{value}, true)
 }

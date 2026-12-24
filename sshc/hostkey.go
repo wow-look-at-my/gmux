@@ -1,9 +1,8 @@
-// hostkey.go decides whether the key a host shows is the host's.
+// hostkey.go decides whether the key a host shows is the host's, as check_host_key of OpenSSH does.
 
 package sshc
 
 import (
-	"crypto/ed25519"
 	"errors"
 	"fmt"
 	"net"
@@ -12,316 +11,344 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
+	"github.com/wow-look-at-my/go-tmux/internal/krl"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/knownhosts"
 )
 
-// hostKeys is what the known_hosts files say of one host.
+// hostKeys is the check of the key of one host.
 type hostKeys struct {
-	s *signIn
-	// check is nil when no file names any host.
-	check ssh.HostKeyCallback
-	// authorities are the keys the files trust to sign the key of the host.
-	authorities []ssh.PublicKey
-	// own is the file a new key goes to.
-	own string
+	s            *signIn
+	own, machine []string
+	// name is how the files write the host with its port. alias is the name the config gives it there.
+	name, alias string
+	// accepted are the kinds of key the config takes.
+	accepted []string
+	// passed is the key that was found good. A later key exchange shows it again.
+	passed ssh.PublicKey
+	// address is the address the files keep beside the name.
+	address string
+	// dns is set when the DNS was asked, and dnsHas when it has the key.
+	dns, dnsHas bool
+	// learns is set when the host may tell its other keys.
+	learns bool
 }
 
 func (s *signIn) hostKeys() (*hostKeys, error) {
-	own, machine, err := s.conf.KnownHosts()
+	conf := s.conf
+	own, machine, err := conf.KnownHosts()
 	if err != nil {
 		return nil, failed(Program, "the known_hosts files: %w", err)
 	}
-	h := &hostKeys{s: s}
-	if len(own) > 0 {
-		h.own = own[0]
-	}
-	var files []string
-	for _, file := range append(own, machine...) {
-		text, err := os.ReadFile(file)
-		if err != nil {
-			continue
-		}
-		// A file with no line that can be read says nothing.
-		if _, err := knownhosts.New(file); err != nil {
-			s.o.logf("%s: %v", s.conf.Name, err)
-			continue
-		}
-		files = append(files, file)
-		h.authorities = append(h.authorities, authorities(string(text), s.address, s.plain())...)
-	}
-	if len(files) > 0 {
-		if h.check, err = knownhosts.New(files...); err != nil {
-			return nil, failed(Program, "%w", err)
-		}
+	h := &hostKeys{s: s, own: own, machine: machine, alias: strings.ToLower(conf.Value("hostkeyalias"))}
+	h.name = h.alias
+	if h.name == "" {
+		h.name = hostfile.Name(conf.HostName, conf.Port)
 	}
 	return h, nil
 }
 
-// authorities are the keys a known_hosts text trusts to sign the keys of a host, by any of its addresses.
-func authorities(text string, addresses ...string) []ssh.PublicKey {
-	var keys []ssh.PublicKey
-	for _, line := range strings.Split(text, "\n") {
-		words := strings.Fields(line)
-		if len(words) < 4 || words[0] != "@cert-authority" {
-			continue
-		}
-		if !slices.ContainsFunc(addresses, func(address string) bool {
-			return sshconf.MatchName(strings.ToLower(knownhosts.Normalize(address)), words[1])
-		}) {
-			continue
-		}
-		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(strings.Join(words[2:4], " "))); err == nil {
-			keys = append(keys, key)
-		}
-	}
-	return keys
-}
-
-// signed reports whether an authority of the files vouches for the certificate a host shows.
-func (h *hostKeys) signed(address string, cert *ssh.Certificate) (bool, error) {
-	if !slices.ContainsFunc(h.authorities, func(key ssh.PublicKey) bool { return same(key, cert.SignatureKey) }) {
-		return false, nil
-	}
-	for _, key := range []ssh.PublicKey{cert.Key, cert.SignatureKey} {
-		var revoked *knownhosts.RevokedError
-		if err := h.check(address, nowhere, key); errors.As(err, &revoked) {
-			return false, err
-		}
-	}
-	checker := ssh.CertChecker{IsHostAuthority: func(ssh.PublicKey, string) bool { return true }}
-	return true, checker.CheckHostKey(address, nowhere, cert)
-}
-
-// nowhere stands for the address of a host, which the check of a key leaves out: the name decides.
-var nowhere = &net.TCPAddr{IP: net.IPv4zero}
-
-// known are the keys the files have for an address.
-func (h *hostKeys) known(address string) []knownhosts.KnownKey {
-	if h.check == nil {
+// verify is the check of the key a host shows.
+func (h *hostKeys) verify(_ string, remote net.Addr, key ssh.PublicKey) error {
+	if h.passed != nil && hostfile.Same(h.passed, key) {
 		return nil
 	}
-	// No host has this key, so the error lists each key that the files have.
-	stranger, err := ssh.NewPublicKey(ed25519.PublicKey(make([]byte, ed25519.PublicKeySize)))
+	h.learns = false
+	if err := strong(h.s.conf, key); err != nil {
+		return h.s.refuse(Auth, "%w", err)
+	}
+	if err := h.revoked(key); err != nil {
+		return h.s.refuse(Auth, "Host key verification failed: %w", err)
+	}
+	if !h.inDNS(key) {
+		if err := h.check(remote, key); err != nil {
+			return err
+		}
+	}
+	h.passed = key
+	return nil
+}
+
+// revoked refuses a key that the file of RevokedHostKeys has. A file that cannot be read refuses each key.
+func (h *hostKeys) revoked(key ssh.PublicKey) error {
+	files, err := h.s.conf.Paths("revokedhostkeys")
 	if err != nil {
-		return nil
+		return err
 	}
-	var said *knownhosts.KeyError
-	if errors.As(h.check(address, nowhere, stranger), &said) {
-		return said.Want
+	for _, file := range files {
+		text, err := os.ReadFile(file)
+		if err != nil {
+			return err
+		}
+		list, err := krl.Parse(text)
+		if err != nil {
+			return fmt.Errorf("%s: %w", file, err)
+		}
+		if list.Revoked(key) {
+			return fmt.Errorf("%s revokes the key of %s", file, h.s.conf.Name)
+		}
 	}
 	return nil
 }
 
-// algorithms are the kinds of key to ask the host for. A kind that a file has comes first: a host shows one key.
-func (h *hostKeys) algorithms() ([]string, error) {
-	usual := slices.Clone(ssh.SupportedAlgorithms().HostKeys)
-	if spec := h.s.conf.Value("hostkeyalgorithms"); spec != "" {
-		all := append(slices.Clone(usual), ssh.InsecureAlgorithms().HostKeys...)
-		picked, err := assemble(spec, usual, all)
-		if err != nil {
-			return nil, failed(Program, "HostKeyAlgorithms: %w", err)
-		}
-		usual = picked
-	}
-	if len(h.authorities) == 0 {
-		// With no authority to trust, the plain key is the one a file can have.
-		usual = slices.DeleteFunc(usual, func(name string) bool { return strings.Contains(name, "-cert-") })
-	}
-	if spec := h.s.conf.Value("hostkeyalgorithms"); spec != "" && !strings.HasPrefix(spec, "+") && !strings.HasPrefix(spec, "-") {
-		return usual, nil
-	}
-	have := h.known(h.s.address)
-	if len(have) == 0 {
-		have = h.known(h.s.plain())
-	}
-	isKnown := func(name string) bool {
-		return slices.ContainsFunc(have, func(k knownhosts.KnownKey) bool { return kindOf(name) == k.Key.Type() })
-	}
-	first := slices.DeleteFunc(slices.Clone(usual), func(name string) bool { return !strings.Contains(name, "-cert-") && !isKnown(name) })
-	return append(first, slices.DeleteFunc(usual, func(name string) bool { return slices.Contains(first, name) })...), nil
-}
-
-// called is the short name ssh gives a kind of key.
-func called(key ssh.PublicKey) string {
-	kind := key.Type()
-	switch {
-	case strings.HasPrefix(kind, "ecdsa-"):
-		return "ECDSA"
-	case touched(key):
-		return strings.ToUpper(strings.TrimSuffix(kind, "@openssh.com"))
-	}
-	return strings.ToUpper(strings.TrimPrefix(kind, "ssh-"))
-}
-
-// kindOf is the kind of key an algorithm signs with.
-func kindOf(algorithm string) string {
-	if strings.HasPrefix(algorithm, "rsa-sha2-") {
-		return ssh.KeyAlgoRSA
-	}
-	return algorithm
-}
-
-// verify is the check of the key a host shows.
-func (h *hostKeys) verify(address string, _ net.Addr, key ssh.PublicKey) error {
+func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey) error {
 	conf := h.s.conf
-	if err := strong(conf, key); err != nil {
-		return h.s.refuse(Auth, "%w", err)
-	}
-	if ip := net.ParseIP(conf.HostName); conf.Yes("nohostauthenticationforlocalhost") && (conf.HostName == "localhost" || ip != nil && ip.IsLoopback()) {
+	loop := hostfile.Loopback(remote)
+	if loop && h.alias == "" && conf.Yes("nohostauthenticationforlocalhost") {
 		return nil
 	}
+	if ip := ipOf(remote); conf.Yes("checkhostip") && !loop && ip != "" && ip != conf.HostName {
+		h.address = hostfile.Name(ip, conf.Port)
+	}
+	entries, err := h.entries(h.name, "HOSTNAME", key)
+	if err != nil {
+		return h.s.refuse(Auth, "Host key verification failed: %w", err)
+	}
 	if cert, ok := key.(*ssh.Certificate); ok {
-		trusted, err := h.signed(address, cert)
-		if err != nil {
-			return h.s.refuse(Auth, "the certificate of %s: %w", conf.Name, err)
-		}
-		if trusted {
-			return nil
+		switch status, _ := hostfile.Check(entries, cert); status {
+		case hostfile.Dead:
+			return h.dead(cert)
+		case hostfile.Known:
+			err := h.vouches(cert)
+			if err == nil {
+				return nil
+			}
+			h.s.tell("%v\n", err)
+		case hostfile.New:
+			if h.port() && h.anyPort(cert) {
+				return nil
+			}
 		}
 		// A certificate nobody here trusts still carries the plain key.
 		key = cert.Key
 	}
-	state, err := h.look(address, key)
-	if err == nil && state == stranger && address != h.s.plain() {
-		// A file can name the host with no port.
-		if at, other := h.look(h.s.plain(), key); other == nil && at == familiar {
-			state = familiar
+	if !h.takes(key) {
+		return h.s.refuse(Auth, "Host key verification failed: HostKeyAlgorithms has no %s", key.Type())
+	}
+	return h.plain(key, entries, remote)
+}
+
+// ipOf is the address of the host, or empty behind a proxy command.
+func ipOf(remote net.Addr) string {
+	if to, ok := remote.(*net.TCPAddr); ok {
+		return to.IP.String()
+	}
+	return ""
+}
+
+// port reports whether the files write the host with a port.
+func (h *hostKeys) port() bool { return h.alias == "" && h.s.conf.Port != 22 }
+
+// anyPort reports whether the files know the key by the name with no port.
+func (h *hostKeys) anyPort(key ssh.PublicKey) bool {
+	entries := hostfile.Load(slices.Concat(h.own, h.machine), h.s.conf.HostName)
+	if cert, ok := key.(*ssh.Certificate); ok {
+		if status, _ := hostfile.Check(entries, cert); status == hostfile.Known && h.vouches(cert) == nil {
+			return true
 		}
+		key = cert.Key
 	}
-	if err != nil {
-		return h.s.refuse(Auth, "%w", err)
+	status, _ := hostfile.Check(entries, key)
+	return status == hostfile.Known && h.takes(key)
+}
+
+// vouches checks the certificate of a host. An authority of the files signed it.
+func (h *hostKeys) vouches(cert *ssh.Certificate) error {
+	name := h.alias
+	if name == "" {
+		name = h.s.conf.HostName
 	}
-	if state == familiar {
-		return nil
+	now := uint64(time.Now().Unix())
+	switch {
+	case cert.CertType != ssh.HostCert:
+		return errors.New("Certificate invalid: not a host certificate")
+	case now < cert.ValidAfter:
+		return errors.New("Certificate invalid: not yet valid")
+	case now >= cert.ValidBefore:
+		return errors.New("Certificate invalid: expired")
+	case len(cert.ValidPrincipals) > 0 && !slices.Contains(cert.ValidPrincipals, name):
+		return errors.New("Certificate invalid: name is not a listed principal")
+	case len(cert.CriticalOptions) > 0:
+		return errors.New("Certificate contains unsupported critical options")
 	}
-	how := strings.ToLower(conf.Value("stricthostkeychecking"))
-	if state == changed {
-		if how == "no" || how == "off" {
-			return h.s.refuse(Program, "the key of %s changed and the ssh config takes it all the same", conf.Name)
-		}
-		where := h.lines(address, key)
-		h.s.tell("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nThe host key of %s is not the one %s has. Someone can be listening in, or the host has a new key.\nThe new key is %s %s.\n",
-			conf.Name, where, key.Type(), ssh.FingerprintSHA256(key))
-		return h.s.refuse(Auth, "Host key verification failed: the key of %s changed, and is not the one in %s", conf.Name, where)
+	usual := []string{
+		ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoSKED25519,
+		ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
 	}
-	switch how {
-	case "no", "off", "accept-new":
-	case "yes":
-		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known, and StrictHostKeyChecking is on", conf.Name)
-	default:
-		if err := h.ask(key); err != nil {
-			return err
-		}
-	}
-	if err := h.add(address, key); err != nil {
-		h.s.tell("Failed to add the host to the list of known hosts (%s): %v\n", h.own, err)
+	names, err := assemble(h.s.conf.Value("casignaturealgorithms"), usual, append(slices.Clone(usual), ssh.KeyAlgoRSA))
+	if err != nil || !slices.Contains(names, cert.Signature.Format) {
+		return errors.New("Certificate signed with disallowed algorithm")
 	}
 	return nil
 }
 
 // strong refuses an RSA key that is shorter than the config allows.
 func strong(conf *sshconf.Config, key ssh.PublicKey) error {
+	if cert, ok := key.(*ssh.Certificate); ok {
+		key = cert.Key
+	}
 	least, err := strconv.Atoi(conf.Value("requiredrsasize"))
 	if err != nil || key.Type() != ssh.KeyAlgoRSA {
 		return err
 	}
-	if bits := rsaBits(key); bits < least {
+	if bits := hostfile.Bits(key); bits < least {
 		return fmt.Errorf("the RSA key of %s has %d bits, and the ssh config asks for %d", conf.Name, bits, least)
 	}
 	return nil
 }
 
-type standing int
-
+// How StrictHostKeyChecking stands.
 const (
-	stranger standing = iota
-	familiar
-	changed
+	strictYes = "yes"
+	strictNew = "accept-new"
+	strictAsk = "ask"
+	strictOff = "off"
 )
 
-// look says how a key stands to what the files have for an address.
-func (h *hostKeys) look(address string, key ssh.PublicKey) (standing, error) {
-	if h.check == nil {
-		return stranger, nil
+func (h *hostKeys) strict() string {
+	switch how := strings.ToLower(h.s.conf.Value("stricthostkeychecking")); how {
+	case "yes", "true":
+		return strictYes
+	case "no", "false", "off":
+		return strictOff
+	case strictNew:
+		return strictNew
 	}
-	err := h.check(address, nowhere, key)
-	if err == nil {
-		return familiar, nil
-	}
-	var said *knownhosts.KeyError
-	if !errors.As(err, &said) {
-		return stranger, err
-	}
-	for _, want := range said.Want {
-		if want.Key.Type() == key.Type() {
-			return changed, nil
-		}
-	}
-	return stranger, nil
+	return strictAsk
 }
 
-// lines names the file and line of the key that stands against the shown.
-func (h *hostKeys) lines(address string, key ssh.PublicKey) string {
-	for _, want := range h.known(address) {
-		if want.Key.Type() == key.Type() {
-			return want.Filename + ":" + strconv.Itoa(want.Line)
-		}
-	}
-	return "the known_hosts file"
-}
-
-func (h *hostKeys) ask(key ssh.PublicKey) error {
-	name, print := h.s.conf.Name, ssh.FingerprintSHA256(key)
-	if !h.s.asks() {
-		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known yet", name)
-	}
-	prompt := fmt.Sprintf("The authenticity of host '%s' can't be established.\n%s key fingerprint is %s.\n"+
-		"Are you sure you want to continue connecting (yes/no/[fingerprint])? ", name, called(key), print)
-	for {
-		answer, err := h.s.o.Console.Ask(h.s.ctx, prompt, false)
+// plain checks a key that is no certificate.
+func (h *hostKeys) plain(key ssh.PublicKey, entries []hostfile.Entry, remote net.Addr) error {
+	status, found := hostfile.Check(entries, key)
+	byIP, ipFound := status, found
+	if h.address != "" {
+		others, err := h.entries(h.address, "ADDRESS", key)
 		if err != nil {
-			return h.s.refuse(Auth, "%w", err)
+			return h.s.refuse(Auth, "Host key verification failed: %w", err)
 		}
-		switch answer = strings.TrimSpace(answer); {
-		case strings.EqualFold(answer, "yes"), answer == print:
-			return nil
-		case strings.EqualFold(answer, "no"):
-			return h.s.refuse(Auth, "Host key verification failed: the key of %s was not accepted", name)
-		}
-		prompt = "Please type 'yes', 'no' or the fingerprint: "
+		byIP, ipFound = hostfile.Check(others, key)
 	}
+	readonly := len(h.own) == 0 || found != nil && fromCommand(*found) || strings.ContainsAny(h.s.conf.HostName, "@?*#[]|'\"\\")
+	switch status {
+	case hostfile.Dead:
+		return h.dead(key)
+	case hostfile.Changed:
+		return h.changed(key, *found, byIP, ipFound)
+	case hostfile.New:
+		if h.port() && h.anyPort(key) {
+			return nil
+		}
+		if err := h.stranger(key, remote, readonly, byIP == hostfile.New); err != nil {
+			return err
+		}
+	case hostfile.Known:
+		h.learns = !fromCommand(*found) && !slices.Contains(h.machine, found.File) &&
+			(ipFound == nil || !slices.Contains(h.machine, ipFound.File))
+		if h.address != "" && byIP == hostfile.New {
+			if !readonly {
+				h.keep(h.address, "", key)
+			}
+		} else if h.s.conf.Yes("visualhostkey") {
+			h.s.tell("Host key fingerprint is: %s\n%s\n", h.print(key), h.picture(key))
+		}
+	}
+	if h.address != "" && byIP == hostfile.Changed {
+		return h.otherAddress(key, *ipFound)
+	}
+	return nil
 }
 
-// add writes a new key to the user's file.
-func (h *hostKeys) add(address string, key ssh.PublicKey) error {
-	if h.own == "" {
+// stranger is a key no file has. The user or the config says whether it is taken, and the user's file keeps it.
+func (h *hostKeys) stranger(key ssh.PublicKey, remote net.Addr, readonly, newAddress bool) error {
+	name := h.s.conf.Name
+	how := h.strict()
+	switch {
+	case readonly:
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known, and no file can keep it", name)
+	case how == strictYes:
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known, and StrictHostKeyChecking is on", name)
+	case how == strictAsk:
+		if err := h.confirm(h.question(key, remote), h.print(key)); err != nil {
+			return err
+		}
+		h.learns = true
+	}
+	address := ""
+	if newAddress {
+		address = h.address
+	}
+	h.keep(h.name, address, key)
+	return nil
+}
+
+// warnChanged says that the key of the host is not the one that is expected.
+func (h *hostKeys) warnChanged(key ssh.PublicKey) {
+	h.s.tell(swap+"Someone could be listening in on you right now, or the host has a new key.\n"+
+		"The fingerprint for the %s key sent by the remote host is\n%s.\n", hostfile.Type(key), h.print(key))
+}
+
+// changed is a host that shows another key than the one a file has.
+func (h *hostKeys) changed(key ssh.PublicKey, found hostfile.Entry, byIP hostfile.Status, ipFound *hostfile.Entry) error {
+	if h.address != "" && (byIP != hostfile.Changed || ipFound != nil && !hostfile.Same(ipFound.Key, found.Key)) {
+		h.s.tell(fake+"The key for the host %s has changed, and the key for its address %s has not changed with it.\n", h.name, h.address)
+	}
+	h.warnChanged(key)
+	where := found.File + ":" + strconv.Itoa(found.Line)
+	h.s.tell("Offending %s key in %s\n", hostfile.Type(found.Key), where)
+	if h.strict() != strictOff {
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s changed, and is not the one in %s", h.s.conf.Name, where)
+	}
+	return h.unsafe()
+}
+
+// dead is a key a file marks as revoked.
+func (h *hostKeys) dead(key ssh.PublicKey) error {
+	h.s.tell(gone+"The %s host key for %s is marked as revoked.\n", hostfile.Type(key), h.name)
+	if h.strict() != strictOff {
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s is marked as revoked", h.s.conf.Name)
+	}
+	return h.unsafe()
+}
+
+// unsafe lets a connection go on with a host that can be another. It gets no
+// password and no way back here.
+func (h *hostKeys) unsafe() error {
+	conf := h.s.conf
+	h.s.unsafe = true
+	h.s.tell("Passwords, the agent, X11 and forwards are off for %s, because its key is not the one that is known.\n", conf.Name)
+	if conf.Yes("exitonforwardfailure") {
+		return h.s.refuse(Auth, "forwarding disabled due to host key check failure")
+	}
+	return nil
+}
+
+// otherAddress is a key that is right for the name of a host, and not the one a file has for its address.
+func (h *hostKeys) otherAddress(key ssh.PublicKey, found hostfile.Entry) error {
+	text := fmt.Sprintf("Warning: the %s host key for '%s' differs from the key for the IP address '%s'\nOffending key for IP in %s:%d\n",
+		hostfile.Type(key), h.name, h.address, found.File, found.Line)
+	if h.strict() == strictAsk {
+		return h.confirm(text+"Are you sure you want to continue connecting (yes/no)? ", "")
+	}
+	h.s.tell("%s", text)
+	if h.strict() == strictOff {
 		return nil
 	}
-	name := knownhosts.Normalize(address)
-	if h.s.conf.Yes("hashknownhosts") {
-		name = knownhosts.HashHostname(name)
+	return h.s.refuse(Auth, "Host key verification failed: the address of %s has another key", h.s.conf.Name)
+}
+
+// keep writes a key to the user's file.
+func (h *hostKeys) keep(name, address string, key ssh.PublicKey) {
+	file := h.own[0]
+	err := os.MkdirAll(filepath.Dir(file), 0o700)
+	if err == nil {
+		err = hostfile.Add(file, name, address, key, h.s.conf.Yes("hashknownhosts"))
 	}
-	if err := os.MkdirAll(filepath.Dir(h.own), 0o700); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(h.own, os.O_RDWR|os.O_CREATE|os.O_APPEND, 0o600)
 	if err != nil {
-		return err
+		h.s.tell("Failed to add the host to the list of known hosts (%s): %v\n", file, err)
+		return
 	}
-	defer f.Close()
-	line := knownhosts.Line([]string{name}, key) + "\n"
-	if info, err := f.Stat(); err == nil && info.Mode().IsRegular() && info.Size() > 0 {
-		last := make([]byte, 1)
-		if _, err := f.ReadAt(last, info.Size()-1); err == nil && last[0] != '\n' {
-			line = "\n" + line
-		}
-	}
-	if _, err := f.WriteString(line); err != nil {
-		return err
-	}
-	h.s.tell("Warning: Permanently added '%s' (%s) to the list of known hosts.\n", h.s.conf.Name, key.Type())
-	return nil
+	h.s.tell("Warning: Permanently added '%s' (%s) to the list of known hosts.\n", name, hostfile.Type(key))
 }

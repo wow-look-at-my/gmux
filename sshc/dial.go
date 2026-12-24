@@ -92,12 +92,12 @@ func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
 	if err := follows(conf); err != nil {
 		return nil, err
 	}
-	for _, keyword := range []string{"compression", "ipqos", "channeltimeout"} {
+	for _, keyword := range []string{"compression", "channeltimeout"} {
 		if conf.Yes(keyword) || len(conf.List(keyword)) > 0 {
 			o.logf("%s: gmux's own ssh does without the %s of the ssh config", conf.Name, keyword)
 		}
 	}
-	jump, err := conf.Jump()
+	jump, err := conf.Jump(ctx)
 	if err != nil {
 		return nil, failed(Program, "%w", err)
 	}
@@ -121,22 +121,16 @@ func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
 // follows refuses a config with a setting this client does not have.
 func follows(conf *sshconf.Config) *Error {
 	for _, keyword := range []string{
-		"bindinterface", "casignaturealgorithms", "knownhostscommand", "pkcs11provider", "rekeylimit", "revokedhostkeys",
+		"pkcs11provider", "rekeylimit",
 	} {
 		if conf.Set(keyword) {
 			return failed(Program, "the ssh config sets %s", keyword)
 		}
 	}
-	for _, keyword := range []string{"hostbasedauthentication", "proxyusefdpass"} {
+	for _, keyword := range []string{"hostbasedauthentication"} {
 		if conf.Yes(keyword) {
 			return failed(Program, "the ssh config sets %s", keyword)
 		}
-	}
-	if conf.Yes("permitlocalcommand") && conf.Set("localcommand") {
-		return failed(Program, "the ssh config has a LocalCommand")
-	}
-	if how := strings.ToLower(conf.Value("verifyhostkeydns")); how != "" && how != "no" && how != "false" {
-		return failed(Program, "the ssh config sets VerifyHostKeyDNS")
 	}
 	if how := strings.ToLower(conf.Value("tunnel")); how != "" && how != "no" && how != "false" {
 		return failed(Program, "the ssh config sets Tunnel")
@@ -222,15 +216,26 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		wire.Close()
 		return nil, timedOut(context.Cause(ctx))
 	}
-	c := &Conn{
-		client: ssh.NewClient(inner, channels, requests), conf: conf, wire: wire, heard: heard,
-		done: make(chan struct{}), through: through,
+	c := &Conn{conf: conf, wire: wire, heard: heard, done: make(chan struct{}), through: through}
+	rest, learned := c.learn(s.keys, inner, requests)
+	c.client = ssh.NewClient(inner, channels, rest)
+	if s.keys.learns && s.keys.updates() == "ask" {
+		select {
+		case <-learned:
+		case <-time.After(learnWait):
+		}
 	}
-	if c.agent, err = forwardedAgent(conf); err != nil {
+	if !s.unsafe {
+		if c.agent, err = forwardedAgent(conf); err != nil {
+			c.client.Close()
+			return nil, failed(Program, "ForwardAgent: %w", err)
+		}
+		c.forwardAgent()
+	}
+	if err := localCommand(ctx, conf, o, "NONE"); err != nil {
 		c.client.Close()
-		return nil, failed(Program, "ForwardAgent: %w", err)
+		return nil, err
 	}
-	c.forwardAgent()
 	if o.Alive == 0 {
 		every, _ := duration(conf.Value("serveraliveinterval"))
 		misses, _ := strconv.Atoi(conf.Value("serveralivecountmax"))
@@ -240,56 +245,13 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 	return c, nil
 }
 
-// duration reads a time as ssh writes one: seconds, or numbers with a unit.
+// duration reads a time as ssh writes one. None and an empty one are zero.
 func duration(text string) (time.Duration, error) {
-	if seconds, err := strconv.Atoi(text); err == nil && seconds >= 0 {
-		return time.Duration(seconds) * time.Second, nil
+	if text == "" || strings.EqualFold(text, "none") {
+		return 0, nil
 	}
-	return time.ParseDuration(strings.ToLower(text))
-}
-
-// reach opens the connection under ssh: over a jump host, through a proxy command, or straight to the host.
-func reach(ctx context.Context, conf *sshconf.Config, o Options, through *Conn) (net.Conn, error) {
-	network := "tcp"
-	switch strings.ToLower(conf.Value("addressfamily")) {
-	case "inet":
-		network = "tcp4"
-	case "inet6":
-		network = "tcp6"
-	}
-	address := net.JoinHostPort(conf.HostName, strconv.Itoa(conf.Port))
-	if through != nil {
-		return through.client.DialContext(ctx, "tcp", address)
-	}
-	if conf.Set("proxycommand") {
-		return proxied(conf, o)
-	}
-	dialer := &net.Dialer{}
-	if bind := conf.Value("bindaddress"); bind != "" {
-		local, err := net.ResolveTCPAddr(network, net.JoinHostPort(bind, "0"))
-		if err != nil {
-			return nil, err
-		}
-		dialer.LocalAddr = local
-	}
-	tries, err := strconv.Atoi(conf.Value("connectionattempts"))
-	if err != nil {
-		return nil, failed(Program, "ConnectionAttempts: %w", err)
-	}
-	for {
-		conn, err := dialName(ctx, dialer, network, conf.HostName, strconv.Itoa(conf.Port))
-		if err == nil {
-			return conn, nil
-		}
-		if tries--; tries <= 0 {
-			return nil, err
-		}
-		select {
-		case <-ctx.Done():
-			return nil, err
-		case <-time.After(time.Second):
-		}
-	}
+	seconds, err := sshconf.Seconds(text)
+	return time.Duration(seconds) * time.Second, err
 }
 
 // counted notes when the other end last sent something.

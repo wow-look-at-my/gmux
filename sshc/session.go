@@ -9,7 +9,6 @@ import (
 	"os"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
@@ -28,7 +27,9 @@ type Session struct {
 	ended   chan struct{}
 	status  int
 	once    sync.Once
-	closed  atomic.Bool
+	// closed is closed when this side ends the session. Nothing is written for it after that.
+	closed chan struct{}
+	out    sync.Mutex
 }
 
 // Terminal is the terminal a command gets on the host.
@@ -56,7 +57,7 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 		}
 		return nil, err
 	}
-	s := &Session{channel: channel, ended: make(chan struct{}), status: lost}
+	s := &Session{channel: channel, ended: make(chan struct{}), closed: make(chan struct{}), status: lost}
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
@@ -81,8 +82,8 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 		_ = channel.CloseWrite()
 	}()
 	var copies sync.WaitGroup
-	copies.Go(func() { _, _ = io.Copy(stdout, channel) })
-	copies.Go(func() { _, _ = io.Copy(stderr, channel.Stderr()) })
+	copies.Go(func() { _, _ = io.Copy(&gate{s, stdout}, channel) })
+	copies.Go(func() { _, _ = io.Copy(&gate{s, stderr}, channel.Stderr()) })
 	go func() {
 		copies.Wait()
 		<-exited
@@ -109,7 +110,11 @@ func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 			return errors.Join(errors.New("the host gives no terminal"), err)
 		}
 	}
-	for _, entry := range environment(c.conf) {
+	variables, err := environment(c.conf)
+	if err != nil {
+		return err
+	}
+	for _, entry := range variables {
 		name, value, _ := strings.Cut(entry, "=")
 		if _, err := channel.SendRequest("env", false, ssh.Marshal(struct{ Name, Value string }{name, value})); err != nil {
 			return err
@@ -123,7 +128,7 @@ func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 }
 
 // environment is what the config gives the commands on the host: variables of this process, and its own.
-func environment(conf *sshconf.Config) []string {
+func environment(conf *sshconf.Config) ([]string, error) {
 	var out []string
 	for _, entry := range os.Environ() {
 		name, _, _ := strings.Cut(entry, "=")
@@ -134,28 +139,48 @@ func environment(conf *sshconf.Config) []string {
 			}
 		}
 	}
-	return append(out, conf.List("setenv")...)
+	set, err := conf.Environment()
+	if err != nil {
+		return nil, err
+	}
+	return append(out, set...), nil
 }
 
 // Wait returns the status of the command once it is over and all it wrote is out.
 func (s *Session) Wait() int {
-	<-s.ended
-	if s.closed.Load() {
+	select {
+	case <-s.ended:
+		return s.status
+	case <-s.closed:
 		return lost
 	}
-	return s.status
 }
 
-// Close ends the session. A command that still runs then has no status.
+// Close ends the session. A command that still runs then has no status. The host can keep it running for a time.
 func (s *Session) Close() {
 	s.once.Do(func() {
-		select {
-		case <-s.ended:
-		default:
-			s.closed.Store(true)
-		}
+		s.out.Lock()
+		close(s.closed)
+		s.out.Unlock()
 		s.channel.Close()
 	})
+}
+
+// gate is one output of a session. It drops what comes after a Close.
+type gate struct {
+	s  *Session
+	to io.Writer
+}
+
+func (g *gate) Write(b []byte) (int, error) {
+	g.s.out.Lock()
+	defer g.s.out.Unlock()
+	select {
+	case <-g.s.closed:
+		return len(b), nil
+	default:
+		return g.to.Write(b)
+	}
 }
 
 // Resize tells the terminal of the command its size.

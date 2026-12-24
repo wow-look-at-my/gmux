@@ -34,6 +34,8 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `client/` — find or start the server, hand the terminal over.
 - `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
+- `internal/hostfile/` — `known_hosts` files, and the fingerprint and the picture of a key. `internal/krl/` — lists of revoked keys. `internal/names/` — the addresses of a host, and its key fingerprints in the DNS.
+- `internal/umac/`, `internal/sntrup761/` — two algorithms of OpenSSH that Go's library does not have.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
 

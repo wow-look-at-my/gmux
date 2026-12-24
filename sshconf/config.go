@@ -4,7 +4,12 @@
 package sshconf
 
 import (
+	"cmp"
+	"context"
+	"crypto/sha1"
+	"encoding/hex"
 	"fmt"
+	"maps"
 	"os"
 	"os/user"
 	"path/filepath"
@@ -39,7 +44,17 @@ type Hop struct {
 var defaults = map[string]string{
 	"addressfamily": "any", "connectionattempts": "1", "stricthostkeychecking": "ask", "numberofpasswordprompts": "3",
 	"pubkeyauthentication": "yes", "passwordauthentication": "yes", "kbdinteractiveauthentication": "yes",
-	"serveralivecountmax": "3", "requiredrsasize": "1024", "canonicalizehostname": "no",
+	"serveralivecountmax": "3", "requiredrsasize": "1024", "canonicalizehostname": "no", "canonicalizemaxdots": "1",
+	"canonicalizefallbacklocal": "yes", "fingerprinthash": "sha256", "forwardx11timeout": "1200", "tcpkeepalive": "yes",
+	"forwardx11trusted": trustedX11(), "xauthlocation": "xauth", "streamlocalbindmask": "0177", "enableescapecommandline": "no",
+}
+
+// Debian's ssh has it on, and every other has it off.
+func trustedX11() string {
+	if _, err := os.Stat("/etc/debian_version"); err == nil {
+		return "yes"
+	}
+	return "no"
 }
 
 // Value is a setting with one value, or ssh's default for it.
@@ -163,21 +178,51 @@ func (c *Config) tokens() map[byte]string {
 	if alias := c.Value("hostkeyalias"); alias != "" {
 		key = strings.ToLower(alias)
 	}
-	return map[byte]string{
-		'h': c.HostName, 'n': c.Name, 'p': strconv.Itoa(c.Port), 'r': c.User, 'u': c.local, 'i': c.uid, 'd': c.home,
-		'l': machine, 'L': short, 'k': key,
+	jump := ""
+	if hops, err := parseHops(c.values["proxyjump"]); err == nil && len(hops) > 0 {
+		jump = hops[len(hops)-1].Host
 	}
+	port := strconv.Itoa(c.Port)
+	sum := sha1.Sum([]byte(machine + c.HostName + port + c.User + jump))
+	return map[byte]string{
+		'h': c.HostName, 'n': c.Name, 'p': port, 'r': c.User, 'u': c.local, 'i': c.uid, 'd': c.home,
+		'l': machine, 'L': short, 'k': key, 'j': jump, 'C': hex.EncodeToString(sum[:]),
+	}
+}
+
+// Expand puts the tokens in a text, and with env its variables. more has the tokens only the caller knows.
+func (c *Config) Expand(text string, env bool, more map[byte]string) (string, error) {
+	tokens := c.tokens()
+	maps.Copy(tokens, more)
+	return expand(text, tokens, env)
+}
+
+// Environment are the variables of SetEnv, with their tokens put in.
+func (c *Config) Environment() ([]string, error) {
+	var out []string
+	for _, entry := range c.lists["setenv"] {
+		name, value, _ := strings.Cut(entry, "=")
+		value, err := expand(value, c.tokens(), true)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, name+"="+value)
+	}
+	return out, nil
 }
 
 // Hops are the jump hosts on the way, the nearest to this machine first.
 func (c *Config) Hops() ([]Hop, error) {
-	spec := c.values["proxyjump"]
-	if spec == "" || strings.EqualFold(spec, "none") {
-		return nil, nil
-	}
-	spec, err := expand(spec, c.tokens(), false)
+	spec, err := expand(c.values["proxyjump"], c.tokens(), false)
 	if err != nil {
 		return nil, err
+	}
+	return parseHops(spec)
+}
+
+func parseHops(spec string) ([]Hop, error) {
+	if spec == "" || strings.EqualFold(spec, "none") {
+		return nil, nil
 	}
 	var hops []Hop
 	for _, one := range strings.Split(spec, ",") {
@@ -192,13 +237,13 @@ func (c *Config) Hops() ([]Hop, error) {
 
 // Jump resolves the last jump host, through which the host is reached. It is nil for a host with none. A jump host
 // has settings of its own, and only the config file of the command line stands for it too.
-func (c *Config) Jump() (*Config, error) {
+func (c *Config) Jump(ctx context.Context) (*Config, error) {
 	hops, err := c.Hops()
 	if len(hops) == 0 || err != nil {
 		return nil, err
 	}
 	last := hops[len(hops)-1]
-	if last.Host == c.HostName && (last.Port == c.Port || last.Port == 0) && (last.User == c.User || last.User == "") {
+	if last.Host == c.HostName && cmp.Or(last.Port, 22) == c.Port && cmp.Or(last.User, c.User) == c.User {
 		return nil, fmt.Errorf("the jump host %s is the host itself", last.Host)
 	}
 	var args []string
@@ -214,7 +259,7 @@ func (c *Config) Jump() (*Config, error) {
 	if extra := strings.LastIndexByte(c.values["proxyjump"], ','); extra >= 0 {
 		args = append(args, "-J", c.values["proxyjump"][:extra])
 	}
-	return Resolve(args, last.Host)
+	return Resolve(ctx, args, last.Host)
 }
 
 // parseDest reads a destination: a host with an optional user, an ssh:// address, and with ports a port too.
@@ -252,6 +297,14 @@ func parseDest(dest string, ports bool) (Hop, error) {
 	}
 	hop.Host = rest
 	return hop, nil
+}
+
+func number(text string) (int, error) {
+	n, err := strconv.Atoi(text)
+	if err != nil || n < 0 {
+		return 0, fmt.Errorf("%q is not a number", text)
+	}
+	return n, nil
 }
 
 func parsePort(text string) (int, error) {

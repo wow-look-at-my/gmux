@@ -62,7 +62,7 @@ func (c *typed) said() string {
 // dial connects to a host of a config file.
 func dial(t *testing.T, config, dest string, o Options) (*Conn, error) {
 	t.Helper()
-	conf, err := sshconf.Resolve([]string{"-F", config}, dest)
+	conf, err := sshconf.Resolve(t.Context(), []string{"-F", config}, dest)
 	require.NoError(t, err)
 	if o.Wait == 0 {
 		o.Wait = wait
@@ -226,7 +226,7 @@ func TestTheKeyOfAHostIsChecked(t *testing.T) {
 	console = &typed{answers: []string{"what", "yes"}}
 	_, err = dial(t, config, "t", Options{Console: console})
 	require.NoError(t, err)
-	assert.Contains(t, console.said(), "ED25519 key fingerprint is SHA256:")
+	assert.Contains(t, console.said(), "ED25519 key fingerprint is: SHA256:")
 	_, err = dial(t, config, "t", Options{})
 	require.NoError(t, err, "the key was not kept")
 	out, err := exec.Command("ssh", "-F", config, "t", "true").CombinedOutput()
@@ -295,7 +295,7 @@ func (touchKeys) List() ([]*agent.Key, error) {
 
 func TestASignInNobodyAskedForLeavesOutAKeyThatWaitsForATouch(t *testing.T) {
 	socket := serve(t, touchKeys{agent.NewKeyring()})
-	conf, err := sshconf.Resolve([]string{"-F", "none", "-o", "IdentityAgent=" + socket, "-o", "IdentityFile=none"}, "t")
+	conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "IdentityAgent=" + socket, "-o", "IdentityFile=none"}, "t")
 	require.NoError(t, err)
 	for noTouch, want := range map[bool]int{false: 1, true: 0} {
 		s := &signIn{ctx: t.Context(), conf: conf, o: Options{NoTouch: noTouch}}
@@ -424,8 +424,8 @@ func TestCertificatesSignInAndNameHosts(t *testing.T) {
 func TestWhatOnlyTheSSHProgramHasIsLeftToIt(t *testing.T) {
 	sshd := sshtest.Start(t)
 	for _, line := range []string{
-		"PKCS11Provider /lib/p11.so", "HostbasedAuthentication yes", "KnownHostsCommand /bin/true", "VerifyHostKeyDNS yes",
-		"Ciphers 3des-ctr", "KexAlgorithms none-such", "RekeyLimit 1G", "ConnectTimeout soon",
+		"PKCS11Provider /lib/p11.so", "HostbasedAuthentication yes",
+		"Ciphers 3des-ctr", "KexAlgorithms none-such", "RekeyLimit 1G",
 	} {
 		_, err := dial(t, sshd.Config(line), "t", Options{})
 		var why *Error

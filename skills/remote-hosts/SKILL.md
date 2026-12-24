@@ -57,12 +57,13 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 - gmux reaches an ssh host with a client of its own, in its own process. `sshconf/` reads the user's config, `sshc/` connects and signs in, and `link/native.go` shares the connections. Each keeper, mirror and one-shot command is a session on one connection to the host.
 - Its tests compare it with `ssh -G`. It gives an error for anything it does not follow to the letter, and never a guess.
-- An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This covers Kerberos, a PKCS#11 provider, a security key that no agent has, and `CanonicalizeHostname`. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
+- An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This covers Kerberos, a PKCS#11 provider and a security key that no agent has. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
 - A host whose `ssh` field names another program than `ssh` always goes to that program. A test uses that to drive the program.
 - The questions of a sign-in show on the console of the link (`link/asker.go`). A program with a connection of its own asks in its pane (`link/program.go`).
-- An extra start of a program is left only where the config names one: a `ProxyCommand` and a `Match exec`.
-- On a Mac the names of a VPN and of the local network are not in `resolv.conf`. `sshc/names.go` asks mDNSResponder over its socket.
-- Go's library has no compression. A `Compression` of the config is left out. The log says so. A new host key a server announces is not added to `known_hosts` (`UpdateHostKeys`).
+- An extra start of a program is left only where the config names one, such as a `ProxyCommand`.
+- On a Mac the names of a VPN and of the local network are not in `resolv.conf`. `internal/names` asks mDNSResponder over its socket.
+- Go's library has no compression. A `Compression` of the config is left out. The log says so.
+- The key of a host is checked by the rules of `check_host_key` in OpenSSH (`sshc/hostkey.go`). `internal/hostfile` reads and changes the `known_hosts` files, `internal/krl` reads the file of `RevokedHostKeys`, and `internal/names` asks the DNS for `VerifyHostKeyDNS`. A host key that is not the known one, which `StrictHostKeyChecking no` takes all the same, turns off passwords, the agent and the forwards.
 - A connection on which nothing arrives for `aliveLimit` ends. One with no session closes after `masterPersist`.
 
 ## The ssh program
