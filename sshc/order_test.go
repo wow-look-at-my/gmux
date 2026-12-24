@@ -46,8 +46,8 @@ func TestAWholeListOfHostKeyAlgorithmsKeepsItsOrder(t *testing.T) {
 	known := keep(t, "box "+read(t, filepath.Join(sshd.Dir, "host.pub")))
 	for value, first := range map[string]string{
 		"rsa-sha2-512,ssh-ed25519": ssh.KeyAlgoRSASHA512,
-		"^rsa-sha2-512":            ssh.KeyAlgoED25519,
-		"-ecdsa-*":                 ssh.KeyAlgoED25519,
+		"^rsa-sha2-512":            ssh.CertAlgoED25519v01,
+		"-ssh-ed25519-cert*":       ssh.KeyAlgoED25519,
 	} {
 		conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "UserKnownHostsFile=" + known, "-o", "HostKeyAlgorithms=" + value}, "box")
 		require.NoError(t, err)

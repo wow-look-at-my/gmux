@@ -93,11 +93,7 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 	go func() {
 		copies.Wait()
 		<-exited
-		// A host can send the status before the end of the output. A connection
-		// that is lost in between lost output too.
-		if !errors.Is(channel.Close(), io.EOF) {
-			s.status = lost
-		}
+		channel.Close()
 		close(s.ended)
 	}()
 	return s, nil
