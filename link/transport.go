@@ -48,12 +48,13 @@ func (t Transport) Ready() {
 }
 
 const (
-	// ConnectWait is how long ssh may take to reach a host, in seconds.
-	ConnectWait = 5
+	// ConnectWait is how long ssh may take to reach a host, in seconds. A busy host is slow to say its first word.
+	ConnectWait = 10
 	// ProxyWait is how long ssh may take to reach a host behind a jump host, in seconds.
 	ProxyWait = 120
-	// AliveEvery and AliveMisses make ssh end a connection whose host stopped answering. ssh asks the host every. AliveEvery seconds.
-	AliveEvery, AliveMisses = 1, 2
+	// AliveEvery, in seconds, and AliveMisses make ssh end a connection whose host stopped answering. Together they
+	// give a busy host ten seconds.
+	AliveEvery, AliveMisses = 2, 4
 )
 
 // Command is the argv that runs a remote command through the transport. An unknown kind has no argv.

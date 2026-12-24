@@ -196,7 +196,7 @@ func TestTransportCommand(t *testing.T) {
 // sshOwn is what every ssh of gmux starts with, after the words given. It opens no port forward of the user's
 // config, gives up on a host out of reach, and ends when its host stops answering.
 func sshOwn(first ...string) []string {
-	return append(first, "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=1", "-o", "ServerAliveCountMax=2")
+	return append(first, "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=4")
 }
 
 // sshAlone is the start of an ssh that no master carries.
@@ -211,7 +211,7 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 	assert.Nil(t, Transport{Kind: "ssh", Dest: "box"}.CheckMaster(), "a host with no master of gmux's has none to ask")
 	assert.Nil(t, Transport{Kind: "local"}.CheckMaster())
 	// A program that ends with its connection has a connection of its own, which only the user's config ends.
-	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5",
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10",
 		"-o", "ControlPath=none", "-tt", "-e", "none", "box", "--", "top"}, own.Terminal([]string{"top"}))
 	for _, argv := range [][]string{own.Command([]string{"true"}), own.CheckMaster(), own.Terminal([]string{"true"}), own.Riding().Command([]string{"true"})} {
 		assert.NotContains(t, argv, "stop", "gmux tells no master to stop")
@@ -222,20 +222,20 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 func TestAHostBehindAJumpHostHasNoLimitOnItsConnect(t *testing.T) {
 	far := Transport{Kind: "ssh", Dest: "box", Proxied: true}
 	for _, argv := range [][]string{far.Command([]string{"true"}), far.Terminal([]string{"true"})} {
-		assert.NotContains(t, argv, "ConnectTimeout=5", "the sign-in at the jump host is part of the connect, and it can wait for a person")
+		assert.NotContains(t, argv, "ConnectTimeout=10", "the sign-in at the jump host is part of the connect, and it can wait for a person")
 		assert.Contains(t, argv, "ConnectTimeout=120", "a connect that hangs behind the jump host still ends")
 		assert.Contains(t, argv, "ClearAllForwardings=yes")
 	}
-	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=1", "a connection that is up still ends when its host stops answering")
-	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=2", "a connection that is up still ends when its host stops answering")
+	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=10")
 
 	// ssh is asked how it reaches the host by the try that connects, and each try asks again.
 	asked := 0
 	jumps := false
 	box := Transport{Kind: "ssh", Dest: "box", Probe: func() bool { asked++; return jumps }}
-	assert.Contains(t, box.Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Contains(t, box.Command([]string{"true"}), "ConnectTimeout=10")
 	assert.Zero(t, asked, "building a command asks nothing: its caller can hold a lock")
-	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=10")
 	jumps = true
 	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=120", "the network of the moment can put a jump host in the way")
 	assert.Equal(t, 2, asked)

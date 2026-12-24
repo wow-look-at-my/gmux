@@ -85,10 +85,9 @@ func TestGmuxRidesAMasterOfItsOwnAndLeavesTheUsersAlone(t *testing.T) {
 	frozen := time.Now()
 	require.NotEmpty(t, sshd.Freeze())
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick, "the dead link was never found")
-	// ssh asks the host every AliveEvery seconds, and gives up after AliveMisses with no answer.
+	assert.Less(t, time.Since(frozen), beatLimit+2*beat, "a link that is dead is found soon after the limit")
 	alive := time.Duration(link.AliveEvery*(link.AliveMisses+1)) * time.Second
-	assert.Less(t, time.Since(frozen), alive+2*time.Second, "ssh finds a network that drops everything, long before the limit of a busy host")
-	assert.Less(t, alive+2*time.Second, beatLimit, "the limit of a busy host is the longer one")
+	assert.Equal(t, beatLimit, alive, "ssh gives a busy host as long as gmux does, or its shorter limit is the one that counts")
 	require.Eventually(t, func() bool {
 		info := p.Info()
 		return info.Link == mux.LinkUp && info.Since.After(before)
@@ -131,8 +130,8 @@ func TestALinkComesBackWithinSecondsOfItsHost(t *testing.T) {
 	// Nothing of the host answers: not the connection there is, and not a new one.
 	wake := sshd.Stall()
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick)
-	// The host stays out of reach for several tries.
-	time.Sleep(2 * (link.ConnectWait + 1) * time.Second)
+	// The host stays out of reach for a whole try and into the next.
+	time.Sleep((link.ConnectWait + 3) * time.Second)
 	assert.NotEqual(t, mux.LinkUp, p.Info().Link)
 	back := time.Now()
 	wake()
@@ -176,22 +175,25 @@ func TestOneSignInServesEveryConnectionOfGmuxToAHost(t *testing.T) {
 
 // A busy host answers late. Its connection stays, with the programs and the screen it has.
 func TestAHostThatAnswersLateKeepsItsConnection(t *testing.T) {
+	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
-	manager := newManager(t, srv, "one", 100*time.Millisecond)
+	manager, _ := sshManager(t, srv, sshd.Config(), nil)
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")
 	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
 	since := p.Info().Since
 
-	wake := silence(t, srv)
+	// Neither the sshd nor the tmux of the host gets to run.
+	wakeTmux, wakeSSHD := silence(t, srv), sshd.Stall()
 	p.Input([]byte("typed while it was busy\r"))
-	assert.Never(t, func() bool { return p.Info().Link != mux.LinkUp || p.Info().Since != since }, 4*time.Second, tick,
-		"a host that gave no answer for a few seconds lost its connection")
-	wake()
+	assert.Never(t, func() bool { return p.Info().Link != mux.LinkUp || p.Info().Since != since }, 7*time.Second, tick,
+		"a host that gave no answer for some seconds lost its connection")
+	wakeSSHD()
+	wakeTmux()
 	shows(t, p, "typed while it was busy")
 	assert.Equal(t, since, p.Info().Since, "the connection is the one from before")
-	assert.Equal(t, 1, controlClients(srv))
+	assert.Equal(t, 1, sshd.Logins(), "nothing signed in again")
 }
 
 func TestATmuxThatGoesSilentCostsNoSecondSignIn(t *testing.T) {

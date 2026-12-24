@@ -39,7 +39,7 @@ ssh -T DEST -- sh -c '... exec tmux -L gmux-OWNER -u -C attach-session -t $ID'
 - `Manager.Connect` starts a keeper on such a host only when gmux's session there holds a window of this server.
 - Each program is one window of that session, tagged with the option `@gmux = OWNER/KEY`. `OWNER` hashes this machine's name and the server's socket, so servers never take each other's windows.
 - Every option gmux sets is on its own session or window, not `-g`.
-- A heartbeat runs `list-panes` every second. Any byte from the host counts as an answer. A host that sends nothing for `beatLimit` drops the connection. The link starts it again. The limit is for a tmux that hangs while its connection stands. It is long: a busy host answers late. A dead network is ssh's to find, by its keepalive, in a few seconds.
+- A heartbeat runs `list-panes` every second. Any byte from the host counts as an answer. A host that sends nothing for `beatLimit` drops the connection. The link starts it again. The limit is long: a busy host answers late. The keepalive of ssh and `link.ConnectWait` are as long. A shorter one of them drops a busy host all the same.
 - On a connect, `claim` matches tagged windows to programs by key. A program whose window is gone ended while the host was out of reach. A tagged window with no program is an orphan: the server adopts it into a session named after the host.
 
 ## Resync
