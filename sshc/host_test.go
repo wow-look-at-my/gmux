@@ -228,13 +228,18 @@ func TestTheSocketTakesTheSettingsOfTheConfig(t *testing.T) {
 	assert.Equal(t, local+"\n", out)
 	_, err = dial(t, sshd.Config("BindInterface none-such"), "t", Options{})
 	kindIs(t, err, Network)
-	for word, want := range map[string]int{"none": -1, "ef": 0xb8, "le": 4, "cs1": 0x20, "af43": 0x98, "0x10": 16, "8": 8} {
+	for word, want := range map[string]int{"none": -1, "ef": 0xb8, "le": 4, "cs1": 0x20, "af43": 0x98, "va": 0xb0, "0x10": 16, "8": 8, "010": 10} {
 		conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "IPQoS=" + word}, "t")
 		require.NoError(t, err)
 		mark, err := marks(conf)
 		require.NoError(t, err)
 		assert.Equal(t, want, mark, word)
 	}
+	plain, err := sshconf.Resolve(t.Context(), []string{"-F", "none"}, "t")
+	require.NoError(t, err)
+	mark, err := marks(plain)
+	require.NoError(t, err)
+	assert.Equal(t, 0xb8, mark, "with no line of a config")
 }
 
 func TestAProxyCommandCanHandItsConnectionOver(t *testing.T) {

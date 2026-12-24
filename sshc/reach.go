@@ -154,17 +154,19 @@ func addressesOf(name string) ([]netip.Addr, error) {
 	return append(wide, near...), nil
 }
 
+// The sessions on it are interactive, which ssh marks as ef where no config says otherwise.
 func marks(conf *sshconf.Config) (int, error) {
-	list := conf.List("ipqos")
-	if len(list) == 0 {
-		return -1, nil
+	word := "ef"
+	if list := conf.List("ipqos"); len(list) > 0 {
+		word = strings.ToLower(list[0])
 	}
-	word := strings.ToLower(list[0])
 	switch {
 	case word == "none" || word == "lowdelay" || word == "throughput" || word == "reliability":
 		return -1, nil
 	case word == "ef":
 		return 0xb8, nil
+	case word == "va":
+		return 0xb0, nil
 	case word == "le":
 		return 0x04, nil
 	case len(word) == 3 && word[:2] == "cs" && word[2] >= '0' && word[2] <= '7':
@@ -172,7 +174,11 @@ func marks(conf *sshconf.Config) (int, error) {
 	case len(word) == 4 && word[:2] == "af" && word[2] >= '1' && word[2] <= '4' && word[3] >= '1' && word[3] <= '3':
 		return int(word[2]-'0')<<5 | int(word[3]-'0')<<3, nil
 	}
-	mark, err := strconv.ParseUint(word, 0, 8)
+	digits, base := word, 10
+	if hex, ok := strings.CutPrefix(word, "0x"); ok {
+		digits, base = hex, 16
+	}
+	mark, err := strconv.ParseUint(digits, base, 8)
 	if err != nil {
 		return -1, fmt.Errorf("%q is not a mark", word)
 	}
