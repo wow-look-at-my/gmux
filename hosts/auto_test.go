@@ -462,9 +462,9 @@ func TestATmuxTheKeeperStartsOutlastsASignOutThatEndsProcesses(t *testing.T) {
 	assert.Contains(t, said, "when its user signs out", "the console of the link says what ends it")
 
 	for name, manager := range map[string][]string{
-		"a host that ends no processes at a sign-out":   {"KillUserProcesses=no"},
-		"a host that says nothing":                      nil,
-		"a host that leaves this user's processes":      {"KillUserProcesses=yes", "KillExcludeUsers=root " + me.Username},
+		"a host that ends no processes at a sign-out":    {"KillUserProcesses=no"},
+		"a host that says nothing":                       nil,
+		"a host that leaves this user's processes":       {"KillUserProcesses=yes", "KillExcludeUsers=root " + me.Username},
 		"a host that ends only another user's processes": {"KillUserProcesses=yes", "KillOnlyUsers=somebody-else"},
 	} {
 		calls, said = host("yes", manager...)
