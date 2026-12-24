@@ -102,12 +102,8 @@ func (h *host) settle(c *tmuxctl.Client, owned map[string]found) {
 		f found
 	}
 	var binds []late
-	// A program that a pane holds under another name of this machine is no orphan.
-	for key := range owned {
-		if h.m.heldElsewhere(h, key) {
-			delete(owned, key)
-		}
-	}
+	// One keeper at a time says which windows nobody holds, so names of one machine never both take one.
+	h.m.adoptMu.Lock()
 	h.mu.Lock()
 	h.ready = h.client == c
 	for _, r := range h.remotes {
@@ -116,12 +112,22 @@ func (h *host) settle(c *tmuxctl.Client, owned map[string]found) {
 			delete(owned, r.key)
 		}
 	}
-	if h.shared {
+	shared := h.shared
+	h.mu.Unlock()
+	if shared {
 		// A window in a session of the user's that no pane holds stays the user's: a mirror shows it there.
 		owned = map[string]found{}
 	}
+	// A program that another keeper of this server holds, is to end, or took as its orphan is no orphan here.
+	for key := range owned {
+		if h.m.heldElsewhere(h, key) {
+			delete(owned, key)
+		}
+	}
+	h.mu.Lock()
 	h.orphans = owned
 	h.mu.Unlock()
+	h.m.adoptMu.Unlock()
 	for _, b := range binds {
 		b.r.rebind(c, b.f.window, b.f.pane, b.f.cols, b.f.rows)
 	}

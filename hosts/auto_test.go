@@ -36,7 +36,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 // sessions of a user. One of those is named gmux and holds an anchor window.
 const (
 	farGmux = `case "$*" in "session list --names") echo work; echo both;; esac`
-	farTmux = `case "$*" in "-u list-windows -a -F #{?"*) echo "k 1 w gmux-two-7"; echo "- 0 w both"; echo "- 0 wtwo/abc logs"; ` +
+	farTmux = `case "$*" in *"list-windows -a -F #{?"*) echo "k 1 w gmux-two-7"; echo "- 0 w both"; echo "- 0 wtwo/abc logs"; ` +
 		`echo "- 1 w gmux"; echo "- 0 w gmux";; "has-session -t =both"|"has-session -t =logs") exit 0;; ` +
 		`*has-session*) exit 1;; *new-session*) echo '$5';; -V) echo tmux 3.4;; esac`
 )

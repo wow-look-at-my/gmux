@@ -74,6 +74,8 @@ type Manager struct {
 
 	// editMu makes one change of the user's hosts at a time.
 	editMu sync.Mutex
+	// adoptMu makes one keeper at a time say which windows of this server nobody holds. It is taken with no other lock.
+	adoptMu sync.Mutex
 
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex

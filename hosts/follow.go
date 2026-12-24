@@ -4,6 +4,7 @@ package hosts
 
 import (
 	"errors"
+	"strings"
 	"sync"
 
 	"github.com/wow-look-at-my/go-containers/set"
@@ -20,6 +21,39 @@ type follower struct {
 	had map[string]set.Set[string]
 	// left counts the times the user disconnected each host.
 	left map[string]int
+	// servers is the process of the tmux server each host had at the last look.
+	servers map[string]string
+}
+
+// serverLine is the line of a listing that names the process of the tmux server. No line of a window starts so.
+const serverLine = "p #{pid}"
+
+// serverOf reads that line out of a listing. mark is what starts each line of tmux in it.
+func serverOf(out, mark string) string {
+	for _, line := range strings.Split(out, "\n") {
+		if pid, ok := strings.CutPrefix(line, mark+"p "); ok {
+			return pid
+		}
+	}
+	return ""
+}
+
+// serverSeen takes the process of the tmux server a host has now. Another
+// process than at the last look is another server: each of its sessions is
+// new, whatever its name. A view the user closed of the one counts no more.
+func (m *Manager) serverSeen(name, pid string) {
+	if pid == "" {
+		return
+	}
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	if m.follow.servers == nil {
+		m.follow.servers = map[string]string{}
+	}
+	if last := m.follow.servers[name]; last != "" && last != pid {
+		delete(m.follow.had, name)
+	}
+	m.follow.servers[name] = pid
 }
 
 // Note keeps a host that an ssh command of the user's reached. A registered host of that name stands over it. A

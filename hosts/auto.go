@@ -185,7 +185,10 @@ func tmuxKeeper(tmux []string, session, owner string, keys []string, alone bool)
 		`ts=$(place "$1" mark); `+stop+`if [ -n "$ts" ]; then exec `+argv+` -u -C attach-session`+detach(alone)+` -t "$ts"; fi; `+
 		// A session with no mark is found only for a program a pane holds, as on a host that picks its tmux.
 		`ts=$(place "$1" keys "$2"); `+stop+
-		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; fi; exec `+argv+` -u -C attach-session -t "$ts"`),
+		// This tmux can be the user's own, so its server keeps the options of the user's tmux.conf.
+		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; if tm has-session -t "$ts" 2>/dev/null; then :; else `+
+		`echo "tmux: its server ended as soon as it had no client (exit-unattached in the tmux.conf). gmux can keep no program in such a server" >&2; `+
+		`exit 1; fi; fi; exec `+argv+` -u -C attach-session -t "$ts"`),
 		"gmux", owner, strings.Join(keys, " "))
 }
 
@@ -219,7 +222,7 @@ func autoMirror(target string) []string {
 func autoSessions() []string {
 	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() + "found=; " +
 		`if [ -n "$g" ]; then found=1; names | sed "s/^/` + gmuxMark + `/"; fi; ` +
-		`if [ -n "$t" ]; then found=1; if out=$("$t" -u list-windows -a -F "` + listFormat + `"); then ` +
+		`if [ -n "$t" ]; then found=1; if out=$("$t" -u display-message -p "` + serverLine + `" \; list-windows -a -F "` + listFormat + `"); then ` +
 		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)
 }
 

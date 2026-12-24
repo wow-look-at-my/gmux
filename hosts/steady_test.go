@@ -305,6 +305,75 @@ func TestAConnectStartsAKeeperOnlyForWhatAKeeperTakesBack(t *testing.T) {
 	})
 }
 
+func TestAnotherTmuxServerOnAHostHasNoneOfTheViewsTheUserClosed(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		manager := newManager(t, srv, "one", 100*time.Millisecond)
+		m := newMux(t, manager)
+		made, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, made, 2)
+		for _, s := range made {
+			if info, _ := m.Info(s); info.Target == "logs" {
+				m.KillSession(s)
+			}
+		}
+		again, err := manager.Follow(m, "t")
+		require.NoError(t, err)
+		require.Empty(t, again)
+
+		// The host starts again. Its new tmux server has a session of the name the user closed a view of.
+		srv.Must("kill-server")
+		require.Eventually(t, func() bool { return len(mirrorsOf(m, "t")) == 0 }, wait, tick, "the views of the server that ended stayed")
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo new-logs; exec cat'")
+		require.Eventually(t, func() bool {
+			_, err := manager.Follow(m, "t")
+			return err == nil && len(mirrorsOf(m, "t")) == 2
+		}, wait, tick, "a session of another server stayed out of sight for a view of the old one: %q", mirrorsOf(m, "t"))
+	})
+}
+
+func TestAWindowOneKeeperTookAsItsOrphanIsNoOrphanOfAnother(t *testing.T) {
+	first, second := &host{orphans: map[string]found{"lost1": {}}}, &host{}
+	m := &Manager{hosts: map[string]*host{"a": first, "b": second}}
+	assert.True(t, m.heldElsewhere(second, "lost1"), "two names of one machine never both take a window nobody holds")
+	assert.False(t, m.heldElsewhere(first, "lost1"))
+	assert.Equal(t, "4711", serverOf("p 4711\n- 0 w work", ""))
+	assert.Equal(t, "4711", serverOf("g mine\nt p 4711\nt - 0 w work", tmuxMark))
+	assert.Empty(t, serverOf("- 0 w p 12", ""), "a session can have any name")
+	assert.Equal(t, []string{"work"}, tmuxNames(strings.Split("p 4711\n- 0 w work", "\n"), nil), "the line of the server is no window")
+}
+
+// A tmux the user named can be the user's own server, so gmux leaves its options as the tmux.conf set them.
+func TestANamedTmuxWhoseServerEndsWithNoClientSaysSo(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		dir, err := os.MkdirTemp("", "tm")
+		require.NoError(t, err)
+		home := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".tmux.conf"), []byte("set -s exit-unattached on\n"), 0o600))
+		env := []string{"PATH=/usr/bin:/bin", "HOME=" + home, "TMUX_TMPDIR=" + dir, "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+		t.Cleanup(func() {
+			cmd := exec.Command(bin, "-L", "named", "kill-server")
+			cmd.Env = env
+			_ = cmd.Run()
+			os.RemoveAll(dir)
+		})
+		keeper := tmuxKeeper([]string{bin, "-L", "named"}, "gmux", "one", nil, true)
+		cmd := exec.Command("/bin/sh", keeper[1:]...)
+		cmd.Env = env
+		out, err := cmd.CombinedOutput()
+		// The server can end before or after the keeper is in its session. Neither way is silent.
+		if err != nil {
+			assert.Contains(t, string(out), "gmux can keep no program in such a server", "the console of the link never said why: %s", out)
+		} else {
+			assert.Contains(t, string(out), "%begin", "%s", out)
+		}
+	})
+}
+
 // managerOf is a manager with the hosts given, each the test's tmux server reached with no network.
 func managerOf(t *testing.T, retry time.Duration, hosts ...Host) *Manager {
 	m := New(Options{
@@ -358,7 +427,8 @@ func TestASessionWhoseNameIsNotPlainLettersIsListedAsItIs(t *testing.T) {
 			panes := m.View(made[0]).Panes
 			return manager.Status()[0].MirrorUp && len(panes) == 1 && strings.Contains(panes[0].Pane.Capture(), "in-cafe")
 		}, wait, tick, "the view of the session never showed its program")
-		assert.Contains(t, strings.Join(autoSessions(), " "), `"$t" -u list-windows`, "a host that picks its tmux lists the same way")
+		assert.Contains(t, strings.Join(autoSessions(), " "), `"$t" -u display-message -p "p #{pid}" \; list-windows`,
+			"a host that picks its tmux lists the same way")
 	})
 }
 

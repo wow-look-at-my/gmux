@@ -223,6 +223,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
 		}
+		m.serverSeen(name, serverOf(out, tmuxMark))
 		return autoNames(out, m.holder(name)), nil
 	}
 	var out string
@@ -232,7 +233,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		out, failed = gmuxNames(cfg)
 	} else {
 		// A tmux that is not told to write UTF-8 writes another character for each a plain locale has not.
-		out, failed = look(cfg, sessionsWait, "-u", "list-windows", "-a", "-F", listFormat)
+		out, failed = look(cfg, sessionsWait, "-u", "display-message", "-p", serverLine, ";", "list-windows", "-a", "-F", listFormat)
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
@@ -245,6 +246,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	}
 	lines := strings.Split(out, "\n")
 	if !cfg.Gmux {
+		m.serverSeen(name, serverOf(out, ""))
 		return tmuxNames(lines, m.holder(name)), nil
 	}
 	var names []string
@@ -292,8 +294,9 @@ func (m *Manager) heldElsewhere(h *host, key string) bool {
 	m.mu.Unlock()
 	for _, other := range others {
 		other.mu.Lock()
-		// A program that is to end under the other name is that keeper's too.
-		held := slices.Contains(other.kills, key)
+		// A program that is to end under the other name is that keeper's too, and so is one it took as an orphan.
+		_, held := other.orphans[key]
+		held = held || slices.Contains(other.kills, key)
 		for _, r := range other.remotes {
 			held = held || r.key == key
 		}
