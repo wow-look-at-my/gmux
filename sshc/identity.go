@@ -313,7 +313,6 @@ func (s *signIn) openClosed() ssh.AuthMethod {
 	return nil
 }
 
-
 // accepted holds the keys to the algorithms of the config.
 func (s *signIn) accepted(keys []ssh.Signer) ([]ssh.Signer, error) {
 	names, err := s.algorithms("pubkeyacceptedalgorithms", hostKeyNames)
@@ -322,11 +321,6 @@ func (s *signIn) accepted(keys []ssh.Signer) ([]ssh.Signer, error) {
 	}
 	var out []ssh.Signer
 	for _, key := range keys {
-		plain := key.PublicKey()
-		cert, signed := plain.(*ssh.Certificate)
-		if signed {
-			plain = cert.Key
-		}
 		var fit []string
 		for _, name := range names {
 			if fits(name, key.PublicKey()) {

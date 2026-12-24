@@ -56,7 +56,6 @@ func (h *hostKeys) entries(name, why string, key ssh.PublicKey) ([]hostfile.Entr
 	return append(entries, hostfile.Read(string(text), commandSource+why, name)...), nil
 }
 
-
 // takes reports whether the config accepts a plain key of a host.
 func (h *hostKeys) takes(key ssh.PublicKey) bool {
 	return slices.ContainsFunc(h.accepted, func(name string) bool {

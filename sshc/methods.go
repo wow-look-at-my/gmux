@@ -177,11 +177,6 @@ func (s *signIn) hostbased() ([]ssh.HostbasedKey, error) {
 	var out []ssh.HostbasedKey
 	for _, name := range names {
 		for _, key := range keys {
-			plain := key
-			cert, signed := key.(*ssh.Certificate)
-			if signed {
-				plain = cert.Key
-			}
 			if !fits(name, key) {
 				continue
 			}
