@@ -244,6 +244,8 @@ func TestAProxyCommandCanHandItsConnectionOver(t *testing.T) {
 		if err == nil {
 			socket, _ := conn.(*net.TCPConn).File()
 			err = syscall.Sendmsg(1, []byte{0}, syscall.UnixRights(int(socket.Fd())), nil, 0)
+			// The other end closes once it has the socket. Before that, macOS can lose one whose sender is gone.
+			_, _ = os.Stdin.Read(make([]byte, 1))
 		}
 		if err != nil {
 			syscall.Exit(1)

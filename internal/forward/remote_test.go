@@ -66,8 +66,6 @@ func TestAPortOfTheHostThatIsTakenIsALineOfTheLogOrAnError(t *testing.T) {
 		fmt.Sprintf("RemoteForward 127.0.0.1:%d localhost:%d", good, echoPort(t)),
 		fmt.Sprintf("RemoteForward 127.0.0.1:%d localhost:1", port),
 	}
-	// Without a choice of its own the server listens on the loopback of both families, and one is free.
-	server = sshtest.Start(t, "GatewayPorts clientspecified")
 	f, log := opened(t, server, lines...)
 	assert.Contains(t, log.text(), fmt.Sprintf("remote port forwarding failed for listen port %d", port))
 	assert.Equal(t, "heard on", tell(t, reach(t, "tcp", at(good)), "on"))

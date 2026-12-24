@@ -60,7 +60,8 @@ func Start(t testing.TB, lines ...string) *Server {
 	require.NoError(t, os.WriteFile(s.KnownHosts, []byte(known), 0o600))
 	config := filepath.Join(dir, "sshd_config")
 	require.NoError(t, os.WriteFile(config, []byte(strings.Join(append(append([]string{
-		"Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
+		// A port the host picks is then free on the address the tests connect to, and not only on that of IPv6.
+		"AddressFamily inet", "Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
 		"AuthorizedKeysFile " + filepath.Join(dir, "authorized_keys"), "PidFile " + filepath.Join(dir, "sshd.pid"),
 		"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "StrictModes no",
 		"UsePAM no",
