@@ -173,6 +173,8 @@ func TestTheHostOpensEitherChannelToTheAgent(t *testing.T) {
 	port := host(t, config, func(server *ssh.ServerConn) {
 		// A host opens such a channel only for a session, so never before the client is ready for it.
 		<-ready
+		// A host opens none before the client asks for a session.
+		<-connected
 		for _, name := range []string{"auth-agent@openssh.com", "agent-connect"} {
 			channel, requests, err := server.OpenChannel(name, nil)
 			if !assert.NoError(t, err, name) {
@@ -189,6 +191,7 @@ func TestTheHostOpensEitherChannelToTheAgent(t *testing.T) {
 		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent %s\nForwardAgent yes\nIdentityFile none\n",
 		port, lend(t, rawKey(t, path)))), "t", Options{})
 	require.NoError(t, err)
+	close(connected)
 	close(ready)
 	assert.Equal(t, 1, <-seen)
 	assert.Equal(t, 1, <-seen)
