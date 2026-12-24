@@ -78,13 +78,17 @@ func (h *hostKeys) takes(key ssh.PublicKey) bool {
 	})
 }
 
-// algorithms are the kinds of key to ask the host for. A kind that is known comes first: a host shows one key.
+// algorithms are the kinds of key to ask the host for. A kind that is known comes first: a host shows one key. A config
+// that writes the whole list also gives its order.
 func (h *hostKeys) algorithms() ([]string, error) {
 	list, err := h.s.algorithms("hostkeyalgorithms", hostKeyNames)
 	if err != nil {
 		return nil, failed(Program, "HostKeyAlgorithms: %w", err)
 	}
 	h.accepted = list
+	if own := h.s.conf.Value("hostkeyalgorithms"); own != "" && !strings.ContainsAny(own[:1], "+-^") {
+		return list, nil
+	}
 	entries, err := h.entries(h.name, "ORDER", nil)
 	if err != nil {
 		return nil, failed(Auth, "%w", err)

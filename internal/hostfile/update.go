@@ -5,6 +5,7 @@ package hostfile
 import (
 	"errors"
 	"io/fs"
+	"net/netip"
 	"os"
 	"path/filepath"
 	"strings"
@@ -43,14 +44,31 @@ type Update struct {
 	keys          []ssh.PublicKey
 }
 
-// complex reports whether somebody wrote the hosts of a line by hand. ssh leaves such a line alone.
-func (l line) complex() bool {
-	return strings.ContainsAny(l.hosts, "*?") || strings.Count(l.hosts, ",") > 1
+// complex reports whether somebody wrote the hosts of a line by hand. ssh leaves such a line alone. It writes one name,
+// or the name of the host and its address.
+func (l line) complex(host string) bool {
+	if strings.HasPrefix(l.hosts, "|") {
+		return false
+	}
+	name, address, two := strings.Cut(l.hosts, ",")
+	return strings.ContainsAny(l.hosts, "*?") || two && (!strings.EqualFold(name, host) || isAddress(name) || !isAddress(address))
 }
 
-// Plan compares the keys a host says it has with the user's files. It is nil. This holds when there is nothing
-// to change, or when ssh would leave the files alone: a line written by hand. Otherwise, this holds a key that
-// another host has too. address is empty where addresses are not kept.
+// isAddress reports whether a name of a file is an address, with or without a port.
+func isAddress(name string) bool {
+	if inner, ok := strings.CutPrefix(name, "["); ok {
+		name, _, ok = strings.Cut(inner, "]")
+		if !ok {
+			return false
+		}
+	}
+	_, err := netip.ParseAddr(name)
+	return err == nil
+}
+
+// Plan compares the keys a host says it has with the user's files. It is nil when there is nothing to change. It is nil
+// too when ssh leaves the files alone: for a line written by hand. Otherwise, it is for an old key that another host
+// still has. address is empty where addresses are not kept.
 func Plan(files []string, host, address string, keys []ssh.PublicKey) *Update {
 	u := &Update{files: files, host: host, address: address, keys: keys}
 	matched := make([]match, len(keys))
@@ -75,12 +93,9 @@ func Plan(files []string, host, address string, keys []ssh.PublicKey) *Update {
 			at, m := find(l.key), l.match(host, address)
 			switch {
 			case m == 0:
-				if at >= 0 {
-					return nil
-				}
 				strangers = append(strangers, l)
 				continue
-			case l.marker != Plain || l.complex():
+			case l.marker != Plain || l.complex(host):
 				return nil
 			case address != "" && strings.Contains(l.hosts, ",") && m != byName|byAddress:
 				return nil

@@ -73,6 +73,9 @@ func (s *signIn) method(way string, tries int) ssh.AuthMethod {
 			return nil
 		}
 		if client := s.kerberos(); client != nil {
+			if s.unsafe {
+				client.KeepTickets()
+			}
 			return ssh.GSSAPIWithMICAuthMethod(client, s.conf.HostName)
 		}
 	case "hostbased":

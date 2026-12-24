@@ -56,7 +56,7 @@ func TestAProgramCanNameTheKeyOfAHost(t *testing.T) {
 	_, err := dial(t, sshd.Config(none, "KnownHostsCommand "+program+" %I %H %t"), "t", Options{})
 	require.NoError(t, err)
 	host := strings.TrimSpace(at(sshd))
-	assert.Equal(t, "ORDER "+host+" NONE\nHOSTNAME "+host+" ssh-ed25519\n", read(t, asked))
+	assert.Equal(t, "ORDER "+host+" NONE\nHOSTNAME "+host+" ssh-ed25519\nHOSTNAME 127.0.0.1 ssh-ed25519\n", read(t, asked))
 	_, err = dial(t, sshd.Config("KnownHostsCommand /bin/false"), "t", Options{})
 	kindIs(t, err, Auth)
 }

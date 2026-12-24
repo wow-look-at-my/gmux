@@ -189,13 +189,10 @@ func (h *hostKeys) anyPort(key ssh.PublicKey) bool {
 		return false
 	}
 	entries := hostfile.Load(slices.Concat(h.own, h.machine), h.s.conf.HostName)
-	if cert, ok := key.(*ssh.Certificate); ok {
-		if status, _ := hostfile.Check(entries, cert); status == hostfile.Known && h.vouches(cert) == nil {
-			return true
-		}
-		key = cert.Key
-	}
 	status, _ := hostfile.Check(entries, key)
+	if cert, ok := key.(*ssh.Certificate); ok {
+		return status == hostfile.Known && h.vouches(cert) == nil
+	}
 	return status == hostfile.Known && h.takes(key)
 }
 

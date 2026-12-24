@@ -138,7 +138,7 @@ func TestAnUntrustedDisplayNeedsAGeneratedCookie(t *testing.T) {
 	program, ran := xauth(t, os.Getenv("XAUTHORITY"))
 	_, err = untrusted(t.Context(), resolve(t, "XAuthLocation "+program), ":7", 0)
 	require.NoError(t, err)
-	assert.True(t, strings.HasSuffix(ran(), " untrusted\n"), ran())
+	assert.True(t, strings.HasSuffix(ran(), " untrusted timeout 0\n"), ran())
 }
 
 func TestADisplayIsReadInEachOfItsForms(t *testing.T) {

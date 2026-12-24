@@ -25,11 +25,47 @@ type identity struct {
 	signer ssh.Signer
 	// token is set for a key of the PKCS11Provider.
 	token bool
+	// named is set for a key of a file that the config names. It keeps its place.
+	named bool
 }
 
 func (id *identity) certificate() *ssh.Certificate {
 	cert, _ := id.public.(*ssh.Certificate)
 	return cert
+}
+
+// rank puts certificates before other keys. Of the certificates, those that need no touch are first, and those that need
+// a PIN are last.
+func (id *identity) rank() int {
+	cert := id.certificate()
+	if cert == nil {
+		return 3
+	}
+	_, verify := cert.CriticalOptions["verify-required"]
+	_, untouched := cert.Extensions["no-touch-required"]
+	switch key := touched(cert); {
+	case key && verify:
+		return 2
+	case key && untouched:
+		return 0
+	}
+	return 1
+}
+
+// ranked puts the keys that no config names in the order of their ranks, in the places they have together.
+func ranked(ids []*identity) []*identity {
+	var places []int
+	var loose []*identity
+	for i, id := range ids {
+		if !id.named {
+			places, loose = append(places, i), append(loose, id)
+		}
+	}
+	slices.SortStableFunc(loose, func(a, b *identity) int { return a.rank() - b.rank() })
+	for i, id := range loose {
+		ids[places[i]] = id
+	}
+	return ids
 }
 
 // touched reports whether each use of a key waits for a touch of a security key.
@@ -165,6 +201,7 @@ func (s *signIn) identities() ([]*identity, error) {
 	files := s.tokens()
 	for _, path := range paths {
 		if id := s.readIdentity(path, named); id != nil {
+			id.named = named
 			files = append(files, id)
 		}
 		if len(certs) > 0 {
@@ -172,31 +209,33 @@ func (s *signIn) identities() ([]*identity, error) {
 		}
 		for _, beside := range []string{path + "-cert.pub", path + "-cert"} {
 			if cert, ok := public(beside).(*ssh.Certificate); ok {
-				files = append(files, &identity{path: path, public: cert})
+				files = append(files, &identity{path: path, public: cert, named: named})
 				break
 			}
 		}
 	}
-	var first, rest []*identity
+	var first, held, rest []*identity
 	for _, path := range certs {
 		if cert, ok := public(path).(*ssh.Certificate); ok {
-			first = append(first, &identity{path: path, public: cert})
+			first = append(first, &identity{path: path, public: cert, named: true})
 		}
 	}
 	for _, signer := range s.agentKeys() {
+		// With IdentitiesOnly a file has to name a key of the agent. That a token has it too is not enough.
 		at := slices.IndexFunc(files, func(id *identity) bool {
-			return id.public != nil && hostfile.Same(id.public, signer.PublicKey())
+			return id.public != nil && !(only && id.token) && hostfile.Same(id.public, signer.PublicKey())
 		})
-		held := &identity{path: "the key agent", public: signer.PublicKey(), signer: signer}
+		id := &identity{path: "the key agent", public: signer.PublicKey(), signer: signer}
 		switch {
 		case at >= 0:
-			first = append(first, held)
+			id.named = files[at].named
+			held = append(held, id)
 			files = slices.Delete(files, at, at+1)
 		case !only:
-			rest = append(rest, held)
+			rest = append(rest, id)
 		}
 	}
-	first = append(first, rest...)
+	first = append(first, ranked(append(held, rest...))...)
 	for _, id := range slices.Clone(files) {
 		if !id.token {
 			continue
@@ -211,7 +250,7 @@ func (s *signIn) identities() ([]*identity, error) {
 			first = append(first, id)
 		}
 	}
-	return append(first, files...), nil
+	return append(first, ranked(files)...), nil
 }
 
 // signers are the keys to show to the host. The files that say nothing before they are open wait in s.closed.

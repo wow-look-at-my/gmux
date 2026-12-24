@@ -245,6 +245,9 @@ func (c *Client) DeleteSecContext() error {
 	return nil
 }
 
+// KeepTickets forwards no ticket from now on, whatever the options say.
+func (c *Client) KeepTickets() { c.options.Delegate = false }
+
 // NotDelegated says why the last context forwards no ticket when one was asked for, and is nil when it does.
 func (c *Client) NotDelegated() error {
 	if c.refusal == nil {

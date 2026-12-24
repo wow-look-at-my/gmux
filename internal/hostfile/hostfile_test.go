@@ -182,11 +182,12 @@ func TestFilesSomebodyWroteByHandStay(t *testing.T) {
 	kept, _ := newKey(t, "ed25519")
 	fresh, _ := newKey(t, "ecdsa")
 	for name, text := range map[string]string{
-		"a pattern":          "b* " + written(kept),
-		"three names":        "box,one,two " + written(kept),
-		"an authority":       "@cert-authority box " + written(kept),
-		"a key of two hosts": "box " + written(kept) + "\nelse " + written(fresh),
-		"another address":    "box,192.0.2.1 " + written(kept),
+		"a pattern":       "b* " + written(kept),
+		"three names":     "box,one,two " + written(kept),
+		"an authority":    "@cert-authority box " + written(kept),
+		"another address": "box,192.0.2.1 " + written(kept),
+		"another name":    "box,one " + written(kept),
+		"the name last":   "one,box " + written(kept),
 	} {
 		address := ""
 		if name == "another address" {
@@ -194,6 +195,8 @@ func TestFilesSomebodyWroteByHandStay(t *testing.T) {
 		}
 		assert.Nil(t, Plan([]string{put(t, text+"\n")}, "box", address, []ssh.PublicKey{kept, fresh}), name)
 	}
+	// A new key can be one another host has.
+	assert.NotNil(t, Plan([]string{put(t, "box "+written(kept)+"\nelse "+written(fresh)+"\n")}, "box", "", []ssh.PublicKey{kept, fresh}))
 	// A key that goes must not be one another host still has.
 	old, _ := newKey(t, "rsa")
 	assert.Nil(t, Plan([]string{put(t, "box "+written(old)+"\nelse "+written(old)+"\n")}, "box", "", []ssh.PublicKey{fresh}))

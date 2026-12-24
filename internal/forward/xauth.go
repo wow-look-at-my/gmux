@@ -226,10 +226,12 @@ func untrusted(ctx context.Context, conf *sshconf.Config, name string, limit int
 	}
 	defer os.RemoveAll(dir)
 	file := filepath.Join(dir, "xauthfile")
-	args := []string{"-f", file, "generate", name, magicCookie, "untrusted"}
+	// Without a time of its own a cookie goes when nothing uses it for a minute. Zero is a cookie that stays.
+	life := int64(0)
 	if limit > 0 {
-		args = append(args, "timeout", strconv.FormatInt(limit+xauthSlack, 10))
+		life = limit + xauthSlack
 	}
+	args := []string{"-f", file, "generate", name, magicCookie, "untrusted", "timeout", strconv.FormatInt(life, 10)}
 	if _, err := runXauth(ctx, program, args...); err != nil {
 		return cookie{}, err
 	}
