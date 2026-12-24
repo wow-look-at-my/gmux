@@ -96,7 +96,7 @@ func (l *goLibrary) call(function string, args ...uintptr) uint32 {
 			return l.fail(args[0], err)
 		}
 	case "gss_display_status":
-		text := "the major text"
+		text := " the major text "
 		if args[2] == 2 {
 			text = l.last.Error()
 		}

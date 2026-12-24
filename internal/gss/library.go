@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"runtime"
+	"strings"
 	"unsafe"
 )
 
@@ -117,7 +118,7 @@ func (n *native) text(status uint32, kind uintptr) string {
 	if major&failed != 0 {
 		return fmt.Sprintf("GSSAPI error %#x", status)
 	}
-	return string(n.take())
+	return strings.TrimSpace(string(n.take()))
 }
 
 // take copies the output of a call, and gives the library its memory back.
