@@ -3,6 +3,8 @@
 package link
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,11 +26,32 @@ type Transport struct {
 	Master string
 	// Persist is how long that master outlives its last connection.
 	Persist time.Duration
+	// Proxied says the user's ssh config reaches the host through a jump host or a proxy command.
+	Proxied bool
+	// Probe asks ssh how it reaches the host now. It can take seconds: only a try that holds no lock calls it.
+	Probe func() bool
+}
+
+// resolved is the transport with what Probe says now. A transport with no Probe is as it was.
+func (t Transport) resolved() Transport {
+	if t.Kind == "ssh" && t.Probe != nil {
+		t.Proxied = t.Probe()
+	}
+	return t
+}
+
+// Ready makes the directory of the master's socket. A cleaner of temporary files can take it while the server runs.
+func (t Transport) Ready() {
+	if t.Kind == "ssh" && t.Master != "" {
+		_ = os.MkdirAll(filepath.Dir(t.Master), 0o700)
+	}
 }
 
 const (
 	// ConnectWait is how long ssh may take to reach a host, in seconds.
 	ConnectWait = 5
+	// ProxyWait is how long ssh may take to reach a host behind a jump host, in seconds.
+	ProxyWait = 120
 	// AliveEvery and AliveMisses make ssh end a connection whose host stopped answering. ssh asks the host every. AliveEvery seconds.
 	AliveEvery, AliveMisses = 1, 2
 )
@@ -56,7 +79,7 @@ func (t Transport) Terminal(remote []string) []string {
 	if t.Kind != "ssh" {
 		return t.Command(remote)
 	}
-	argv := append(append(t.base(), private...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
+	argv := append(append(t.base(), t.private()...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
 	for _, word := range remote {
 		argv = append(argv, quote(word))
 	}
@@ -75,8 +98,14 @@ func (t Transport) Riding() Transport {
 	return t
 }
 
-// private keeps a connection of gmux apart from the user's own.
-var private = []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(ConnectWait)}
+// private keeps a connection of gmux apart from the user's own, and bounds how long it takes to reach the host.
+func (t Transport) private() []string {
+	wait := ConnectWait
+	if t.Proxied {
+		wait = ProxyWait
+	}
+	return []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(wait)}
+}
 
 // alive makes ssh end a connection whose host stopped answering.
 var alive = []string{"-o", "ServerAliveInterval=" + strconv.Itoa(AliveEvery), "-o", "ServerAliveCountMax=" + strconv.Itoa(AliveMisses)}
@@ -93,7 +122,7 @@ func (t Transport) base() []string {
 // ssh is the ssh command with the options gmux adds. Every connection is gmux's own: it rides the master gmux
 // owns, or none. The control master of the user's ssh config carries nothing of gmux, and gmux sends it no command.
 func (t Transport) ssh() []string {
-	argv := append(append(t.base(), private...), alive...)
+	argv := append(append(t.base(), t.private()...), alive...)
 	if t.Master == "" {
 		return append(argv, "-o", "ControlPath=none")
 	}

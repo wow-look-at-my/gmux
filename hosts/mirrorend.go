@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -40,11 +41,21 @@ func (h *host) renamed(rest string) {
 // goneMarks are the texts of a server that runs and no longer has the session a mirror shows.
 var goneMarks = []string{"can't find session", "has no session named"}
 
+// serverGone are the texts of a tmux with no server: its sessions went with it.
+var serverGone = []string{"no sessions", "no server running", "error connecting to"}
+
 // vanished ends a mirror whose host says that the session is gone. A session that comes back shows again.
 func (h *host) vanished(message string) bool {
+	h.mu.Lock()
+	// A mirror that was in a session of a tmux ends with that tmux server. A gmux comes back with its sessions.
+	unsure := h.mirror.unsure || h.version != "" && !h.gmux
+	h.mu.Unlock()
 	found := false
 	for _, mark := range goneMarks {
 		found = found || strings.Contains(message, mark)
+	}
+	for _, mark := range serverGone {
+		found = found || unsure && strings.Contains(message, mark)
 	}
 	if !found {
 		return false
@@ -70,7 +81,41 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 		return
 	}
 	_ = c.Send(func(r []tmuxctl.Result) {
+		if !r[0].Err || h.unanswered(r[0]) {
+			return
+		}
+		h.mu.Lock()
+		h.mirror.exited = true
+		h.mu.Unlock()
+		h.fail(c, errMirrorDone)
+	}, tmuxctl.Cmd{"has-session", "-t", session})
+}
+
+// unanswered takes an answer that is no word of tmux's: the connection ended before tmux gave one.
+// The next connection says what tmux did not.
+func (h *host) unanswered(r tmuxctl.Result) bool {
+	if !r.Err || r.Error() != tmuxctl.ErrClosed.Error() {
+		return false
+	}
+	h.mu.Lock()
+	h.mirror.unsure = true
+	h.mu.Unlock()
+	return true
+}
+
+// errMoved ends the connection of a mirror whose client shows another session. The link attaches to its own again.
+var errMoved = errors.New("tmux moved the client to another session")
+
+// movedAway takes a client that tmux moved to another session. The mirror ends when its own session ended.
+// A switch-client on the host moves a client too: the session is there, and the next connection shows it again.
+func (h *host) movedAway(c *tmuxctl.Client) {
+	session := h.sessionID()
+	_ = c.Send(func(r []tmuxctl.Result) {
 		if !r[0].Err {
+			h.fail(c, errMoved)
+			return
+		}
+		if h.unanswered(r[0]) {
 			return
 		}
 		h.mu.Lock()

@@ -140,20 +140,30 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 // keeps a program with script stays with it. The first argument of the line names the server.
 // skip is how many of them the line passes by: the gmux, then the tmux too. The client counts up when one of them
 // started and did not come up.
-func autoKeeper(session, owner string, skip int, keys []string) []string {
+func autoKeeper(session, owner string, skip int, keys []string, alone bool) []string {
 	attach := `exec "$tb" -L "$tl" -u -C attach-session -t "$ts"`
 	// The session of this server has no client but its keeper. One that a lost connection left behind goes.
-	alone := `exec "$tb" -L "$tl" -u -C attach-session -d -t "$ts"`
+	mine := `exec "$tb" -L "$tl" -u -C attach-session` + detach(alone) + ` -t "$ts"`
 	// A tmux that holds programs of this server is tried on every connection: its programs are there. The socket
 	// of this server comes first, then the one every server shared, then the user's for a program a pane holds.
 	return append(sh(shLib+gmuxBin()+tmuxBin()+autoTm+tmuxSh+
-		`if spot "$own" "$1" mark; then `+alone+`; fi; `+
-		`if spot `+sharedSocket+` "$1" tag || spot default "$1" keys "$3"; then `+attach+`; fi; `+
+		`if spot "$own" "$1" mark; then `+mine+`; fi; `+
+		// The user's server is asked only for a program a pane holds. A server that fails holds none to look for.
+		`if spot `+sharedSocket+` "$1" tag || { [ -n "$3" ] && spot default "$1" keys "$3"; }; then `+attach+`; fi; `+
 		`case "$2" in 1) g= ;; 2) g=; t= ;; esac; `+keptAny+
 		`if [ -z "$kp" ]; then if [ -n "$g" ]; then exec "$g" server control; fi; if [ -n "$t" ]; then `+
 		// A new session is on a socket of this server alone, so no session of the user's ever holds its anchor.
-		`tl=$own; tb=$(srvbin "$tl") || tb=$t; fresh "$1" `+session+` "$tb"; `+attach+`; fi; fi; `+
+		`tl=$own; tb=$(srvbin "$tl") || tb=$t; fresh "$1" `+session+` "$tb" "set-option -s exit-unattached off ;"; `+attach+`; fi; fi; `+
 		oneLine(keeperSh)), "gmux", owner, strconv.Itoa(min(skip, len(keeperKinds))), strings.Join(keys, " "))
+}
+
+// detach is the flag that makes a keeper the client of its session. Names of
+// one machine share the session of this server there.
+func detach(alone bool) string {
+	if alone {
+		return " -d"
+	}
+	return ""
 }
 
 // tmuxSh is the functions of sh/tmux.sh, as part of a line.
@@ -163,7 +173,7 @@ var tmuxSh = oneLine(tmuxShFile) + "; "
 const autoTm = `tm() { "$tb" -L "$tl" "$@"; }; tmnew() { apart "$tb" -L "$tl" "$@"; }; own=` + keeperPrefix + `$1; tk=$3; `
 
 // tmuxKeeper starts the keeper of a host whose user named the tmux command. That tmux holds the session.
-func tmuxKeeper(tmux []string, session, owner string) []string {
+func tmuxKeeper(tmux []string, session, owner string, keys []string, alone bool) []string {
 	words := make([]string, len(tmux))
 	for i, word := range tmux {
 		words[i] = shQuote(word)
@@ -172,9 +182,14 @@ func tmuxKeeper(tmux []string, session, owner string) []string {
 	stop := `if [ $? -eq 2 ]; then exit 1; fi; `
 	return append(sh(`tm() { `+argv+` "$@"; }; tmnew() { apart `+argv+` "$@"; }; `+tmuxSh+
 		// The session with the mark of this server has no client but its keeper. One a lost connection left goes.
-		`ts=$(place "$1" mark); `+stop+`if [ -n "$ts" ]; then exec `+argv+` -u -C attach-session -d -t "$ts"; fi; `+
-		`ts=$(place "$1" tag); `+stop+
-		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; fi; exec `+argv+` -u -C attach-session -t "$ts"`), "gmux", owner)
+		`ts=$(place "$1" mark); `+stop+`if [ -n "$ts" ]; then exec `+argv+` -u -C attach-session`+detach(alone)+` -t "$ts"; fi; `+
+		// A session with no mark is found only for a program a pane holds, as on a host that picks its tmux.
+		`ts=$(place "$1" keys "$2"); `+stop+
+		// This tmux can be the user's own, so its server keeps the options of the user's tmux.conf.
+		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; if [ "$(tm show-options -s -v exit-unattached 2>/dev/null)" = off ]; then :; else `+
+		`echo "tmux: its server ends as soon as it has no client (exit-unattached in the tmux.conf). gmux can keep no program in such a server" >&2; `+
+		`exit 1; fi; fi; exec `+argv+` -u -C attach-session -t "$ts"`),
+		"gmux", owner, strings.Join(keys, " "))
 }
 
 // keptAny sets kp on a host that keeps a program of the server with script.
@@ -207,7 +222,7 @@ func autoMirror(target string) []string {
 func autoSessions() []string {
 	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() + "found=; " +
 		`if [ -n "$g" ]; then found=1; names | sed "s/^/` + gmuxMark + `/"; fi; ` +
-		`if [ -n "$t" ]; then found=1; if out=$("$t" list-windows -a -F "` + listFormat + `"); then ` +
+		`if [ -n "$t" ]; then found=1; if out=$("$t" -u display-message -p "` + serverLine + `" \; list-windows -a -F "` + listFormat + `"); then ` +
 		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)
 }
 

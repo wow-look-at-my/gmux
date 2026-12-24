@@ -7,12 +7,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
@@ -38,21 +40,85 @@ func (m *Manager) mastered(cfg Host) Host {
 		return cfg
 	}
 	key := cfg.masterKey()
+	plain := cfg.Transport()
 	m.gateMu.Lock()
-	known := m.owned[key]
-	m.owned[key] = true
+	last, known := m.owned[key]
+	if !known {
+		m.owned[key] = proxyAnswer{}
+	}
 	m.gateMu.Unlock()
+	// The caller can hold the locks of the multiplexer, so ssh is asked later, by the try that connects.
+	cfg.proxied = last.proxied
+	cfg.probe = func() bool { return m.proxiedNow(cfg.Name, key, plain) }
 	if known {
 		return cfg
 	}
 	if err := checkMasterSocket(m.o.ControlDir, key); err != nil {
 		m.o.Logf("%s: gmux keeps no control master, and each connection signs in for itself: %v", cfg.Name, err)
-		return cfg
-	}
-	if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
-		m.o.Logf("%s: gmux keeps no control master: %v", cfg.Name, err)
 	}
 	return cfg
+}
+
+// proxyAnswer is what ssh said last of how it reaches a host, and when. The zero value is no answer yet.
+type proxyAnswer struct {
+	proxied bool
+	at      time.Time
+}
+
+const (
+	// proxyWait bounds the question to ssh of how it reaches a host.
+	proxyWait = 5 * time.Second
+	// proxyFresh is how long an answer stands. An ssh config can pick a jump host by the network of the moment.
+	proxyFresh = 10 * time.Second
+)
+
+// proxiedNow reports whether ssh reaches a host through another host now. It asks ssh when the last answer is
+// old, and keeps the last answer when ssh gives none. It runs a program, so its caller holds no lock.
+func (m *Manager) proxiedNow(name, key string, t link.Transport) bool {
+	m.gateMu.Lock()
+	last := m.owned[key]
+	m.gateMu.Unlock()
+	if !last.at.IsZero() && time.Since(last.at) < proxyFresh {
+		return last.proxied
+	}
+	proxied, ok := sshProxied(t)
+	if !ok {
+		return last.proxied
+	}
+	m.gateMu.Lock()
+	m.owned[key] = proxyAnswer{proxied: proxied, at: time.Now()}
+	m.gateMu.Unlock()
+	if proxied && !last.proxied {
+		m.o.Logf("%s: ssh reaches it through another host, so a connect gets %d seconds", name, link.ProxyWait)
+	}
+	return proxied
+}
+
+// sshProxied reports whether the user's ssh config reaches a host through a jump host or a proxy command. ssh
+// answers from its config and connects nowhere. ok is false for an ssh that gives no answer.
+func sshProxied(t link.Transport) (proxied, ok bool) {
+	argv := []string{"ssh"}
+	if len(t.SSH) > 0 {
+		argv = append([]string(nil), t.SSH...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), proxyWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "-G", t.Dest)...)
+	cmd.WaitDelay = time.Second
+	out, err := pty.Output(cmd)
+	if err != nil {
+		return false, false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch strings.ToLower(name) {
+		case "proxyjump", "proxycommand":
+			if value = strings.TrimSpace(value); value != "" && !strings.EqualFold(value, "none") {
+				return true, true
+			}
+		}
+	}
+	return false, true
 }
 
 // look runs one command on a host, and waits at most wait for it.
@@ -157,6 +223,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
 		}
+		m.serverSeen(name, serverOf(out, tmuxMark))
 		return autoNames(out, m.holder(name)), nil
 	}
 	var out string
@@ -165,7 +232,8 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
 		out, failed = gmuxNames(cfg)
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", listFormat)
+		// A tmux that is not told to write UTF-8 writes another character for each a plain locale has not.
+		out, failed = look(cfg, sessionsWait, "-u", "display-message", "-p", serverLine, ";", "list-windows", "-a", "-F", listFormat)
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
@@ -178,6 +246,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	}
 	lines := strings.Split(out, "\n")
 	if !cfg.Gmux {
+		m.serverSeen(name, serverOf(out, ""))
 		return tmuxNames(lines, m.holder(name)), nil
 	}
 	var names []string
@@ -211,6 +280,32 @@ func (m *Manager) holder(name string) func(tag string) bool {
 		}
 		return false
 	}
+}
+
+// heldElsewhere reports whether a pane holds the program of a key through another keeper than h.
+func (m *Manager) heldElsewhere(h *host, key string) bool {
+	m.mu.Lock()
+	others := make([]*host, 0, len(m.hosts))
+	for _, other := range m.hosts {
+		if other != h {
+			others = append(others, other)
+		}
+	}
+	m.mu.Unlock()
+	for _, other := range others {
+		other.mu.Lock()
+		// A program that is to end under the other name is that keeper's too, and so is one it took as an orphan.
+		_, held := other.orphans[key]
+		held = held || slices.Contains(other.kills, key)
+		for _, r := range other.remotes {
+			held = held || r.key == key
+		}
+		other.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
 }
 
 // retag reads the windows of each tmux session this server shows of a host again. A window got its tag.
@@ -296,17 +391,20 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	}
 	var out string
 	var failed *link.OnceError
+	// A keeper for a tmux the user named takes back only what is in the session with the mark of this server.
+	marked := ""
 	if cfg.auto() {
 		out, failed = once(cfg, sessionsWait, autoWindows(m.o.Owner))
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+tagOption+"}")
+		marked = m.o.Owner + " "
+		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+keeperMark+"} #{"+tagOption+"}")
 	}
 	// A tmux with no server holds no window. The line still listed the rest.
 	if failed != nil && !noServer(failed.Stderr) {
 		return false, lookError(cfg.Name, failed)
 	}
 	for _, tag := range strings.Split(out, "\n") {
-		if strings.HasPrefix(tag, m.o.Owner+"/") {
+		if strings.HasPrefix(tag, marked+m.o.Owner+"/") {
 			return true, nil
 		}
 	}

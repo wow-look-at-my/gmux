@@ -38,6 +38,7 @@ func (c *control) mirrorWatch() (stop func()) {
 			}
 		}
 	})
+	named, _ := c.s.mux.Info(c.mirror)
 	go func() {
 		var last mux.Structure
 		for {
@@ -50,6 +51,11 @@ func (c *control) mirrorWatch() (stop func()) {
 			if !ok {
 				c.close()
 				return
+			}
+			// The far side attaches by the name of the session, so it hears of a new one as tmux says it.
+			if info, ok := c.s.mux.Info(c.mirror); ok && info.Name != named.Name {
+				named = info
+				c.note("%session-renamed $" + strconv.Itoa(c.mirror.ID) + " " + info.Name)
 			}
 			c.tapMirror()
 			if !reflect.DeepEqual(st, last) {

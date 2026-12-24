@@ -74,12 +74,14 @@ type Manager struct {
 
 	// editMu makes one change of the user's hosts at a time.
 	editMu sync.Mutex
+	// adoptMu makes one keeper at a time say which windows of this server nobody holds. It is taken with no other lock.
+	adoptMu sync.Mutex
 
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
-	// owned holds the master key of each ssh host whose control directory was made. gateMu guards it.
-	owned map[string]bool
+	// owned holds the master key of each ssh host that was looked at, with whether the user's ssh config reaches it through a proxy.
+	owned map[string]proxyAnswer
 
 	// follow is the hosts whose sessions show with nobody asking.
 	follow follower
@@ -105,7 +107,7 @@ func New(o Options) *Manager {
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
-	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]bool{}}
+	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]proxyAnswer{}}
 }
 
 // gate is the gate the links to one ssh destination share, so that one of them signs in at a time. A keeper and a
@@ -278,6 +280,17 @@ func (m *Manager) Status() []Status {
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out
+}
+
+// Linked names the hosts this server has a link to that the user did not stop, sorted. A link that tries again counts.
+func (m *Manager) Linked() []string {
+	var linked []string
+	for _, s := range m.Status() {
+		if s.Phase != link.Idle || s.Mirrors > 0 {
+			linked = append(linked, s.Name)
+		}
+	}
+	return linked
 }
 
 // Up names the hosts whose keeper link is up or that have a mirror link that is up, sorted.

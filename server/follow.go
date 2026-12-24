@@ -59,7 +59,8 @@ func (s *Server) followed() []string {
 // apart. A host that gives no answer is asked again at the next interval.
 func (s *Server) followOnce(f *following) {
 	names := s.followed()
-	s.hosts.Followed(names)
+	// A host whose link dropped and tries again keeps what it had: a view the user closed stays closed.
+	s.hosts.Followed(append(s.hosts.Linked(), names...))
 	for _, name := range names {
 		f.mu.Lock()
 		fresh := f.busy.Add(name)

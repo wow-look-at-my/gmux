@@ -13,6 +13,13 @@ place() {
 		echo "tmux: $po" >&2
 		return 2
 	}
+	# A client newer than its server says so and ends with no failure.
+	case $po in
+	*server?version?is?too?old*)
+		echo "tmux: $po" >&2
+		return 2
+		;;
+	esac
 	printf '%s\n' "$po" | awk -v o="$1" -v r="$2" -v k=" $3 " 'r == "mark" && $2 == "k" o { print $1; exit } r == "tag" && index($3, "w" o "/") == 1 { print $1; exit } r == "keys" && index($3, "w" o "/") == 1 && index(k, " " substr($3, length(o) + 3) " ") > 0 { print $1; exit }'
 }
 
@@ -25,11 +32,12 @@ spot() {
 	ts=$(place "$2" "$3" "$4")
 	if [ $? -eq 2 ]
 	then
+		# A program of this server may be there, so the line ends and the link tries
+		# again.
 		if [ -n "$tk" ]
 		then
 			exit 1
 		fi
-		t=
 		return 1
 	fi
 	[ -n "$ts" ]
@@ -97,14 +105,28 @@ apart() {
 # name. $3 is the tmux its anchor runs. The name has the server and this
 # process in it, so it is no session of the user's.
 fresh() {
-	ts=$(tmnew new-session -d -P -F "#{session_id}" -s "$2-$1-$$" -n gmux "$3" wait-for gmux-anchor) || exit $?
-	tm set-option -t "$ts" @gmux_keeper "$1" || exit $?
-	tm set-option -w -t "$ts:" @gmux_internal 1 || exit $?
+	fn=$2-$1-$$
+	# One command makes the session and marks it. A tmux.conf can end a session, or the server. That has no client. $4 is a command for a server that is this server's alone, with its own separator.
+	ts=$(tmnew new-session -d -P -F "#{session_id}" -s "$fn" -n gmux "$3" wait-for gmux-anchor \; $4 set-option -t "$fn" destroy-unattached off \; set-option -t "$fn" @gmux_keeper "$1" \; set-option -w -t "$fn:" @gmux_internal 1) || exit $?
+	case $ts in
+	\$[0-9]*)
+		;;
+	*)
+		echo "tmux: no session was made: $ts" >&2
+		exit 1
+		;;
+	esac
 }
 
 # tags prints the tag of each window in the tmux in hand. A tmux with no server has none.
 tags() {
 	to=$(tm list-windows -a -F "#{@gmux}" 2>&1) && {
+		case $to in
+		*server?version?is?too?old*)
+			echo "tmux: $to" >&2
+			return 1
+			;;
+		esac
 		printf '%s\n' "$to"
 		return 0
 	}

@@ -84,6 +84,8 @@ type host struct {
 	anchor string
 	// own is set when that session has this server's mark. shared is set when it is a session of the user's.
 	own, shared bool
+	// seat names the machine, the tmux server and the session the keeper was in last. A gmux host has none.
+	seat string
 	// retired is set once the manager let go of a keeper that keeps nothing.
 	retired bool
 	// released is set once this server let a program go and left it running on the host.
@@ -104,7 +106,7 @@ type host struct {
 	solo, gone bool
 	// everUp is set once a channel of this mirror was up.
 	everUp bool
-	// heard is when the connection there is now last read a byte from the host, in nanoseconds.
+	// heard is when the connection there is now last read a byte from the host: nanoseconds since this process started.
 	heard atomic.Int64
 
 	wake chan struct{}
@@ -146,7 +148,7 @@ func (h *host) Command() []string {
 		if carrying {
 			return autoCarrier()
 		}
-		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys())
+		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys(), h.m.lone(h))
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -161,15 +163,44 @@ func (h *host) Command() []string {
 		// A mirror attaches to the user's session as it is, by its exact name.
 		return append(append([]string(nil), tmux...), "-u", "-C", "attach-session", "-t", "="+h.mirror.target)
 	}
-	return tmuxKeeper(tmux, h.cfg.session(), h.m.o.Owner)
+	return tmuxKeeper(tmux, h.cfg.session(), h.m.o.Owner, h.startedKeys(), h.m.lone(h))
+}
+
+// lone reports whether no other keeper of this server is in the session this
+// was in last. Names of one machine are keepers in one session.
+func (m *Manager) lone(h *host) bool {
+	h.mu.Lock()
+	seat := h.seat
+	h.mu.Unlock()
+	if seat == "" {
+		return true
+	}
+	m.mu.Lock()
+	others := make([]*host, 0, len(m.hosts))
+	for _, other := range m.hosts {
+		if other != h {
+			others = append(others, other)
+		}
+	}
+	m.mu.Unlock()
+	for _, other := range others {
+		other.mu.Lock()
+		same := other.seat == seat
+		other.mu.Unlock()
+		if same {
+			return false
+		}
+	}
+	return true
 }
 
 // startedKeys are the keys of the programs the host already runs for this server.
 func (h *host) startedKeys() []string {
 	h.mu.Lock()
 	remotes := append([]*remote(nil), h.remotes...)
+	// A program that is to end is found where it runs, as one a pane holds is.
+	keys := append([]string(nil), h.kills...)
 	h.mu.Unlock()
-	var keys []string
 	for _, r := range remotes {
 		r.mu.Lock()
 		if r.started && r.key != "" {
@@ -228,6 +259,10 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	h.missed = h.cfg.auto() && h.mirror == nil && !h.spoke && !h.carrying
 	h.mu.Unlock()
 	if h.mirror != nil {
+		// What tmux said of a session it does not have is in the error.
+		if err != nil && h.vanished(err.Error()) {
+			return errMirrorDone
+		}
 		h.mu.Lock()
 		exited := h.mirror.exited
 		h.mu.Unlock()
@@ -267,13 +302,19 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s did not say its version: %s", h.cfg.Name, r[0].Error()))
 			return
 		}
-		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "", "", "")
+		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "", "", "", "", "")
 		version, session, clipboard := fields[0], fields[1], fields[2] == "on"
 		h.stands(fields[3], fields[4])
 		// The session is this server's own when it has this server's mark.
 		own := fields[5] == h.m.o.Owner
-		shared := !own && h.cfg.auto() && path.Base(fields[6]) == "default"
+		// A session with no mark in a server of the user's is the user's.
 		gmux := strings.HasPrefix(version, "gmux")
+		shared := !own && !gmux && (!h.cfg.auto() || path.Base(fields[6]) == "default")
+		// The machine, its tmux server and the session say where this keeper sits.
+		seat := ""
+		if !gmux && fields[7] != "" && fields[8] != "" {
+			seat = strings.Join([]string{fields[7], fields[8], fields[6], session}, "\x00")
+		}
 		if !gmux && !supported(version) {
 			h.fail(c, fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", h.cfg.Name, version, minimumTmux))
 			return
@@ -285,7 +326,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		h.mu.Lock()
 		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
 		if h.mirror == nil {
-			h.anchor, h.own, h.shared = session, own, shared
+			h.anchor, h.own, h.shared, h.seat = session, own, shared, seat
 		}
 		// The connection that carries a channel compresses it.
 		riding := h.riding != nil
@@ -316,7 +357,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		}
 		h.prepare(c, session)
 	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}\t" + standingFormat +
-		"\t#{" + keeperMark + "}\t#{socket_path}"})
+		"\t#{" + keeperMark + "}\t#{socket_path}\t#{host}\t#{pid}"})
 }
 
 // prepare sets gmux's options on its own session, and lists the windows there. Every option is the session's: gmux

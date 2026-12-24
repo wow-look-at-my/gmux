@@ -369,8 +369,10 @@ func (s *Server) handle(conn *net.UnixConn) {
 	if err != nil {
 		resp.Error = err.Error()
 	}
-	if req.Op == OpUpgrade && err == nil {
-		s.pause()
+	if req.Op == OpUpgrade && err == nil && !s.pause() {
+		// Requests that passed the check together would hand the sessions over twice.
+		err = errors.New("an upgrade of this server runs already")
+		resp = Response{Error: err.Error()}
 	}
 	_ = WriteMessage(conn, resp)
 	if req.Op == OpKillServer && err == nil {

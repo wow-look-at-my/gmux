@@ -138,12 +138,17 @@ func (s *Server) upgrade(exe string) error {
 }
 
 // pause stops the server from accepting: who connects from here on waits on
-// the socket for the next server.
-func (s *Server) pause() {
+// the socket for the next server. It reports false when an upgrade holds the socket already.
+func (s *Server) pause() bool {
 	s.mu.Lock()
+	already := s.restarting
 	s.restarting = true
 	s.mu.Unlock()
+	if already {
+		return false
+	}
 	_ = s.ln.SetDeadline(time.Now())
+	return true
 }
 
 // paused reports whether an upgrade holds the socket.

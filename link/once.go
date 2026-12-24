@@ -61,10 +61,11 @@ func (t Transport) MasterRuns(ctx context.Context) bool {
 // input. It never waits for a person. The command has no controlling terminal, and ssh runs in batch mode, so a
 // password or a host key question fails at once. A command that does not end before ctx is done is killed.
 func (t Transport) Once(ctx context.Context, remote []string, input string) (string, error) {
-	once := t
+	once := t.resolved()
 	if t.Kind == "ssh" {
 		once.Options = append(append([]string(nil), t.Options...), "-o", "BatchMode=yes")
 	}
+	once.Ready()
 	argv := once.Command(remote)
 	if len(argv) == 0 {
 		return "", &OnceError{Failure: Unknown, Status: -1, Message: fmt.Sprintf("no command for the transport %q", t.Kind)}

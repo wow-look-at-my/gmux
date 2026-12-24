@@ -219,6 +219,40 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 	}
 }
 
+func TestAHostBehindAJumpHostHasNoLimitOnItsConnect(t *testing.T) {
+	far := Transport{Kind: "ssh", Dest: "box", Proxied: true}
+	for _, argv := range [][]string{far.Command([]string{"true"}), far.Terminal([]string{"true"})} {
+		assert.NotContains(t, argv, "ConnectTimeout=5", "the sign-in at the jump host is part of the connect, and it can wait for a person")
+		assert.Contains(t, argv, "ConnectTimeout=120", "a connect that hangs behind the jump host still ends")
+		assert.Contains(t, argv, "ClearAllForwardings=yes")
+	}
+	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=1", "a connection that is up still ends when its host stops answering")
+	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=5")
+
+	// ssh is asked how it reaches the host by the try that connects, and each try asks again.
+	asked := 0
+	jumps := false
+	box := Transport{Kind: "ssh", Dest: "box", Probe: func() bool { asked++; return jumps }}
+	assert.Contains(t, box.Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Zero(t, asked, "building a command asks nothing: its caller can hold a lock")
+	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=5")
+	jumps = true
+	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=120", "the network of the moment can put a jump host in the way")
+	assert.Equal(t, 2, asked)
+	assert.False(t, Transport{Kind: "local", Probe: func() bool { return true }}.resolved().Proxied)
+}
+
+func TestTheDirectoryOfTheMasterIsMadeAgainWhenItIsGone(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "gmux", "ssh")
+	own := Transport{Kind: "ssh", Dest: "box", Master: filepath.Join(dir, "1")}
+	own.Ready()
+	require.DirExists(t, dir)
+	require.NoError(t, os.RemoveAll(dir))
+	own.Ready()
+	assert.DirExists(t, dir, "a cleaner of temporary files took the directory while the server ran")
+	Transport{Kind: "local"}.Ready()
+}
+
 func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
 	r := newRig(t, script(t, "up.sh"), Options{})
 	assert.Equal(t, Idle, r.link.State().Phase)

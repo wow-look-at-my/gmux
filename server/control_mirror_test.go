@@ -14,6 +14,29 @@ import (
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
 
+func TestAMirrorOfASessionHearsItsNewName(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 81, Rows: 20, Command: []string{"sh", "-c", "exec cat"}})
+	require.NoError(t, err)
+	s, err := srv.Mux().Find("shared")
+	require.NoError(t, err)
+	c, h := controlClientOf(t, path, "shared")
+	ask(t, c, tmuxctl.Cmd{"display-message", "-p", "#{session_id}"})
+	// The far side attaches by this name the next time, so it hears of the new one as tmux says it.
+	require.NoError(t, srv.Mux().RenameSession(s, "renamed"))
+	require.Eventually(t, func() bool { return h.noted("session-renamed $" + strconv.Itoa(s.ID) + " renamed") }, wait, tick,
+		"the mirror never heard that its session has a new name")
+}
+
+func TestOneUpgradeHoldsTheSocketAtATime(t *testing.T) {
+	srv, _ := startServer(t)
+	assert.True(t, srv.pause())
+	assert.False(t, srv.pause(), "a second upgrade that passed its check at the same moment must not hand the sessions over too")
+	srv.mu.Lock()
+	srv.restarting = false
+	srv.mu.Unlock()
+}
+
 func TestAControlSessionMirrorsASessionOfTheServer(t *testing.T) {
 	srv, path := startServer(t)
 	_, err := Ask(path, Request{Op: OpNew, Name: "shared", Env: env(), Cols: 81, Rows: 20,

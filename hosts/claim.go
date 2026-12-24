@@ -92,9 +92,28 @@ type listening struct {
 func (l listening) Read(b []byte) (int, error) {
 	n, err := l.r.Read(b)
 	if n > 0 {
-		l.at.Store(time.Now().UnixNano())
+		l.at.Store(int64(sinceStart()))
 	}
 	return n, err
+}
+
+// processStart is when this process started. A time since then does not jump with the clock of the machine.
+var processStart = time.Now()
+
+// sinceStart is how long this process runs.
+func sinceStart() time.Duration { return time.Since(processStart) }
+
+// lastHeard is when a byte last came from the host, as a time since the start of this process.
+// A mirror on a channel hears with the connection that carries it.
+func (h *host) lastHeard() time.Duration {
+	at := h.heard.Load()
+	h.mu.Lock()
+	k, riding := h.carrier, h.riding != nil
+	h.mu.Unlock()
+	if riding && k != nil {
+		at = max(at, k.heard.Load())
+	}
+	return time.Duration(at)
 }
 
 // beat reads the host's panes every second: what each program runs and where, and which have died. A connection
@@ -102,7 +121,7 @@ func (l listening) Read(b []byte) (int, error) {
 func (h *host) beat(c *tmuxctl.Client, session string) {
 	ticker := time.NewTicker(beatCheck)
 	defer ticker.Stop()
-	started := time.Now()
+	began := sinceStart()
 	var asked time.Time
 	for {
 		select {
@@ -114,11 +133,7 @@ func (h *host) beat(c *tmuxctl.Client, session string) {
 			return
 		}
 		// Any byte from the host proves the connection, so a host that sends much output is not silent.
-		heard := time.Unix(0, h.heard.Load())
-		if heard.Before(started) {
-			heard = started
-		}
-		if time.Since(heard) > h.m.o.BeatLimit {
+		if sinceStart()-max(h.lastHeard(), began) > h.m.o.BeatLimit {
 			h.fail(c, errDrop)
 			return
 		}
