@@ -121,30 +121,45 @@ func (u *Update) Drop(key ssh.PublicKey) {
 }
 
 // Apply writes the change. The new keys go to the first file, and the ones go
-// from all of them.
+// from all of them. A file that is a link stays as it is, as in ssh. The other files keep their keys unless the first one
+// has the new ones: a host must not lose its keys in all of them.
 func (u *Update) Apply(hashed bool) error {
 	changing.Lock()
 	defer changing.Unlock()
 	var failures []error
 	for i, file := range u.files {
-		text, err := os.ReadFile(file)
-		if errors.Is(err, fs.ErrNotExist) {
-			continue
+		keys := u.keys
+		if i > 0 {
+			keys = nil
 		}
-		if err == nil {
-			keys := u.keys
-			if i > 0 {
-				keys = nil
-			}
-			if changed, out := u.rewrite(string(text), keys, hashed); changed {
-				err = replace(file, out)
-			}
-		}
+		written, err := u.apply(file, keys, hashed)
 		if err != nil {
 			failures = append(failures, err)
 		}
+		if i == 0 && !written {
+			break
+		}
 	}
 	return errors.Join(failures...)
+}
+
+// apply changes one file. written is false for a file that this leaves out.
+func (u *Update) apply(file string, keys []ssh.PublicKey, hashed bool) (written bool, err error) {
+	info, err := os.Lstat(file)
+	if errors.Is(err, fs.ErrNotExist) || err == nil && info.Mode()&fs.ModeSymlink != 0 {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	text, err := os.ReadFile(file)
+	if err != nil {
+		return false, err
+	}
+	if changed, out := u.rewrite(string(text), keys, hashed); changed {
+		err = replace(file, out)
+	}
+	return err == nil, err
 }
 
 func (u *Update) rewrite(text string, keys []ssh.PublicKey, hashed bool) (changed bool, out string) {
@@ -183,10 +198,6 @@ next:
 
 // replace puts a text in place of a file whole, and keeps the last one beside it.
 func replace(file, text string) error {
-	// A known_hosts file can be a link into a directory of dotfiles.
-	if real, err := filepath.EvalSymlinks(file); err == nil {
-		file = real
-	}
 	next, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".")
 	if err != nil {
 		return err

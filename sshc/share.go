@@ -105,6 +105,9 @@ func (c *Conn) unshare() {
 	}
 }
 
+// allChannels is the name of the time for all channels together.
+const allChannels = "global"
+
 // timeouts are the idle times of ChannelTimeout, by a pattern for the kind of channel.
 func timeouts(conf *sshconf.Config) (ssh.ChannelTimeouts, error) {
 	type rule struct {
@@ -128,7 +131,8 @@ func timeouts(conf *sshconf.Config) (ssh.ChannelTimeouts, error) {
 	}
 	return func(kind string) time.Duration {
 		for _, one := range rules {
-			if sshconf.MatchPattern(kind, one.pattern) {
+			// The time of all channels together counts only under its own name, and no pattern stands for it.
+			if kind == allChannels && one.pattern == kind || kind != allChannels && sshconf.MatchPattern(kind, one.pattern) {
 				return one.limit
 			}
 		}

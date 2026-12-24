@@ -63,10 +63,8 @@ func (h *hostKeys) verify(_ string, remote net.Addr, key ssh.PublicKey) error {
 	if err := h.revoked(key); err != nil {
 		return h.s.refuse(Auth, "Host key verification failed: %w", err)
 	}
-	if !h.inDNS(key) {
-		if err := h.check(remote, key); err != nil {
-			return err
-		}
+	if err := h.check(remote, key, h.inDNS(key)); err != nil {
+		return err
 	}
 	h.passed = key
 	return nil
@@ -94,23 +92,66 @@ func (h *hostKeys) revoked(key ssh.PublicKey) error {
 	return nil
 }
 
-func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey) error {
+// sources are the entries for a host: by its name.
+type sources struct{ byName, byIP, bare []hostfile.Entry }
+
+func (h *hostKeys) sources(ip string, key ssh.PublicKey) (from sources, err error) {
+	if from.byName, err = h.entries(h.name, "HOSTNAME", key); err != nil {
+		return from, err
+	}
+	if h.address != "" {
+		if from.byIP, err = h.entries(h.address, "ADDRESS", key); err != nil {
+			return from, err
+		}
+	}
+	if h.s.conf.Port == 22 {
+		return from, nil
+	}
+	if h.alias == "" {
+		if from.bare, err = h.entries(h.s.conf.HostName, "HOSTNAME", key); err != nil {
+			return from, err
+		}
+	}
+	if h.address != "" {
+		more, err := h.entries(ip, "ADDRESS", key)
+		if err != nil {
+			return from, err
+		}
+		from.bare = append(from.bare, more...)
+	}
+	return from, nil
+}
+
+// revoke reports whether any of the entries marks a key as revoked.
+func (from sources) revoke(key ssh.PublicKey) bool {
+	return slices.ContainsFunc([][]hostfile.Entry{from.byName, from.byIP, from.bare}, func(entries []hostfile.Entry) bool {
+		status, _ := hostfile.Check(entries, key)
+		return status == hostfile.Dead
+	})
+}
+
+// check holds a key against the entries. The DNS can vouch for a key they do not know, and never for one they revoke.
+func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey, vouched bool) error {
 	conf := h.s.conf
 	loop := hostfile.Loopback(remote)
 	if loop && h.alias == "" && conf.Yes("nohostauthenticationforlocalhost") {
 		return nil
 	}
-	if ip := ipOf(remote); conf.Yes("checkhostip") && !loop && ip != "" && ip != conf.HostName {
+	ip := ipOf(remote)
+	if conf.Yes("checkhostip") && !loop && ip != "" && ip != conf.HostName {
 		h.address = hostfile.Name(ip, conf.Port)
 	}
-	entries, err := h.entries(h.name, "HOSTNAME", key)
-	if err != nil {
+	from, err := h.sources(ip, key)
+	switch {
+	case err != nil:
 		return h.s.refuse(Auth, "Host key verification failed: %w", err)
+	case from.revoke(key):
+		return h.dead(key)
+	case vouched:
+		return nil
 	}
 	if cert, ok := key.(*ssh.Certificate); ok {
-		switch status, _ := hostfile.Check(entries, cert); status {
-		case hostfile.Dead:
-			return h.dead(cert)
+		switch status, _ := hostfile.Check(from.byName, cert); status {
 		case hostfile.Known:
 			err := h.vouches(cert)
 			if err == nil {
@@ -118,11 +159,8 @@ func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey) error {
 			}
 			h.s.tell("%v\n", err)
 		case hostfile.New:
-			switch h.anyPort(cert) {
-			case hostfile.Known:
+			if h.anyPort(cert) {
 				return nil
-			case hostfile.Dead:
-				return h.dead(cert)
 			}
 		}
 		// A certificate nobody here trusts still carries the plain key.
@@ -131,7 +169,7 @@ func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey) error {
 	if !h.takes(key) {
 		return h.s.refuse(Auth, "Host key verification failed: HostKeyAlgorithms has no %s", key.Type())
 	}
-	return h.plain(key, entries, remote)
+	return h.plain(key, from, remote)
 }
 
 // ipOf is the address of the host, or empty behind a proxy command.
@@ -145,22 +183,20 @@ func ipOf(remote net.Addr) string {
 // port reports whether the files write the host with a port.
 func (h *hostKeys) port() bool { return h.alias == "" && h.s.conf.Port != 22 }
 
-// anyPort is what the files say about the key by the name with no port: known, dead, or new for all else.
-func (h *hostKeys) anyPort(key ssh.PublicKey) hostfile.Status {
+// anyPort reports whether the files know the key by the name with no port. KnownHostsCommand has no say in it, as in ssh.
+func (h *hostKeys) anyPort(key ssh.PublicKey) bool {
 	if !h.port() {
-		return hostfile.New
+		return false
 	}
 	entries := hostfile.Load(slices.Concat(h.own, h.machine), h.s.conf.HostName)
 	if cert, ok := key.(*ssh.Certificate); ok {
-		if status, _ := hostfile.Check(entries, cert); status == hostfile.Dead || status == hostfile.Known && h.vouches(cert) == nil {
-			return status
+		if status, _ := hostfile.Check(entries, cert); status == hostfile.Known && h.vouches(cert) == nil {
+			return true
 		}
 		key = cert.Key
 	}
-	if status, _ := hostfile.Check(entries, key); status == hostfile.Dead || status == hostfile.Known && h.takes(key) {
-		return status
-	}
-	return hostfile.New
+	status, _ := hostfile.Check(entries, key)
+	return status == hostfile.Known && h.takes(key)
 }
 
 // vouches checks the certificate of a host. An authority of the files signed it.
@@ -229,28 +265,19 @@ func (h *hostKeys) strict() string {
 }
 
 // plain checks a key that is no certificate.
-func (h *hostKeys) plain(key ssh.PublicKey, entries []hostfile.Entry, remote net.Addr) error {
-	status, found := hostfile.Check(entries, key)
+func (h *hostKeys) plain(key ssh.PublicKey, from sources, remote net.Addr) error {
+	status, found := hostfile.Check(from.byName, key)
 	byIP, ipFound := status, found
 	if h.address != "" {
-		others, err := h.entries(h.address, "ADDRESS", key)
-		if err != nil {
-			return h.s.refuse(Auth, "Host key verification failed: %w", err)
-		}
-		byIP, ipFound = hostfile.Check(others, key)
+		byIP, ipFound = hostfile.Check(from.byIP, key)
 	}
 	readonly := len(h.own) == 0 || found != nil && fromCommand(*found) || strings.ContainsAny(h.s.conf.HostName, "@?*#[]|'\"\\")
 	switch status {
-	case hostfile.Dead:
-		return h.dead(key)
 	case hostfile.Changed:
 		return h.changed(key, *found, byIP, ipFound)
 	case hostfile.New:
-		switch h.anyPort(key) {
-		case hostfile.Known:
+		if h.anyPort(key) {
 			return nil
-		case hostfile.Dead:
-			return h.dead(key)
 		}
 		if err := h.stranger(key, remote, readonly, byIP == hostfile.New); err != nil {
 			return err

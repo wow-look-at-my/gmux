@@ -29,12 +29,12 @@ func TestAKeyExchangeThatIsWeakIsToldOnlyWhereTheConfigWantsIt(t *testing.T) {
 		lines []string
 		told  bool
 	}{
-		{nil, true},
-		{[]string{"WarnWeakCrypto yes"}, true},
-		{[]string{"WarnWeakCrypto no"}, false},
-		{[]string{"WarnWeakCrypto no-pq-kex"}, false},
+		{[]string{"LogLevel info"}, true},
+		{[]string{"LogLevel info", "WarnWeakCrypto yes"}, true},
+		{[]string{"LogLevel info", "WarnWeakCrypto no"}, false},
+		{[]string{"LogLevel info", "WarnWeakCrypto no-pq-kex"}, false},
 		{[]string{"LogLevel error"}, false},
-		{[]string{"KexAlgorithms curve25519-sha256"}, false},
+		{[]string{"LogLevel info", "KexAlgorithms curve25519-sha256"}, false},
 	} {
 		console := &notes{}
 		_, err := dial(t, sshd.Config(c.lines...), "t", Options{Console: console})

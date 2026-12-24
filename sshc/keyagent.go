@@ -133,8 +133,23 @@ func (s *signIn) lend(raw any, public ssh.PublicKey, path string) {
 	if !how.adds {
 		return
 	}
-	s.openAgent()
-	if s.keyring == nil {
+	socket, err := agentSocket(s.conf)
+	if err != nil || socket == "" {
+		return
+	}
+	// The sign-in has a connection of its own, on which an agent leaves out the keys that are not for this host.
+	var dialer net.Dialer
+	conn, err := dialer.DialContext(s.ctx, "unix", socket)
+	if err != nil {
+		s.o.logf("%s: the key agent gives no answer: %v", s.conf.Name, err)
+		return
+	}
+	defer conn.Close()
+	defer context.AfterFunc(s.ctx, func() { conn.Close() })()
+	ring := agent.NewClient(conn)
+	// An agent drops the limits of a key it has when it gets the key again.
+	held, err := ring.List()
+	if err != nil || slices.ContainsFunc(held, func(key *agent.Key) bool { return string(key.Blob) == string(public.Marshal()) }) {
 		return
 	}
 	if how.asks {
@@ -146,11 +161,10 @@ func (s *signIn) lend(raw any, public ssh.PublicKey, path string) {
 			return
 		}
 	}
-	var err error
 	if handle, ok := raw.([]byte); ok {
-		err = s.lendHandle(handle, path, how)
+		err = s.lendHandle(conn, handle, path, how)
 	} else {
-		err = s.keyring.Add(agent.AddedKey{
+		err = ring.Add(agent.AddedKey{
 			PrivateKey: raw, Comment: path, LifetimeSecs: uint32(how.life / time.Second), ConfirmBeforeUse: how.confirms,
 		})
 	}
@@ -172,7 +186,7 @@ const (
 )
 
 // lendHandle gives the agent a security key. It needs the provider that reaches the key.
-func (s *signIn) lendHandle(handle []byte, comment string, how lending) error {
+func (s *signIn) lendHandle(conn net.Conn, handle []byte, comment string, how lending) error {
 	message := append([]byte{agentAddConstrained}, handle...)
 	message = append(message, ssh.Marshal(struct{ Comment string }{comment})...)
 	if how.life > 0 {
@@ -183,16 +197,6 @@ func (s *signIn) lendHandle(handle []byte, comment string, how lending) error {
 	}
 	message = append(message, constrainExtension)
 	message = append(message, ssh.Marshal(struct{ Name, Provider string }{"sk-provider@openssh.com", securityProvider(s.conf)})...)
-	socket, err := agentSocket(s.conf)
-	if err != nil {
-		return err
-	}
-	var dialer net.Dialer
-	conn, err := dialer.DialContext(s.ctx, "unix", socket)
-	if err != nil {
-		return err
-	}
-	defer conn.Close()
 	return tellAgent(conn, message)
 }
 

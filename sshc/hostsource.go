@@ -108,19 +108,23 @@ func (h *hostKeys) algorithms() ([]string, error) {
 	return append(first, last...), nil
 }
 
-// inDNS asks the DNS for the fingerprint of a key. It is true when the config takes the word of the DNS for it.
+// inDNS asks the DNS for the fingerprint of a key. It is true when the config takes the word of the DNS for it. The
+// records are of the name of the host, so they say nothing about a host that goes by an alias.
 func (h *hostKeys) inDNS(key ssh.PublicKey) bool {
 	conf := h.s.conf
 	how := strings.ToLower(conf.Value("verifyhostkeydns"))
-	if how == "" || how == "no" || how == "false" {
+	if how == "" || how == "no" || how == "false" || h.alias != "" {
+		return false
+	}
+	if cert, ok := key.(*ssh.Certificate); ok {
+		key = cert.Key
+	}
+	if !h.takes(key) {
 		return false
 	}
 	h.dns, h.dnsHas = true, false
 	if _, err := netip.ParseAddr(conf.HostName); err == nil {
 		return false
-	}
-	if cert, ok := key.(*ssh.Certificate); ok {
-		key = cert.Key
 	}
 	records, secure, err := names.Fingerprints(h.s.ctx, conf.HostName)
 	if err != nil {

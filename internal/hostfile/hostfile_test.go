@@ -138,6 +138,25 @@ func TestTheKeysAHostSaysItHasReplaceTheOldOnes(t *testing.T) {
 	assert.NotContains(t, func() string { b, _ := os.ReadFile(u.files[0]); return string(b) }(), written(fresh))
 }
 
+func TestAHostKeepsItsKeysWhereTheFirstFileCannotTakeTheNewOnes(t *testing.T) {
+	old, _ := newKey(t, "ed25519")
+	fresh, _ := newKey(t, "ecdsa")
+	line := "box " + written(old) + "\n"
+	real := put(t, line)
+	link := filepath.Join(t.TempDir(), "link")
+	require.NoError(t, os.Symlink(real, link))
+	for _, first := range []string{link, filepath.Join(t.TempDir(), "gone")} {
+		second := put(t, line)
+		u := &Update{files: []string{first, second}, host: "box", keys: []ssh.PublicKey{fresh}}
+		require.NoError(t, u.Apply(false))
+		for _, file := range []string{real, second} {
+			text, err := os.ReadFile(file)
+			require.NoError(t, err)
+			assert.Equal(t, line, string(text), first)
+		}
+	}
+}
+
 func TestConnectionsThatChangeAFileTogetherLoseNoLine(t *testing.T) {
 	old, _ := newKey(t, "ed25519")
 	fresh, _ := newKey(t, "ecdsa")
