@@ -150,14 +150,14 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 	onlyTmux, said := farPath(t, map[string]string{"tmux": farTmux})
 	made := runs(t, onlyTmux, said, keeper)
-	require.GreaterOrEqual(t, len(made), 4)
-	made = made[len(made)-4:]
-	assert.Regexp(t, `^tmux -L gmux-one new-session -d -P -F #\{session_id\} -s gmux-one-\d+ -n gmux tmux wait-for gmux-anchor$`, made[0],
+	require.GreaterOrEqual(t, len(made), 2)
+	made = made[len(made)-2:]
+	// One command makes the session and marks it, so no moment has a session with no mark or no client to hold it.
+	assert.Regexp(t, `^tmux -L gmux-one new-session -d -P -F #\{session_id\} -s (gmux-one-\d+) -n gmux tmux wait-for gmux-anchor ; `+
+		`set-option -s exit-unattached off ; set-option -t gmux-one-\d+ destroy-unattached off ; `+
+		`set-option -t gmux-one-\d+ @gmux_keeper one ; set-option -w -t gmux-one-\d+: @gmux_internal 1$`, made[0],
 		"the session is on the socket of this server alone, and no name of it is one a user picks")
-	assert.Equal(t, []string{
-		"tmux -L gmux-one set-option -t $5 @gmux_keeper one", "tmux -L gmux-one set-option -w -t $5: @gmux_internal 1",
-		"tmux -L gmux-one -u -C attach-session -t $5",
-	}, made[1:], "the session and its anchor are marked before the keeper attaches")
+	assert.Equal(t, "tmux -L gmux-one -u -C attach-session -t $5", made[1], "the keeper attaches to the session it made")
 	assert.Equal(t, []string{"tmux -V", "tmux -u -C attach-session -t =logs"}, runs(t, onlyTmux, said, mirror("logs")),
 		"the line asks the tmux whether it starts, then runs it")
 	assert.Equal(t, "tmux -u -C attach-session -t =gone", last(runs(t, onlyTmux, said, mirror("gone"))), "tmux answers for a host with no gmux")
