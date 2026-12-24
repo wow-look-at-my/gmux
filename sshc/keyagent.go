@@ -96,8 +96,26 @@ func (s *signIn) agentKeys() []ssh.Signer {
 		s.o.logf("%s: the key agent lists no keys: %v", s.conf.Name, err)
 		return nil
 	}
-	return keys
+	var out []ssh.Signer
+	for _, signer := range keys {
+		public, err := ssh.ParsePublicKey(signer.PublicKey().Marshal())
+		with, ok := signer.(ssh.AlgorithmSigner)
+		if err != nil || !ok {
+			s.o.logf("%s: a key of the agent is of no use here: %s: %v", s.conf.Name, signer.PublicKey().Type(), err)
+			continue
+		}
+		out = append(out, agentKey{with, public})
+	}
+	return out
 }
+
+// agentKey signs through the agent. The key that the library lists says neither its size nor what its certificate has.
+type agentKey struct {
+	ssh.AlgorithmSigner
+	public ssh.PublicKey
+}
+
+func (k agentKey) PublicKey() ssh.PublicKey { return k.public }
 
 type lending struct {
 	adds, asks, confirms bool

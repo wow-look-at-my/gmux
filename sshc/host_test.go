@@ -96,11 +96,16 @@ func TestAChangedKeyTheConfigTakesGetsNoPasswordAndNoAgent(t *testing.T) {
 }
 
 func TestAHostTeachesItsOtherKeys(t *testing.T) {
-	second := filepath.Join(t.TempDir(), "second")
-	keygen(t, "-q", "-t", "ecdsa", "-N", "", "-f", second)
-	third := filepath.Join(t.TempDir(), "third")
-	keygen(t, "-q", "-t", "rsa", "-b", "2048", "-N", "", "-f", third)
-	sshd := sshtest.Start(t, "HostKey "+second, "HostKey "+third)
+	kinds := sshtest.Kinds(t)
+	var lines []string
+	for _, kind := range kinds {
+		if kind != ssh.KeyAlgoED25519 {
+			path := filepath.Join(t.TempDir(), "key")
+			keygen(t, "-q", "-t", kind, "-N", "", "-f", path)
+			lines = append(lines, "HostKey "+path)
+		}
+	}
+	sshd := sshtest.Start(t, lines...)
 	text := "# mine\n" + at(sshd) + read(t, filepath.Join(sshd.Dir, "host.pub")) + at(sshd) + read(t, sshd.Stranger()+".pub")
 	known := keep(t, text)
 	_, err := dial(t, sshd.Config("UserKnownHostsFile "+known), "t", Options{})
@@ -108,7 +113,7 @@ func TestAHostTeachesItsOtherKeys(t *testing.T) {
 	assert.Equal(t, text, read(t, known), "a file the config names is not changed by itself")
 	_, err = dial(t, sshd.Config("UserKnownHostsFile "+known, "UpdateHostKeys yes"), "t", Options{})
 	require.NoError(t, err)
-	require.Eventually(t, func() bool { return len(hostfile.Load([]string{known}, strings.TrimSpace(at(sshd)))) == 3 }, wait, 10*time.Millisecond)
+	require.Eventually(t, func() bool { return len(hostfile.Load([]string{known}, strings.TrimSpace(at(sshd)))) == len(kinds) }, wait, 10*time.Millisecond)
 	assert.Contains(t, read(t, known), "# mine\n")
 	assert.NotContains(t, read(t, known), strings.Fields(read(t, sshd.Stranger()+".pub"))[1], "a key the host no longer has goes")
 

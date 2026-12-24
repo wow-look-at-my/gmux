@@ -147,6 +147,24 @@ func TestTheKeysOfANewOpenSSHSignIn(t *testing.T) {
 	}
 }
 
+func TestACertificateOfTheAgentSignsIn(t *testing.T) {
+	signer, path := made(t, "mldsa87_p384")
+	authority := sshtest.MadeKey(t, "ca.pub")
+	checker := ssh.CertChecker{
+		IsUserAuthority: func(key ssh.PublicKey) bool { return bytes.Equal(key.Marshal(), authority.Marshal()) },
+	}
+	config := &ssh.ServerConfig{PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoMLDSA87P384}, PublicKeyCallback: checker.Authenticate}
+	config.AddHostKey(signer)
+	ring := agent.NewKeyring()
+	require.NoError(t, ring.Add(agent.AddedKey{
+		PrivateKey: rawKey(t, path), Certificate: sshtest.MadeKey(t, "mldsa87_p384-cert.pub").(*ssh.Certificate),
+	}))
+	_, err := dial(t, keep(t, fmt.Sprintf(
+		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent %s\nIdentityFile none\n",
+		host(t, config, nil), serve(t, ring))), "t", Options{})
+	require.NoError(t, err)
+}
+
 func TestTheHostOpensEitherChannelToTheAgent(t *testing.T) {
 	signer, path := made(t, "mldsa44_ed25519")
 	config := &ssh.ServerConfig{NoClientAuth: true}
