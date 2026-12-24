@@ -85,7 +85,10 @@ func TestGmuxRidesAMasterOfItsOwnAndLeavesTheUsersAlone(t *testing.T) {
 	frozen := time.Now()
 	require.NotEmpty(t, sshd.Freeze())
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick, "the dead link was never found")
-	assert.Less(t, time.Since(frozen), beatLimit+beat, "a link that is dead is found within the limit and one beat")
+	// ssh asks the host every AliveEvery seconds, and gives up after AliveMisses with no answer.
+	alive := time.Duration(link.AliveEvery*(link.AliveMisses+1)) * time.Second
+	assert.Less(t, time.Since(frozen), alive+2*time.Second, "ssh finds a network that drops everything, long before the limit of a busy host")
+	assert.Less(t, alive+2*time.Second, beatLimit, "the limit of a busy host is the longer one")
 	require.Eventually(t, func() bool {
 		info := p.Info()
 		return info.Link == mux.LinkUp && info.Since.After(before)
@@ -171,10 +174,31 @@ func TestOneSignInServesEveryConnectionOfGmuxToAHost(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins())
 }
 
+// A busy host answers late. Its connection stays, with the programs and the screen it has.
+func TestAHostThatAnswersLateKeepsItsConnection(t *testing.T) {
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	manager := newManager(t, srv, "one", 100*time.Millisecond)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	since := p.Info().Since
+
+	wake := silence(t, srv)
+	p.Input([]byte("typed while it was busy\r"))
+	assert.Never(t, func() bool { return p.Info().Link != mux.LinkUp || p.Info().Since != since }, 4*time.Second, tick,
+		"a host that gave no answer for a few seconds lost its connection")
+	wake()
+	shows(t, p, "typed while it was busy")
+	assert.Equal(t, since, p.Info().Since, "the connection is the one from before")
+	assert.Equal(t, 1, controlClients(srv))
+}
+
 func TestATmuxThatGoesSilentCostsNoSecondSignIn(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
-	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	// The limit of a busy host is long. This test waits for a short one.
+	manager, _ := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) { o.BeatLimit = 2 * time.Second })
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")

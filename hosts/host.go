@@ -27,7 +27,7 @@ const (
 	// beatCheck is how often a connection looks at when it last heard from its host.
 	beatCheck = 250 * time.Millisecond
 	// beatLimit is how long a host may send nothing before the connection counts as dead.
-	beatLimit = 2500 * time.Millisecond
+	beatLimit = 10 * time.Second
 	// promptGrace is how long the transport's terminal must stay unanswered before a pane shows it.
 	promptGrace  = time.Second
 	windowFormat = "#{window_id}\t#{pane_id}\t#{" + tagOption + "}\t#{window_width}\t#{window_height}"
