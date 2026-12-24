@@ -8,6 +8,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"strconv"
+	"strings"
 
 	"github.com/spf13/cobra"
 	"github.com/wow-look-at-my/go-tmux/server"
@@ -20,12 +22,13 @@ var controlServerCmd = &cobra.Command{
 	Short:  "Speak control mode on stdin and stdout to the server, starting it if none runs",
 	Hidden: true,
 	Args:   cobra.NoArgs,
-	RunE: func(*cobra.Command, []string) error {
+	RunE: func(cmd *cobra.Command, _ []string) error {
 		if controlAttach == "" {
 			if err := start(socket()); err != nil {
 				return err
 			}
 		}
+		renew(cmd)
 		conn, err := server.Dial(socket())
 		if controlAttach != "" && errors.Is(err, server.ErrNoServer) {
 			// The far side reads this as the reason it shows no session. A server that ended took the session with it.
@@ -54,6 +57,36 @@ var controlServerCmd = &cobra.Command{
 		_, err = io.Copy(os.Stdout, reader.Rest())
 		return err
 	},
+}
+
+// renew makes a server of an older release replace itself with this gmux, and keep every session. The gmux of
+// another host runs the newest gmux this host has, so a server that started before an install comes up to it. A
+// server of a newer release stays as it is, and so does one that cannot change: its sessions are whole either way.
+func renew(cmd *cobra.Command) {
+	mine, ok := release(cmd.Root().Version)
+	if !ok {
+		return
+	}
+	resp, err := server.Ask(socket(), server.Request{Op: server.OpVersion})
+	if err != nil {
+		return
+	}
+	if runs, ok := release(resp.Output); !ok || runs >= mine {
+		return
+	}
+	if err := upgrade(""); err != nil {
+		fmt.Fprintf(cmd.ErrOrStderr(), "gmux: the server stays on %s: %v\n", resp.Output, err)
+	}
+}
+
+// release is the number a version starts with. A build that is no release has none.
+func release(version string) (int, bool) {
+	digits := version
+	if i := strings.IndexFunc(version, func(r rune) bool { return r < '0' || r > '9' }); i >= 0 {
+		digits = version[:i]
+	}
+	n, err := strconv.Atoi(digits)
+	return n, err == nil
 }
 
 func init() {

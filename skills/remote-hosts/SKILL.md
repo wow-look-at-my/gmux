@@ -21,17 +21,25 @@ A pane's program can run on another host. The gmux or the tmux on that host keep
 One control client per host carries every program of this server there.
 
 ```
-ssh -T DEST -- tmux -L gmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor
+ssh -T DEST -- sh -c '... exec tmux -L gmux-OWNER -u -C attach-session -t $ID'
 ```
 
 - A keeper runs only while this server keeps something on the host: a program, an end of a program to deliver. Otherwise, the keeper runs a window of its own that no pane holds yet. `Manager.keep` adds such a thing to a host in the same step that finds or starts its keeper.
+- A mark knows the session of a server, not by a name. The session has the option `@gmux_keeper = OWNER`. Its anchor window has `@gmux_internal`. A session of the user's can have any name, `gmux` too, and is never the keeper's.
+- The keeper line (`hosts/sh/tmux.sh`) looks for the programs of this server in this order. First the socket of this server, `gmux-OWNER`, for the session with its mark. Then the socket `gmux`, which every server shared before, for a window with a tag of this server. Then the user's socket, only for the window of a program a pane already holds. It attaches where it finds them.
+- When it finds none, it makes a session on the socket of this server (`fresh`). The name holds the owner and a process id. It is no name a user picks. The line sets both marks before the keeper attaches. The tmux is the program of the user's running server when one runs, so no older client is chosen.
+- A tmux that fails while this server started programs ends the line with its words. The next try asks again. The line never takes a failed listing for an empty host.
+- A keeper in a session of the user's sets no option on it, and takes back no window there that no pane holds (`host.shared`). A mirror shows such a window.
+- A keeper attaches to the session with the mark of its server with `-d`. That session has no client but its keeper, so a client that a lost connection left behind goes. A session of the user's is attached with no `-d`.
+- On a host with systemd-oomd, a tmux the keeper starts runs where that daemon ends no group (`apart` in `hosts/sh/tmux.sh`). That place is a group with no memory figures, in a scope of the user's systemd. Only a user who lingers has a scope that outlives the last sign-out. gmux changes no such setting on a host. A host that gives no such scope gets its tmux as before, and the console of the link says so.
+- A host whose logind ends the processes of a user who signs out (`KillUserProcesses`) ends a tmux with the connection that started it. There too `apart` starts the tmux in a scope of the user's systemd, for a user who lingers. The console of the link says so on a host whose user does not.
 - The anchor window runs `tmux wait-for`, so the session survives while one program ends and another starts.
-- When the host keeps nothing more, `Manager.retire` drops the link. Then one tmux command on the host (`unanchor`) kills gmux's session, by its id, only if it holds a single window with no `@gmux` tag. A session that holds a program of any server stays. A host where this server let programs go keeps their session for the next server.
+- When the host keeps nothing more, `Manager.retire` drops the link. Then one tmux command on the host (`unanchor`) kills the session, by its id, only if it has the mark of this server. It holds nothing but its anchor. Any other session stays as it is. A host where this server let programs go keeps their session for the next server.
 - Looking creates nothing. `Manager.Sessions` and the check that `Manager.Connect` makes on a host with no keeper are one-shot commands through the host's transport (`link.Transport.Once`). This covers no terminal, ssh in batch mode, `sessionsWait` at most. A question from ssh fails. The message says to open a pane on the host. A tmux with no server running has no sessions. A gmux host is asked `gmux session list --names`, which starts no server.
 - `Manager.Connect` starts a keeper on such a host only when gmux's session there holds a window of this server.
-- Each program is one window of session `gmux`, tagged with the option `@gmux = OWNER/KEY`. `OWNER` hashes this machine's name and the server's socket, so servers never take each other's windows.
+- Each program is one window of that session, tagged with the option `@gmux = OWNER/KEY`. `OWNER` hashes this machine's name and the server's socket, so servers never take each other's windows.
 - Every option gmux sets is on its own session or window, not `-g`.
-- A heartbeat runs `list-panes` every second. No answer within the beat limit (10 s) drops the connection. The link starts it again.
+- A heartbeat runs `list-panes` every second. Any byte from the host counts as an answer. A host that sends nothing for `beatLimit` drops the connection. The link starts it again.
 - On a connect, `claim` matches tagged windows to programs by key. A program whose window is gone ended while the host was out of reach. A tagged window with no program is an orphan: the server adopts it into a session named after the host.
 
 ## Resync
@@ -47,18 +55,21 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 ## ssh
 
-- gmux runs `ssh -T DEST --` to a tmux host, with no option of its own but those of a master it owns. To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A master the user opened keeps its own setting. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
-- A connection that goes silent first opens one channel with no sign-in of its own (`link.Transport.Knock`): `ssh -o ControlMaster=no -o PubkeyAuthentication=no -o BatchMode=yes DEST true`. Only a master carries that channel, and it asks the user for nothing.
-- A master that opens the channel stays, and the next try rides it. A channel refused at once means no master is there. No answer within `Options.MasterWait` is a hang only when the host answers a connection of its own (`link.Transport.Reaches`): `ssh -o ControlPath=none -o PubkeyAuthentication=no -o BatchMode=yes DEST true`. A host that refuses that sign-in answers. A host out of reach keeps its master. Only a hang runs `ssh -O stop DEST`. The master then takes no new channel. The next try opens a connection of its own, and the master's other sessions keep running.
-- A stop costs a sign-in for every later connection to the host, of gmux and of the user. With a security key each is a touch.
+- gmux runs `ssh -T DEST --` with options of its own (`link.Transport`). To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
+- Every connection of gmux rides a control master gmux owns, or none. The control master of the user's ssh config carries nothing of gmux. gmux sends that master no command, and never `-O stop` or `-O exit`.
+- `ClearAllForwardings=yes` keeps a connection of gmux from opening the port forwards of the user's config. The user's connection holds those ports.
+- ssh ends a connection of gmux whose host stops answering: `ServerAliveInterval` and `ServerAliveCountMax` (`link.AliveEvery`, `link.AliveMisses`). `ConnectTimeout` bounds a try to a host out of reach (`link.ConnectWait`). The master of gmux ends the same way, so a try never rides a dead master for long.
+- A connection that stopped answering ends at once, and the link starts the next try. Nothing waits for a master in between.
+- A program on a plain shell ends with its connection. That connection has no master and no such limit of gmux's (`link.Transport.Terminal`).
 - A transport that writes nothing for `Options.Patience` ends as "no answer". An ssh that no master carries is the exception (`Link.signsIn`, asked with `ssh -O check DEST`). It signs in by itself, and a key agent that waits for a touch makes ssh write nothing. The link says so on the console, raises the prompt and waits. An ssh ended there leaves the agent's question open, and the next try waits behind it. Ctrl-C in the console starts ssh again.
-- One sign-in serves every connection of gmux to a host for at least `masterPersist`. `Manager.mastered` reads the host's ssh config one time (`ssh -G DEST`, `userMaster`). A config of that long or more keeps the user's master. Any other ssh host gets a master gmux owns, as a host with `OwnMaster` set does. A socket path that is too long leaves the host with no master. The log says so.
+- One sign-in serves every connection of gmux to a host for at least `masterPersist`. A socket path that is too long leaves the host with no master (`Manager.mastered`). Each connection then signs in for itself, and the log says so.
 - A one-shot command takes the gate of its host too (`once` in `hosts/look.go`), so gmux has one sign-in to a host in flight at most. A look that gets no turn in time fails, and says that a link signs in.
-- The links to one ssh destination share a `link.Gate` (`Manager.gate`). One of them signs in at a time, and it holds the gate until its host answers or its transport is gone. A keeper and a mirror that start together then make one connection where ssh keeps a master.
+- The links to one ssh destination share a `link.Gate` (`Manager.gate`). One of them signs in at a time, and it holds the gate until its host answers or its transport is gone. A keeper and a mirror that start together then make one connection.
+- The gate lets one sign-in that fails through in each retry interval (`link.Paced`). A host that is down gets one try in that time, however many links wait for it.
 - A try that a running master carries signs in nowhere, so it takes no turn at the gate (`Link.carried`). The links to a host then come back together after a sleep, and none waits behind a try with no answer. A one-shot command does the same (`carried` in `hosts/look.go`).
 - Such a try only rides the master (`link.Transport.Riding`): `-o ControlMaster=no -o PubkeyAuthentication=no -o BatchMode=yes`. It makes no master and signs in nowhere. It ends at once when the master is gone. An ssh that makes a master beside another says "ControlSocket already exists, disabling multiplexing" and signs in alone. The try after a ride that failed takes its turn at the gate (`Link.walks`).
 - A link that comes up starts each link of its gate that waits for its next try (`Gate.wake`). A link the user stopped stays stopped.
-- A host with `OwnMaster` set gets a master gmux owns. Its socket is `masterSocket` under `DefaultControlDir`: a short hash of the host's name and of how ssh reaches it (`Host.masterKey`). The master ends `masterPersist` after its last connection. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
+- The socket of the master gmux owns is `masterSocket` under `DefaultControlDir`: a short hash of the host's name and of how ssh reaches it (`Host.masterKey`). The master ends `masterPersist` after its last connection. ssh's own `%C` is too long for a Mac. This holds where a socket path is shorter than on Linux and the temporary directory is long. `checkMasterSocket` refuses a path longer than `maxMasterSocket` before ssh starts, because ssh ends with no master then.
 
 ## Save and restore
 
@@ -74,10 +85,16 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - The server calls `Manager.Follow` for each followed host at a fixed interval (`server/follow.go`). A followed host has a link that is up, or is the host of an ssh command in the foreground of a local pane. Each look is one listing of the sessions: ssh in batch mode, which asks the user nothing. Nobody asked for it, so it also signs in with no key of a security key (`link.Transport.NoTouch`, `-o PubkeyAcceptedKeyTypes=-sk-*`). It waits at the host's `link.Gate` while a link signs in. A host that needs a password or a touch and has no master gives no answer, and shows nothing.
 - `hosts.FromSSH` reads the host from the arguments of the user's ssh command. It keeps the options that say how the host is reached: the port, the user, the key, the config file, the jump host and `-o`. `Manager.Note` keeps that host for this server only. A registered host of the same name stands over it.
 - `Manager.Follow` shows a session one time. A session that closed when the user disconnected its host comes back only after the host was not followed for a time. Otherwise, the session comes when the user asks for it. A look that was out while the user disconnected shows nothing (`follower.left`).
-- A host is connected whole. `Manager.Disconnect` closes every mirror of the host and stops its keeper link. The user closes no mirror alone: the menus have no such line, and `session kill` refuses a mirror. A mirror still ends alone when its session ends on the host.
+- A host is connected whole. `Manager.Disconnect` closes every mirror of the host and stops its keeper link.
+- A mirror closes alone too: the menu line "Close this view" and `session kill`. It only stops showing. The session keeps running on the host. The host stays connected. `Manager.Follow` leaves it closed while the host keeps the session. `Manager.MirrorAll` shows it again.
+- A mirror shows each window of the user's one time (`structure`). It leaves out a window that is gmux's own: one with `@gmux_internal`, or one that runs the anchor's command. It leaves out a window whose program a pane of this server holds (`Manager.holder`). A window another server tagged is the user's to see, and shows.
+- The list of sessions is read from the windows (`listFormat`, `tmuxNames`). A session with the mark of a keeper is not listed. A session with no window to show is not listed.
+- A mirror follows a rename of its session (`host.renamed`): the next connection attaches by the new name. A mirror whose host no longer has the session ends (`host.vanished`), and a later look shows the session if the host has it again.
+- A client that tmux moved to another session lost its own (`%session-changed`). A mirror then ends, and a keeper connects again.
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches, which a disconnect of the host does. `%exit` ends the mirror.
+- A mirror says a size to tmux only while a client here shows it (`host.prepareMirror`, `Mux.fit`). A control client with no size takes no part in how tmux sizes the windows. A session nobody looks at here keeps the size its user sees on the host.
 - `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
 - A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
 
@@ -87,15 +104,17 @@ A host with no `Gmux` and no `Tmux` in its entry picks for itself (`hosts/auto.g
 
 | Line | What it runs on the host |
 | --- | --- |
-| `autoKeeper` | `gmux server control` when the host has a `gmux`, unless tmux there holds the session of an earlier keeper. Else the tmux keeper. Else the keeper of a host with neither. |
+| `autoKeeper` | The tmux that holds programs of this server, when one does. Else `gmux server control` when the host has a `gmux`. Else the tmux keeper. Else the keeper of a host with neither. |
 | `autoMirror` | `gmux server control --attach S` when the gmux there lists `S`. Else `tmux attach-session -t =S`. |
 | `autoSessions` | The sessions of the gmux, then those of the tmux. A name both have is listed once, and it is the gmux's. |
 | `autoProbe`, `autoWindows` | What `Manager.Connect` asks before it starts a keeper. |
 
-- gmux keeps its session on the tmux socket `gmux` (`keeperSocket`). The default socket stays the user's. A session that an earlier keeper left on the default socket stays there (`keeperBin`). A mirror and the list of sessions read the default socket.
-- The tmux of a socket is the program of the tmux server that listens on it, when one runs (`tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`, or the one in a user or Homebrew bin directory (`binDirs`). `unanchor` uses the same program (`autoUnanchor`).
+- gmux keeps its session on a tmux socket of the server alone (`keeperPrefix`). The default socket stays the user's. A mirror and the list of sessions read the default socket.
+- The tmux of a socket is the program of the tmux server that listens on it, when one runs (`srvbin` in `tmuxFunc`). Linux names it in `/proc`: the listening socket in `/proc/net/unix`, the process that holds it, and that process's `exe`. A server whose file is gone runs clients from `/proc/PID/exe`. Else it is the `tmux` on the `PATH`, or the one in a user or Homebrew bin directory (`binDirs`). `unanchor` uses the same program (`autoUnanchor`).
+- A socket file is no server. A line asks the tmux of a socket, and a tmux with no server there has no session.
 - The gmux of a socket is found the same way (`sockBin`), with one step before `exe`. A gmux runs under a loader, so its `exe` is the loader, which starts no program from `--help`. Its own file is the first word of `/proc/PID/cmdline`, and that word comes first when it is the path of a program.
-- The gmux of such a host is the `gmux` on the `PATH` or else the program of the listening gmux server socket. The host also is else the one in a user or Homebrew bin directory (`gmuxBin`). A line that finds that socket exports `GMUX_SOCKET`, which a non-interactive ssh session frequently leaves out.
+- The gmux of such a host is the newest of those the host has (`gmuxBin`). It looks on the `PATH`, at the program of the listening gmux server socket, and in a user or Homebrew bin directory. A host with one gmux runs that one. A line that finds that socket exports `GMUX_SOCKET`, which a non-interactive ssh session frequently leaves out.
+- `gmux server control` asks the server for its release. A server of an older release replaces itself with the gmux that asks, and keeps every session (`renew`). A server of a newer release stays. A server that cannot change stays too, with its sessions whole. gmux copies no program to a host.
 - A keeper can start and then end with no answer. When it does so again, the host passes it by (`host.passBy`, `missLimit`). The host passes its gmux by first, and then its tmux. It never passes by a tmux that holds the session of an earlier keeper. The state of the link carries the exit status of the transport, which tells a failed ssh from a failed keeper. The host passes nothing by once one of its programs started.
 - A program counts only when it starts. `gmuxruns` asks a gmux for its help text, and `tmuxruns` asks a tmux for its version. One that fails is passed by, and the line goes on to the next place and then to the next kind. The line writes why on its standard error, which is the console of the link.
 - `autoSessions` fails when the tmux fails. Only a tmux with no server counts as no sessions (`noServer`). A host with neither program has no sessions. That is no failure.
@@ -172,6 +191,7 @@ A host with `Gmux` set, or one that picked its gmux, keeps the programs with a g
 - A mirror with no channel shows the state and the console of the keeper's link. It opens its channel again after each connect of the keeper.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
+- A control client that sends nothing for `controlIdle` ends (`server/control.go`). A keeper asks about its panes every second, so only a client of a connection that is gone is that silent. No such client stays behind on the host.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
 - Floating panes cross only between a pair of gmux, since tmux has none (`tmuxctl/float.go`). `list-windows` expands `#{gmux_floats}` to `%N:X,Y,W,H` for each, the front one last, and `list-panes` lists them.
 - Tabs cross only between a pair of gmux too (`tmuxctl/tabs.go`). `list-windows` expands `#{gmux_tabs}` to `%SHOWN:%A,%B` for each place that holds several panes, and `#{gmux_tabrows}` to the rows a pane keeps for its tabs. `list-panes` lists the panes behind a tab. `new-tab` and `move-tab` change them, and `select-pane` brings a pane to the front of its place.

@@ -60,7 +60,6 @@
 	<Property name="formSshCursor" type="int" default="0"/>
 	<Property name="formLocal" type="bool" default="false"/>
 	<Property name="formGmux" type="bool" default="false"/>
-	<Property name="formMaster" type="bool" default="false"/>
 
 	<Property name="helpOpen" type="bool" default="false"/>
 	<Property name="help" type="record[]" default=""/>
@@ -304,7 +303,7 @@
 						<Text style="dim">tmux session</Text>
 						<Textbox id="form-session" action="form-save" Grid.column="1" width="*" value="{formSession}"
 							cursor="{formSessionCursor}" placeholder="gmux"
-							tooltip="The tmux session on the host that holds the windows gmux makes"/>
+							tooltip="The start of the name of the tmux session gmux makes on the host for its windows"/>
 					</Grid>
 					<Grid columns="16,*" gap="1">
 						<Text style="dim">ssh command</Text>
@@ -316,8 +315,6 @@
 						tooltip="Reach the tmux of this machine, with no ssh"/>
 					<Checkbox id="form-gmux" action="form-toggle" label="always keep the programs with the gmux there"
 						checked="{formGmux}" tooltip="A host with a gmux on its PATH uses it anyway. Check this for a gmux the command above names"/>
-					<Checkbox id="form-master" action="form-toggle" label="gmux keeps an ssh master of its own for it"
-						checked="{formMaster}" tooltip="For a host whose ssh config sets no ControlMaster"/>
 					<Text style="failed" if="{formError}">{formError}</Text>
 					<Stack orientation="horizontal" gap="1">
 						<Button id="form-save" action="form-save" label="Save" variant="primary"

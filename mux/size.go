@@ -88,8 +88,16 @@ func (m *Mux) fit(s *Session) {
 	if cols == 0 {
 		cols, rows = m.smallest(s, false)
 	}
-	if cols <= 0 || rows <= 0 || (cols == s.cols && rows == s.rows) {
+	if cols <= 0 || rows <= 0 {
 		return
+	}
+	// A mirror says no size to tmux until a client shows it here. The first client says its size, changed or not.
+	first := s.mirror != nil && !s.mirror.sized
+	if !first && cols == s.cols && rows == s.rows {
+		return
+	}
+	if s.mirror != nil {
+		s.mirror.sized = true
 	}
 	s.cols, s.rows = cols, rows
 	if s.mirror != nil {

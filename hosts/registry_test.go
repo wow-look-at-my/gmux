@@ -3,6 +3,7 @@ package hosts
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,22 +52,30 @@ func TestCheck(t *testing.T) {
 }
 
 func TestTransport(t *testing.T) {
-	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "db"}, Host{Name: "db"}.Transport())
-	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "me@db"}, Host{Name: "db", Dest: "me@db"}.Transport())
+	// Every ssh host has a master gmux owns, in gmux's own directory. The master of the user's config carries none.
+	db := Host{Name: "db", controlDir: "/run/gm"}
+	master := masterSocket("/run/gm", db.masterKey())
+	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "db", Master: master, Persist: masterPersist}, db.Transport())
+	to := Host{Name: "db", Dest: "me@db", controlDir: "/run/gm"}
+	assert.Equal(t, "me@db", to.Transport().Dest)
+	assert.NotEqual(t, master, to.Transport().Master, "a host reached another way has another master")
 	assert.Equal(t, link.Transport{Kind: "local"}, Host{Name: "t", Kind: "local"}.Transport())
 	// A gmux host compresses the stream itself, so ssh is told not to.
-	assert.Equal(t, link.Transport{Kind: "ssh", Dest: "db", Options: []string{"-o", "Compression=no"}},
-		Host{Name: "db", Gmux: true}.Transport())
-	assert.Equal(t, []string{"-o", "Compression=no", "-o", "ControlMaster=auto"},
-		Host{Name: "db", Gmux: true, OwnMaster: true}.Transport().Options[:4])
+	assert.Equal(t, []string{"-o", "Compression=no"}, Host{Name: "db", Gmux: true, controlDir: "/run/gm"}.Transport().Options)
+	// A socket path that is too long leaves the host with no master, and each connection is one of its own.
+	assert.Empty(t, Host{Name: "db", controlDir: "/" + strings.Repeat("d", maxMasterSocket)}.Transport().Master)
 	assert.Equal(t, link.Transport{Kind: "command", Argv: []string{"docker", "exec", "-i", "box"}},
 		Host{Name: "box", Kind: "command", Via: []string{"docker", "exec", "-i", "box"}}.Transport())
 }
 
-func TestTheCommandRunsTmuxInControlModeWithAnAnchor(t *testing.T) {
-	h := &host{cfg: Host{Name: "db", Tmux: []string{"/opt/tmux", "-L", "x"}, Session: "work"}}
-	assert.Equal(t, []string{"/opt/tmux", "-L", "x", "-u", "-C", "new-session", "-A", "-s", "work", "-n", "gmux",
-		"/opt/tmux", "wait-for", "gmux-anchor"}, h.Command())
+func TestTheCommandOfANamedTmuxFindsItsSessionByItsMark(t *testing.T) {
+	h := &host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "db", Tmux: []string{"/opt/tmux", "-L", "x"}, Session: "work"}}
+	argv := h.Command()
+	require.Equal(t, []string{"sh", "-c"}, argv[:2])
+	assert.Equal(t, []string{"gmux", "one"}, argv[3:])
+	assert.Contains(t, argv[2], `exec '/opt/tmux' '-L' 'x' -u -C attach-session -t "$ts"`)
+	assert.Contains(t, argv[2], `fresh "$1" work '/opt/tmux'`, "a session it makes has a name no user picks, and its anchor")
+	assert.NotContains(t, argv[2], "new-session -A", "the keeper attaches to no session for its name")
 }
 
 func TestDefaultFile(t *testing.T) {

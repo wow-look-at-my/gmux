@@ -4,9 +4,10 @@
 package hosts
 
 import (
+	"io"
 	"strconv"
 	"strings"
-	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
@@ -82,13 +83,27 @@ func (h *host) claim(c *tmuxctl.Client, session string, lines []string) {
 	h.retireIfIdle()
 }
 
+// listening notes when a connection last read a byte from its host.
+type listening struct {
+	r  io.Reader
+	at *atomic.Int64
+}
+
+func (l listening) Read(b []byte) (int, error) {
+	n, err := l.r.Read(b)
+	if n > 0 {
+		l.at.Store(time.Now().UnixNano())
+	}
+	return n, err
+}
+
 // beat reads the host's panes every second: what each program runs and where, and which have died. A connection
-// whose tmux stops answering ends, and the link starts it again.
+// whose host sends nothing for the beat limit ends, and the link starts it again.
 func (h *host) beat(c *tmuxctl.Client, session string) {
-	ticker := time.NewTicker(beat)
+	ticker := time.NewTicker(beatCheck)
 	defer ticker.Stop()
-	var mu sync.Mutex
-	answered := time.Now()
+	started := time.Now()
+	var asked time.Time
 	for {
 		select {
 		case <-ticker.C:
@@ -98,17 +113,20 @@ func (h *host) beat(c *tmuxctl.Client, session string) {
 		if h.current() != c {
 			return
 		}
-		mu.Lock()
-		silent := time.Since(answered)
-		mu.Unlock()
-		if silent > h.m.o.BeatLimit {
+		// Any byte from the host proves the connection, so a host that sends much output is not silent.
+		heard := time.Unix(0, h.heard.Load())
+		if heard.Before(started) {
+			heard = started
+		}
+		if time.Since(heard) > h.m.o.BeatLimit {
 			h.fail(c, errDrop)
 			return
 		}
+		if time.Since(asked) < beat {
+			continue
+		}
+		asked = time.Now()
 		_ = c.Send(func(r []tmuxctl.Result) {
-			mu.Lock()
-			answered = time.Now()
-			mu.Unlock()
 			if !r[0].Err {
 				h.panes(c, r[0].Lines)
 			}

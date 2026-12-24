@@ -42,10 +42,6 @@ type Options struct {
 	ControlDir string
 	// BeatLimit is how long a host may stay silent before its connection counts as dead. Zero is a default.
 	BeatLimit time.Duration
-	// MasterWait is how long an ssh control master may take to open a channel before it counts as hung. Zero is a default.
-	MasterWait time.Duration
-	// ReachWait is how long a host may take to answer a connection of its own once its master gave no answer. Zero is a default.
-	ReachWait time.Duration
 	// PauseAfter is how old the output tmux holds for this server may get before tmux pauses the pane. tmux counts whole seconds.
 	PauseAfter time.Duration
 }
@@ -82,7 +78,7 @@ type Manager struct {
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
-	// owned says, for each ssh host by its master key, whether gmux owns its control master. gateMu guards it.
+	// owned holds the master key of each ssh host whose control directory was made. gateMu guards it.
 	owned map[string]bool
 
 	// follow is the hosts whose sessions show with nobody asking.
@@ -106,12 +102,6 @@ func New(o Options) *Manager {
 	if o.BeatLimit <= 0 {
 		o.BeatLimit = beatLimit
 	}
-	if o.MasterWait <= 0 {
-		o.MasterWait = masterWait
-	}
-	if o.ReachWait <= 0 {
-		o.ReachWait = reachWait
-	}
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
@@ -129,7 +119,12 @@ func (m *Manager) gate(cfg Host) *link.Gate {
 	m.gateMu.Lock()
 	defer m.gateMu.Unlock()
 	if m.gates[key] == nil {
-		m.gates[key] = link.NewGate()
+		// However many links wait, the host gets one sign-in that fails in each interval.
+		pace := m.o.Retry
+		if pace <= 0 {
+			pace = link.DefaultRetry
+		}
+		m.gates[key] = link.Paced(pace)
 	}
 	return m.gates[key]
 }

@@ -26,9 +26,9 @@ type formField struct {
 // hostForm is a host being named or changed.
 type hostForm struct {
 	// editing is the name the host had when the form opened. A new host has none.
-	editing             string
-	fields              map[string]*formField
-	local, gmux, master bool
+	editing     string
+	fields      map[string]*formField
+	local, gmux bool
 	// failed is why the last save did not go through.
 	failed string
 }
@@ -42,7 +42,7 @@ func (c *Client) openHostForm(name string) {
 	if entry, ok := c.hosts.Entry(name); ok {
 		h = entry
 	}
-	f := &hostForm{editing: name, fields: map[string]*formField{}, local: h.Kind == "local", gmux: h.Gmux, master: h.OwnMaster}
+	f := &hostForm{editing: name, fields: map[string]*formField{}, local: h.Kind == "local", gmux: h.Gmux}
 	values := map[string]string{
 		"name": h.Name, "dest": h.Dest, "via": strings.Join(h.Via, " "), "tmux": strings.Join(h.Tmux, " "),
 		"session": h.Session, "ssh": strings.Join(h.SSH, " "),
@@ -74,7 +74,6 @@ func (c *Client) formProps(props tml.Props) {
 	}
 	props["formLocal"] = sema.BoolValue(f.local)
 	props["formGmux"] = sema.BoolValue(f.gmux)
-	props["formMaster"] = sema.BoolValue(f.master)
 }
 
 // formChanged takes an edit of one of the form's fields.
@@ -101,8 +100,6 @@ func (c *Client) formActivated(p *tml.Program, event tml.Event) {
 			f.local = !f.local
 		case "form-gmux":
 			f.gmux = !f.gmux
-		case "form-master":
-			f.master = !f.master
 		}
 	}
 }
@@ -113,7 +110,7 @@ func (c *Client) saveHost(p *tml.Program) {
 	f := c.form
 	text := func(key string) string { return strings.TrimSpace(f.fields[key].value) }
 	h := hosts.Host{
-		Name: text("name"), Dest: text("dest"), Session: text("session"), OwnMaster: f.master, Gmux: f.gmux,
+		Name: text("name"), Dest: text("dest"), Session: text("session"), Gmux: f.gmux,
 		Tmux: words(text("tmux")), SSH: words(text("ssh")),
 	}
 	via := words(text("via"))

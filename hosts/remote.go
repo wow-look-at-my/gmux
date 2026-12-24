@@ -245,6 +245,7 @@ func (r *remote) start(c *tmuxctl.Client, session string) {
 		// The tmux that keeps the program is not the user's. With no TMUX, a tmux the program runs is one of its own.
 		env = append(env, "TMUX=")
 	}
+	shared := r.h.shared
 	r.h.mu.Unlock()
 	for _, entry := range append(env, r.spawn.Env...) {
 		create = append(create, "-e", entry)
@@ -253,6 +254,9 @@ func (r *remote) start(c *tmuxctl.Client, session string) {
 	create = append(create, r.spawn.Command...)
 	// A new window takes the session's default size, so the program starts at the pane's size.
 	size := tmuxctl.Cmd{"set-option", "-t", session, "default-size", itoa(cols) + "x" + itoa(rows)}
+	if shared {
+		size = tmuxctl.Cmd{"display-message", "-p", "gmux"}
+	}
 	err := c.Send(func(results []tmuxctl.Result) { r.created(c, results) }, size, create)
 	if err != nil {
 		r.finish(-1, err.Error())
@@ -284,7 +288,8 @@ func (r *remote) created(c *tmuxctl.Client, results []tmuxctl.Result) {
 		}
 		queued := r.queued
 		r.queued = nil
-		_ = c.Send(nil,
+		// A mirror that listed the window before its tag lists it again, and leaves it to this pane.
+		_ = c.Send(func([]tmuxctl.Result) { r.h.m.retag(r.h.cfg.Name) },
 			tmuxctl.Cmd{"set-option", "-w", "-t", window, tagOption, tag},
 			tmuxctl.Cmd{"set-option", "-w", "-t", window, "remain-on-exit", "off"},
 			resizeWindow(window, r.cols, r.rows),
@@ -315,6 +320,8 @@ func (r *remote) rebind(c *tmuxctl.Client, window, pane string, cols, rows int) 
 		return
 	}
 	r.resyncOn(c)
+	// A mirror that shows the session of this window leaves the window to this pane.
+	r.h.m.retag(r.h.cfg.Name)
 }
 
 // resync reads the program's whole screen from the host and gives the pane a new one built from it.

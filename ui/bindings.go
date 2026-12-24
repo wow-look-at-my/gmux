@@ -284,8 +284,8 @@ func (c *Client) actClient(p *tml.Program, name, arg string, where spot) {
 	case "pane-menu":
 		c.paneMenu(where)
 	case "kill-session":
-		// A session of a host closes only with its host.
-		if ending := c.named(arg); ending != nil && !c.mux.Mirrored(ending) {
+		// A session that shows a session of a host only stops showing it. The session keeps running there.
+		if ending := c.named(arg); ending != nil {
 			c.mux.KillSession(ending)
 		}
 	case "shield":

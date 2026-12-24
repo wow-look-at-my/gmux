@@ -186,20 +186,37 @@ func TestTransportCommand(t *testing.T) {
 		[]string{"docker", "exec", "-i", "box", "tmux", "-C", "new-session", "-s", "my work", "it's", ""},
 		Transport{Kind: "command", Argv: []string{"docker", "exec", "-i", "box"}}.Command(remote))
 	assert.Equal(t,
-		[]string{"ssh", "-T", "user@box", "--", "tmux", "-C", "new-session", "-s", "'my work'", `'it'\''s'`, "''"},
+		append(sshAlone(), "-T", "user@box", "--", "tmux", "-C", "new-session", "-s", "'my work'", `'it'\''s'`, "''"),
 		Transport{Kind: "ssh", Dest: "user@box"}.Command(remote))
-	assert.Equal(t, []string{"ssh", "-T", "box", "--", "a/b.c:d,e=f+g%h@i_j-k"},
+	assert.Equal(t, append(sshAlone(), "-T", "box", "--", "a/b.c:d,e=f+g%h@i_j-k"),
 		Transport{Kind: "ssh", Dest: "box"}.Command([]string{"a/b.c:d,e=f+g%h@i_j-k"}))
 	assert.Nil(t, Transport{Kind: "carrier pigeon"}.Command(remote))
 }
 
+// sshOwn is what every ssh of gmux starts with, after the words given. It opens no port forward of the user's
+// config, gives up on a host out of reach, and ends when its host stops answering.
+func sshOwn(first ...string) []string {
+	return append(first, "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=1", "-o", "ServerAliveCountMax=2")
+}
+
+// sshAlone is the start of an ssh that no master carries.
+func sshAlone() []string { return append(sshOwn("ssh"), "-o", "ControlPath=none") }
+
 func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
-	own := Transport{Kind: "ssh", Dest: "box", SSH: []string{"ssh", "-F", "/etc/work"}, Options: []string{"-o", "ControlMaster=auto"}}
-	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-T", "box", "--", "tmux", "-V"},
-		own.Command([]string{"tmux", "-V"}))
-	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ControlMaster=auto", "-O", "stop", "box"}, own.StopMaster())
-	assert.Equal(t, []string{"ssh", "-O", "stop", "box"}, Transport{Kind: "ssh", Dest: "box"}.StopMaster())
-	assert.Nil(t, Transport{Kind: "local"}.StopMaster())
+	own := Transport{Kind: "ssh", Dest: "box", SSH: []string{"ssh", "-F", "/etc/work"}, Master: "/run/gm/1", Persist: time.Minute}
+	master := append(sshOwn("ssh", "-F", "/etc/work"), "-o", "ControlMaster=auto", "-o", "ControlPath=/run/gm/1", "-o", "ControlPersist=60")
+	assert.Equal(t, append(slices.Clone(master), "-T", "box", "--", "tmux", "-V"), own.Command([]string{"tmux", "-V"}),
+		"every connection rides the master gmux owns, and none the master of the user's config")
+	assert.Equal(t, append(slices.Clone(master), "-O", "check", "box"), own.CheckMaster())
+	assert.Nil(t, Transport{Kind: "ssh", Dest: "box"}.CheckMaster(), "a host with no master of gmux's has none to ask")
+	assert.Nil(t, Transport{Kind: "local"}.CheckMaster())
+	// A program that ends with its connection has a connection of its own, which only the user's config ends.
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5",
+		"-o", "ControlPath=none", "-tt", "-e", "none", "box", "--", "top"}, own.Terminal([]string{"top"}))
+	for _, argv := range [][]string{own.Command([]string{"true"}), own.CheckMaster(), own.Terminal([]string{"true"}), own.Riding().Command([]string{"true"})} {
+		assert.NotContains(t, argv, "stop", "gmux tells no master to stop")
+		assert.NotContains(t, argv, "exit")
+	}
 }
 
 func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
@@ -478,9 +495,10 @@ func TestATryAfterARideThatFailedTakesItsTurn(t *testing.T) {
 	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link rode again, or took no turn")
 	assert.Equal(t, "the connection that carried the link is gone", rider.link.State().Message)
 
-	assert.Equal(t, []string{"ssh", "-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes",
-		"-o", "ControlPath=/tmp/m", "-T", "box", "--", "true"},
-		Transport{Kind: "ssh", Dest: "box", Options: []string{"-o", "ControlPath=/tmp/m"}}.Riding().Command([]string{"true"}))
+	assert.Equal(t, append(sshOwn("ssh", "-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes"),
+		"-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/m", "-o", "ControlPersist=60", "-T", "box", "--", "true"),
+		Transport{Kind: "ssh", Dest: "box", Master: "/tmp/m", Persist: time.Minute}.Riding().Command([]string{"true"}),
+		"ssh keeps the first value of an option, so a ride makes no master")
 	assert.Equal(t, []string{"true"}, Transport{Kind: "local"}.Riding().Command([]string{"true"}))
 }
 

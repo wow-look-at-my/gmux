@@ -12,13 +12,12 @@ import (
 )
 
 var hostAddFlags struct {
-	dest      string
-	tmux      string
-	session   string
-	ssh       string
-	local     bool
-	ownMaster bool
-	gmux      bool
+	dest    string
+	tmux    string
+	session string
+	ssh     string
+	local   bool
+	gmux    bool
 }
 
 var hostAddCmd = &cobra.Command{
@@ -34,8 +33,7 @@ the tmux of this machine. A name that is not registered is an ssh destination.`,
 			return errors.New("a host takes one name; a command that reaches it goes after --")
 		}
 		h := hosts.Host{
-			Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session, OwnMaster: hostAddFlags.ownMaster,
-			Gmux: hostAddFlags.gmux,
+			Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session, Gmux: hostAddFlags.gmux,
 			Tmux: strings.Fields(hostAddFlags.tmux), SSH: strings.Fields(hostAddFlags.ssh),
 		}
 		switch {
@@ -68,12 +66,10 @@ the tmux of this machine. A name that is not registered is an ssh destination.`,
 func init() {
 	hostAddCmd.Flags().StringVar(&hostAddFlags.dest, "dest", "", "ssh destination, such as user@example.com; the name when empty")
 	hostAddCmd.Flags().StringVar(&hostAddFlags.tmux, "tmux", "", "tmux command on the host, split at spaces, such as \"tmux -L work\"")
-	hostAddCmd.Flags().StringVar(&hostAddFlags.session, "session", "", "tmux session that holds gmux's windows on the host; gmux when empty")
+	hostAddCmd.Flags().StringVar(&hostAddFlags.session, "session", "", "start of the name of the tmux session gmux makes on the host; gmux when empty")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.local, "local", false, "reach the tmux of this machine")
 	hostAddCmd.Flags().StringVar(&hostAddFlags.ssh, "ssh", "", "ssh command, split at spaces, such as \"ssh -F ~/.ssh/work\"")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.gmux, "gmux", false,
 		"always keep the programs with the gmux of the host, which is used anyway when the host has one; --tmux is then the gmux command there")
-	hostAddCmd.Flags().BoolVar(&hostAddFlags.ownMaster, "own-master", false,
-		"keep a control master for the host, for an ssh config that sets none")
 	hostCmd.AddCommand(hostAddCmd)
 }

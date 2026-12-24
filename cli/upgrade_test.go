@@ -171,3 +171,59 @@ func TestAnUpgradeKeepsTheSessionsAndTheAttachedTerminal(t *testing.T) {
 	require.ErrorContains(t, err, "does not start")
 	assert.Contains(t, h.ok("session", "list"), "live: 1 windows")
 }
+
+// The gmux of another host runs the newest gmux this host has. A server that started from an older one comes up to
+// it with its sessions, and a server of a newer release stays.
+func TestTheGmuxOfAnotherHostBringsAnOlderServerUpToItsRelease(t *testing.T) {
+	h := newHarness(t)
+	h.version = "52"
+	next := h.replacing("53")
+	h.ok("session", "new", "-d", "-s", "live")
+	h.ok("pane", "send", "-t", "live", "kept=across; echo before-$kept", "Enter")
+	require.Eventually(t, func() bool {
+		return strings.Contains(h.ok("pane", "capture", "-t", "live"), "before-across")
+	}, ttytest.Wait, 20*time.Millisecond)
+
+	// The input of the keeper is at its end, so it leaves once the server answered.
+	_, said, _ := h.run("server", "control")
+	assert.Empty(t, said)
+	var second *server.Server
+	select {
+	case second = <-next:
+	case <-time.After(ttytest.Wait):
+		t.Fatal("the keeper of another host never brought the older server up")
+	}
+	resp, err := server.Ask(h.socket, server.Request{Op: server.OpVersion})
+	require.NoError(t, err)
+	assert.Equal(t, "53", resp.Output)
+	h.ok("pane", "send", "-t", "live", "echo after-$kept", "Enter")
+	require.Eventually(t, func() bool {
+		return strings.Contains(h.ok("pane", "capture", "-t", "live"), "after-across")
+	}, ttytest.Wait, 20*time.Millisecond, "the shell did not come across")
+
+	// A gmux of an older release leaves a newer server as it is.
+	h.stamped("51 (older)")
+	h.run("server", "control")
+	select {
+	case srv := <-next:
+		next <- srv
+		t.Fatal("an older gmux replaced a newer server")
+	case <-time.After(300 * time.Millisecond):
+	}
+	resp, err = server.Ask(h.socket, server.Request{Op: server.OpVersion})
+	require.NoError(t, err)
+	assert.Equal(t, "53", resp.Output)
+	next <- second
+}
+
+func TestTheReleaseOfAVersionIsItsNumber(t *testing.T) {
+	for version, want := range map[string]int{"309 (a6ddb40)": 309, "54": 54, "0": 0} {
+		got, ok := release(version)
+		assert.True(t, ok, version)
+		assert.Equal(t, want, got, version)
+	}
+	for _, version := range []string{"", "dev", "(abc) 12"} {
+		_, ok := release(version)
+		assert.False(t, ok, "%q is no release", version)
+	}
+}

@@ -2,6 +2,8 @@ package server
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -10,6 +12,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 	"github.com/wow-look-at-my/go-tmux/vt"
 )
@@ -224,6 +227,33 @@ func TestANewProgramsOutputComesAfterTheAnswerThatNamesItsPane(t *testing.T) {
 		}
 		require.Eventually(t, srv.Mux().Empty, wait, tick)
 	}
+}
+
+// A connection that a network dropped never says that it ends. Its client on this host would stay for good.
+func TestAControlClientThatSendsNothingEnds(t *testing.T) {
+	dir, err := os.MkdirTemp("", "gmux")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "s.sock")
+	const limit = time.Second
+	srv := New(Options{Socket: path, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}, ControlIdle: limit})
+	require.NoError(t, srv.Listen())
+	go srv.Serve()
+	t.Cleanup(srv.Close)
+	clients := func() int {
+		srv.mu.Lock()
+		defer srv.mu.Unlock()
+		return len(srv.controls)
+	}
+
+	// A client that asks, as a host with a connection does every second, stays.
+	c, _ := controlClient(t, path)
+	for asked := time.Now(); time.Since(asked) < 2*limit; time.Sleep(limit / 5) {
+		ask(t, c, tmuxctl.Cmd{"display-message", "-p", "gmux"})
+	}
+	assert.Equal(t, 1, clients(), "a client that asks was ended")
+	// It goes silent, and is gone with no word from it.
+	require.Eventually(t, func() bool { return clients() == 0 }, wait, tick, "the silent client stayed")
 }
 
 func TestAControlSessionEndsWithTheServer(t *testing.T) {

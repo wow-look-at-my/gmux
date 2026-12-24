@@ -35,8 +35,6 @@ type Host struct {
 	Session string `json:"session,omitempty"`
 	// SSH is the ssh command of an ssh host, with any options of the user's, such as ssh -F file. Empty is ssh.
 	SSH []string `json:"ssh,omitempty"`
-	// OwnMaster makes gmux keep a control master for an ssh host whose ssh config has none.
-	OwnMaster bool `json:"ownMaster,omitempty"`
 	// Gmux says the host keeps the programs with a gmux of its own rather than with tmux.
 	Gmux bool `json:"gmux,omitempty"`
 
@@ -65,13 +63,13 @@ func (h Host) Transport() link.Transport {
 		// The gmux there compresses the stream itself, so ssh must not compress it a second time.
 		t.Options = []string{"-o", "Compression=no"}
 	}
-	if h.OwnMaster {
-		dir := h.controlDir
-		if dir == "" {
-			dir = DefaultControlDir()
-		}
-		t.Options = append(t.Options,
-			"-o", "ControlMaster=auto", "-o", "ControlPath="+masterSocket(dir, h.masterKey()), "-o", "ControlPersist="+strconv.Itoa(int(masterPersist/time.Second)))
+	dir := h.controlDir
+	if dir == "" {
+		dir = DefaultControlDir()
+	}
+	// A socket path that is too long leaves the host with no master: each connection then signs in for itself.
+	if checkMasterSocket(dir, h.masterKey()) == nil {
+		t.Master, t.Persist = masterSocket(dir, h.masterKey()), masterPersist
 	}
 	return t
 }
@@ -148,8 +146,8 @@ func (h Host) Check() error {
 	if h.Session != "" && !sessionRule.MatchString(h.Session) {
 		return fmt.Errorf("a tmux session name is letters, digits, _ and -, not %q", h.Session)
 	}
-	if (len(h.SSH) > 0 || h.OwnMaster) && h.Kind != "" && h.Kind != "ssh" {
-		return errors.New("only an ssh host has an ssh command or a control master")
+	if len(h.SSH) > 0 && h.Kind != "" && h.Kind != "ssh" {
+		return errors.New("only an ssh host has an ssh command")
 	}
 	if h.Dest != "" && h.Kind != "" && h.Kind != "ssh" {
 		return errors.New("only an ssh host has a destination")

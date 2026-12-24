@@ -79,7 +79,7 @@ func TestAPaneTmuxPausedComesBackWithEveryLine(t *testing.T) {
 		pauses := tmuxctl.Pauses(strings.TrimPrefix(strings.TrimSpace(version), "tmux "))
 		if pauses {
 			// Alone, this server only holds the program back: tmux stops reading a pane all of whose clients are full.
-			srv.Watch("gmux")
+			srv.Watch(keeperOf(t, srv, "one"))
 		}
 		time.Sleep(2500 * time.Millisecond)
 		let()

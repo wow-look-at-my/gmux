@@ -15,6 +15,7 @@ The server holds every session. Whatever ends the server ends all of them. The s
 | systemd-oomd | every process of one control group | a group it does not pick |
 | The stop of a systemd unit | every process of the unit | no unit, or a scope of the server's own |
 | The last sign-out | the systemd of the user, and every scope in it | no unit, or a user who lingers |
+| A sign-out, where logind is told to end the user's processes | every process of that sign-in | a scope of the user's systemd |
 
 ## The score of what the server starts
 
@@ -47,6 +48,8 @@ A server gets its scope from `systemd-run --user --scope` when a client starts i
 A scope systemd gives holds the whole family beside `gmux-server`. A gmux before this one made a group for each pane, `gmux-pane-…`. `pty.OwnGroup` takes each process of the family from the scope and from those groups into `gmux-server`, and removes the empty groups (`machine.gather`). A program that left the scope stays where it went.
 
 A scope of the systemd of a user ends at the last sign-out. The server asks that the user linger (`loginctl enable-linger`).
+
+A tmux that a keeper starts on another host takes the same kind of place, when that host runs systemd-oomd (`apart` in `hosts/sh/tmux.sh`). It makes the group `gmux-server` in a scope of the user's systemd and starts tmux in it. It does so only for a user who lingers already: gmux changes no setting on a host. On a host that ends the processes of a user who signs out, the tmux starts in such a scope too. That host is with no group of its own.
 
 ## The helper of root
 
