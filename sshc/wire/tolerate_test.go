@@ -227,7 +227,7 @@ func TestABusyConnectionGetsItsNewKeys(t *testing.T) {
 	raw.requestKeyExchange()
 	written := make(chan error, 1)
 	go func() {
-		_, err := io.Copy(channel, io.LimitReader(endless{}, 1<<20))
+		_, err := io.Copy(channel, endless{})
 		written <- err
 	}()
 	select {
