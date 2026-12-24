@@ -34,8 +34,8 @@ const (
 	// sockBin prints the executable of the process listening on a unix socket path, when Linux's /proc names it.
 	sockBin = `sockbin() { if [ -n "$1" ] && [ -S "$1" ] && [ -r /proc/net/unix ]; then ` +
 		`d=${1%/*}; b=${1##*/}; d=$(cd "$d" 2>/dev/null && pwd -P) || d=${1%/*}; s=${d%/}/$b; ` +
-		// Its line ends in its path.
-		`n=$(awk -v s=" $s" '$4 == "00010000" && substr($0, length($0) - length(s) + 1) == s { print $7; exit }' /proc/net/unix 2>/dev/null); ` +
+		// Its line ends in the path the program gave, which can go through a link.
+		`n=$(awk -v s=" $s" -v g=" $1" '$4 == "00010000" && (substr($0, length($0) - length(s) + 1) == s || substr($0, length($0) - length(g) + 1) == g) { print $7; exit }' /proc/net/unix 2>/dev/null); ` +
 		`if [ -n "$n" ]; then set -- /proc/self/fd; for p in /proc/[0-9]*; do if [ -O "$p" ]; then set -- "$@" "$p/fd"; fi; done; ` +
 		`p=$(ls -l "$@" 2>/dev/null | awk -v n="socket:[$n]" '/^\/proc\/.*:$/ { split($0, a, "/"); p = a[3] } ` +
 		`$NF == n && p ~ /^[0-9]+$/ { print p; exit }'); ` +
@@ -66,8 +66,8 @@ const (
 		`srvbin() { u=$(id -u 2>/dev/null); d=${TMUX_TMPDIR:-/tmp}; ` +
 		`d=$(cd "$d" 2>/dev/null && pwd -P) || d=${TMUX_TMPDIR:-/tmp}; s=${d%/}/tmux-$u/$1; ` +
 		`if [ -n "$u" ] && [ -S "$s" ] && [ -r /proc/net/unix ]; then ` +
-		// Its line ends in its path.
-		`n=$(awk -v s=" $s" '$4 == "00010000" && substr($0, length($0) - length(s) + 1) == s { print $7; exit }' /proc/net/unix 2>/dev/null); ` +
+		// Its line ends in the path the program gave, which can go through a link.
+		`n=$(awk -v s=" $s" -v g=" $1" '$4 == "00010000" && (substr($0, length($0) - length(s) + 1) == s || substr($0, length($0) - length(g) + 1) == g) { print $7; exit }' /proc/net/unix 2>/dev/null); ` +
 		`if [ -n "$n" ]; then set -- /proc/self/fd; for p in /proc/[0-9]*; do if [ -O "$p" ]; then set -- "$@" "$p/fd"; fi; done; ` +
 		`p=$(ls -l "$@" 2>/dev/null | awk -v n="socket:[$n]" '/^\/proc\/.*:$/ { split($0, a, "/"); p = a[3] } ` +
 		`$NF == n && p ~ /^[0-9]+$/ { print p; exit }'); ` +
