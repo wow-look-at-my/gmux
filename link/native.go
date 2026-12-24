@@ -24,13 +24,20 @@ const programFor = time.Minute
 // aliveLimit is how long a connection lasts on which nothing comes from its host.
 const aliveLimit = AliveEvery * (AliveMisses + 1) * time.Second
 
+// Uses are what a host lets gmux use of its ssh config.
+type Uses struct {
+	// Forwards has one connection open the ports and the tunnel of the config.
+	Forwards bool
+	// Share runs everything on the connection of the control master of the config, while that master runs.
+	Share bool
+}
+
 // Native is gmux's own ssh to one host.
 type Native struct {
 	name, dest string
 	args       []string
 	persist    time.Duration
-	// forwards has one connection open the ports and the tunnel of the config.
-	forwards bool
+	Uses
 	logf     func(format string, args ...any)
 
 	mu    sync.Mutex
@@ -38,6 +45,8 @@ type Native struct {
 	// program is why the ssh program is used for the host, until the time in until.
 	program string
 	until   time.Time
+	// apart is why the last connection is not the one of the control master of the config.
+	apart string
 }
 
 // shared is a connection with the number of its sessions.
@@ -51,8 +60,8 @@ type shared struct {
 
 // NewNative makes the client of a host. command is the user's ssh command for it, and persist how long a
 // connection outlives its last session. It is nil when the user named another program than ssh.
-func NewNative(name string, command []string, dest string, forwards bool, persist time.Duration, logf func(string, ...any)) *Native {
-	n := &Native{name: name, dest: dest, forwards: forwards, persist: persist, logf: logf}
+func NewNative(name string, command []string, dest string, uses Uses, persist time.Duration, logf func(string, ...any)) *Native {
+	n := &Native{name: name, dest: dest, Uses: uses, persist: persist, logf: logf}
 	if len(command) > 0 {
 		if command[0] != "ssh" {
 			return nil
@@ -158,16 +167,25 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch, ports 
 	n.mu.Lock()
 	program := n.program != "" && time.Now().Before(n.until)
 	n.mu.Unlock()
-	if program {
+	if program && !n.Share {
 		return nil, errProgram
 	}
 	conf, err := sshconf.Resolve(ctx, n.args, n.dest)
 	var conn *sshc.Conn
+	o := sshc.Options{
+		Console: console, NoTouch: noTouch, Wait: ConnectWait * time.Second, ProxyWait: ProxyWait * time.Second,
+		Alive: alive, Forwards: ports, Logf: n.logf,
+	}
+	if err == nil && n.Share {
+		if conn := n.share(ctx, conf, o); conn != nil {
+			return conn, nil
+		}
+	}
+	if program {
+		return nil, errProgram
+	}
 	if err == nil {
-		conn, err = sshc.Dial(ctx, conf, sshc.Options{
-			Console: console, NoTouch: noTouch, Wait: ConnectWait * time.Second, ProxyWait: ProxyWait * time.Second,
-			Alive: alive, Forwards: ports, Logf: n.logf,
-		})
+		conn, err = sshc.Dial(ctx, conf, o)
 		var why *sshc.Error
 		if err != nil && (!errors.As(err, &why) || why.Kind != sshc.Program) {
 			return nil, err
@@ -187,10 +205,30 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch, ports 
 	return conn, nil
 }
 
+// share gives the connection of the control master of the config, or nil when none carries gmux.
+func (n *Native) share(ctx context.Context, conf *sshconf.Config, o sshc.Options) *sshc.Conn {
+	conn, err := sshc.DialMaster(ctx, conf, o)
+	said := ""
+	if err != nil {
+		said = err.Error()
+	}
+	n.mu.Lock()
+	changed := n.apart != said
+	n.apart = said
+	n.mu.Unlock()
+	switch {
+	case err == nil && o.Forwards:
+		n.logf("%s: gmux runs on the connection of your ssh, which keeps the port forwards", n.name)
+	case err != nil && changed && ctx.Err() == nil:
+		n.logf("%s: gmux signs in for itself: %v", n.name, err)
+	}
+	return conn
+}
+
 // dial adds a connection to the ones that are shared.
 func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) error {
 	n.mu.Lock()
-	ports := n.forwards && !slices.ContainsFunc(n.live(), func(c *shared) bool { return c.ports })
+	ports := n.Forwards && !slices.ContainsFunc(n.live(), func(c *shared) bool { return c.ports })
 	n.mu.Unlock()
 	conn, err := n.open(ctx, console, noTouch, ports, aliveLimit)
 	if err != nil {
@@ -198,7 +236,7 @@ func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) e
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	c := &shared{Conn: conn, users: 1, ports: ports}
+	c := &shared{Conn: conn, users: 1, ports: ports && !conn.Mastered()}
 	n.conns = append(n.live(), c)
 	// The caller opens its session at once, and until then nothing uses the connection.
 	time.AfterFunc(time.Second, func() { n.release(c) })

@@ -61,6 +61,7 @@
 	<Property name="formLocal" type="bool" default="false"/>
 	<Property name="formGmux" type="bool" default="false"/>
 	<Property name="formPorts" type="bool" default="false"/>
+	<Property name="formShare" type="bool" default="false"/>
 
 	<Property name="helpOpen" type="bool" default="false"/>
 	<Property name="help" type="record[]" default=""/>
@@ -318,6 +319,8 @@
 						checked="{formGmux}" tooltip="A host with a gmux on its PATH uses it anyway. Check this for a gmux the command above names"/>
 					<Checkbox id="form-ports" action="form-toggle" label="open the port forwards of my ssh config" checked="{formPorts}"
 						tooltip="gmux then holds the ports and the tunnel your ssh config has for the host. Leave this off when an ssh of yours holds them"/>
+					<Checkbox id="form-share" action="form-toggle" label="use the ssh connection I have open" checked="{formShare}"
+						tooltip="gmux then runs on the connection of the ControlMaster of your ssh config, and never ends it. With none open, gmux signs in for itself"/>
 					<Text style="failed" if="{formError}">{formError}</Text>
 					<Stack orientation="horizontal" gap="1">
 						<Button id="form-save" action="form-save" label="Save" variant="primary"

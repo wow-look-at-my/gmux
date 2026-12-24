@@ -19,6 +19,7 @@ var hostAddFlags struct {
 	local   bool
 	gmux    bool
 	ports   bool
+	share   bool
 }
 
 var hostAddCmd = &cobra.Command{
@@ -35,7 +36,7 @@ the tmux of this machine. A name that is not registered is an ssh destination.`,
 		}
 		h := hosts.Host{
 			Name: args[0], Dest: hostAddFlags.dest, Session: hostAddFlags.session, Gmux: hostAddFlags.gmux,
-			Tmux: strings.Fields(hostAddFlags.tmux), SSH: strings.Fields(hostAddFlags.ssh), Forwards: hostAddFlags.ports,
+			Tmux: strings.Fields(hostAddFlags.tmux), SSH: strings.Fields(hostAddFlags.ssh), Forwards: hostAddFlags.ports, Share: hostAddFlags.share,
 		}
 		switch {
 		case dash == 1 && hostAddFlags.local:
@@ -74,5 +75,7 @@ func init() {
 		"always keep the programs with the gmux of the host, which is used anyway when the host has one; --tmux is then the gmux command there")
 	hostAddCmd.Flags().BoolVar(&hostAddFlags.ports, "forwards", false,
 		"open the port forwards and the tunnel that your ssh config has for the host")
+	hostAddCmd.Flags().BoolVar(&hostAddFlags.share, "share", false,
+		"run on the connection that the ControlMaster of your ssh config has open; with none open, gmux signs in for itself")
 	hostCmd.AddCommand(hostAddCmd)
 }

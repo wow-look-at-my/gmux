@@ -45,7 +45,7 @@ func (m *Manager) mastered(cfg Host) Host {
 	last, known := m.owned[key]
 	if !known {
 		m.owned[key] = configAnswer{}
-		m.natives[key] = link.NewNative(cfg.Name, cfg.SSH, plain.Dest, cfg.Forwards, masterPersist, m.o.Logf)
+		m.natives[key] = link.NewNative(cfg.Name, cfg.SSH, plain.Dest, link.Uses{Forwards: cfg.Forwards, Share: cfg.Share}, masterPersist, m.o.Logf)
 	}
 	cfg.native = m.natives[key]
 	m.gateMu.Unlock()

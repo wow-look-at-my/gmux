@@ -20,7 +20,7 @@ import (
 
 // ownSSH is the transport of gmux's own ssh to the host of an sshd. No ssh program stands behind it.
 func ownSSH(t *testing.T, config string, persist time.Duration) Transport {
-	n := NewNative("t", []string{"ssh", "-F", config}, "t", false, persist, t.Logf)
+	n := NewNative("t", []string{"ssh", "-F", config}, "t", Uses{}, persist, t.Logf)
 	return Transport{Kind: "ssh", Dest: "t", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}, Native: n}
 }
 
@@ -76,7 +76,7 @@ func TestOneConnectionHoldsThePortsOfTheConfig(t *testing.T) {
 		return err == nil
 	}
 	config := sshd.Config(fmt.Sprintf("LocalForward %s 127.0.0.1:%d", port, sshd.Port))
-	n := NewNative("t", []string{"ssh", "-F", config}, "t", true, 50*time.Millisecond, t.Logf)
+	n := NewNative("t", []string{"ssh", "-F", config}, "t", Uses{Forwards: true}, 50*time.Millisecond, t.Logf)
 	require.NoError(t, n.dial(t.Context(), nil, false))
 	assert.True(t, open())
 	require.NoError(t, n.dial(t.Context(), nil, false), "a second connection leaves the ports to the first")

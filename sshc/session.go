@@ -41,6 +41,17 @@ type Terminal struct {
 // Start runs a line of the host's shell. The session reads stdin until it ends, and writes to stdout and stderr.
 // With no terminal it closes none of them.
 func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on *Terminal) (*Session, error) {
+	over := c.used()
+	s, err := c.start(line, stdin, stdout, stderr, on)
+	if err != nil {
+		over()
+		return nil, err
+	}
+	c.runs(s, over)
+	return s, nil
+}
+
+func (c *Conn) start(line string, stdin io.Reader, stdout, stderr io.Writer, on *Terminal) (*Session, error) {
 	channel, requests, err := c.client.OpenChannel("session", nil)
 	if err != nil {
 		var refused *ssh.OpenChannelError

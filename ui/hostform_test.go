@@ -94,13 +94,14 @@ func TestAHostIsNamedInTheForm(t *testing.T) {
 	r.typed("tmux -L work")
 	r.clickOn("form-gmux")
 	r.clickOn("form-ports")
+	r.clickOn("form-share")
 	// Enter saves from a field. On a box it checks the box.
 	r.clickOn("form-name")
 	r.keys("enter")
 	require.Equal(t, "", r.client.overlay(), "the form closed; it said %q", formFailure(r))
 	saved, ok := fake.Entry("box")
 	require.True(t, ok, "the host is saved")
-	assert.Equal(t, hosts.Host{Name: "box", Dest: "me@example.com", Tmux: []string{"tmux", "-L", "work"}, Gmux: true, Forwards: true}, saved)
+	assert.Equal(t, hosts.Host{Name: "box", Dest: "me@example.com", Tmux: []string{"tmux", "-L", "work"}, Gmux: true, Forwards: true, Share: true}, saved)
 	_, info := r.bars()
 	assert.Contains(t, info, "saved the host box")
 }

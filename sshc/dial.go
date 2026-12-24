@@ -96,6 +96,13 @@ type Conn struct {
 	forwards *forward.Forwards
 	tunnel   *forward.Tunnel
 	logf     func(format string, args ...any)
+	// mastered is set for the connection of a control master of the user.
+	mastered bool
+
+	// mu guards the count of the uses, and the sessions that run.
+	mu       sync.Mutex
+	uses     int
+	sessions map[*Session]struct{}
 }
 
 // maxHops ends a config whose jump hosts go in a circle.
@@ -322,6 +329,11 @@ func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 			return
 		case <-ticker.C:
 		}
+		question, quiet := c.ask()
+		if quiet {
+			c.heard.Store(int64(sinceStart()))
+			continue
+		}
 		if sinceStart()-time.Duration(c.heard.Load()) > limit {
 			c.wire.Close()
 			<-ended
@@ -330,7 +342,7 @@ func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 		select {
 		case asking <- struct{}{}:
 			go func() {
-				_, _, _ = c.client.SendRequest("keepalive@openssh.com", true, nil)
+				question()
 				<-asking
 			}()
 		default:
