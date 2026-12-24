@@ -71,6 +71,7 @@ func signInFromTheStore(t *testing.T, path string) {
 		for _, delegate := range []bool{false, true} {
 			c, err := New(Options{Client: client, Delegate: delegate})
 			if !canLoad() {
+				require.Empty(t, os.Getenv("GMUX_TEST_HOSTLIB"), "this toolchain reaches the libraries of macOS")
 				require.ErrorIs(t, err, ErrUnsupportedCache)
 				return
 			}

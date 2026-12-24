@@ -87,6 +87,8 @@ jobs:
           PATH="$bin:$PATH" go test ./...
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # Such a build reaches the libraries of macOS, so the test of its Kerberos store takes no other way.
+          GMUX_TEST_HOSTLIB: required
       - id: download
         uses: wow-look-at-my/buildhost/.github/actions/buildhost-download@lkgb
         with:
