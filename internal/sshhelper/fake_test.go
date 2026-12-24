@@ -8,9 +8,11 @@ import (
 	"crypto"
 	"crypto/ecdsa"
 	"crypto/ed25519"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
+	_ "crypto/sha512"
 	"crypto/x509"
 	"encoding/binary"
 	"encoding/hex"
@@ -214,12 +216,17 @@ func (p *plan) answerSecurityKey(message []byte) ([]byte, error) {
 	case ed25519.PrivateKey:
 		kind, blob = ssh.KeyAlgoSKED25519, ed25519.Sign(key, signed)
 	case *ecdsa.PrivateKey:
-		digest := sha256.Sum256(signed)
-		x, y, err := ecdsa.Sign(rand.Reader, key, digest[:])
+		hash := crypto.SHA256
+		if kind = ssh.KeyAlgoSKECDSA256; key.Curve == elliptic.P384() {
+			hash, kind = crypto.SHA384, ssh.KeyAlgoSKECDSA384
+		}
+		digest := hash.New()
+		digest.Write(signed)
+		x, y, err := ecdsa.Sign(rand.Reader, key, digest.Sum(nil))
 		if err != nil {
 			return nil, err
 		}
-		kind, blob = ssh.KeyAlgoSKECDSA256, ssh.Marshal(struct{ R, S *big.Int }{x, y})
+		blob = ssh.Marshal(struct{ R, S *big.Int }{x, y})
 	}
 	return joined([]byte{5}, num(1), str(joined(str(kind), str(blob), []byte{flags}, num(counter)))), nil
 }

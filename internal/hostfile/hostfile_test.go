@@ -13,6 +13,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 )
 
 // keygen runs the real ssh-keygen, which says what is right.
@@ -207,7 +209,7 @@ func TestFilesSomebodyWroteByHandStay(t *testing.T) {
 }
 
 func TestFingerprintsAndPicturesAreThoseOfSSHKeygen(t *testing.T) {
-	for _, kind := range []string{"ed25519", "ecdsa", "rsa"} {
+	for _, kind := range sshtest.Kinds(t) {
 		key, file := newKey(t, kind)
 		for _, hash := range []string{"sha256", "md5"} {
 			want := strings.Split(strings.TrimRight(keygen(t, "-l", "-v", "-E", hash, "-f", file), "\n"), "\n")

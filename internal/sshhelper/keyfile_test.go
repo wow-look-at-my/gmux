@@ -10,6 +10,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 )
 
 // The files of testdata are of ssh-keygen: one key without a passphrase, and the same key with each cipher.
@@ -41,6 +43,10 @@ func TestAKeyFileOfSSHKeygenOpensWithEachCipher(t *testing.T) {
 	ecdsa, err := read("plain-ecdsa", "a passphrase the file does not need")
 	require.NoError(t, err)
 	assert.Equal(t, ssh.KeyAlgoSKECDSA256, ecdsa.public.Type())
+
+	ecdsa, err = readKeyFile(t.Context(), sshtest.Made(t, "ecdsa384_sk"), nil)
+	require.NoError(t, err)
+	assert.Equal(t, sshtest.MadeKey(t, "ecdsa384_sk.pub").Marshal(), ecdsa.public.Marshal())
 }
 
 func TestTheKeyDerivationStopsWithTheContext(t *testing.T) {

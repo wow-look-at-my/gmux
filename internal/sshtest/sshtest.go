@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,8 +20,26 @@ import (
 	"github.com/wow-look-at-my/go-containers/set"
 )
 
-// sshd is where the OpenSSH server is.
-const sshd = "/usr/sbin/sshd"
+// program is the OpenSSH server on the PATH, or else where the packages put it. sshd wants its whole path.
+func program(t testing.TB) string {
+	if path, err := exec.LookPath("sshd"); err == nil {
+		return path
+	}
+	const path = "/usr/sbin/sshd"
+	_, err := os.Stat(path)
+	require.NoError(t, err, "this test drives a real sshd: install openssh-server")
+	return path
+}
+
+// Kinds are the kinds of plain key that the installed ssh makes with no device.
+func Kinds(t testing.TB) []string {
+	t.Helper()
+	out, err := exec.Command("ssh", "-Q", "key-plain").Output()
+	require.NoError(t, err, "this test drives a real ssh: install openssh-client")
+	return slices.DeleteFunc(strings.Fields(string(out)), func(name string) bool {
+		return name == "ssh-dss" || name == "ssh-mldsa44-ed25519@openssh.com" || strings.HasPrefix(name, "sk-")
+	})
+}
 
 // Server is an sshd of the test's own. The test's end stops it and every session it serves.
 type Server struct {
@@ -37,9 +56,8 @@ type Server struct {
 // given goes into the server's config, such as a SetEnv that gives its sessions a PATH of the test's own.
 func Start(t testing.TB, lines ...string) *Server {
 	t.Helper()
-	_, err := os.Stat(sshd)
-	require.NoError(t, err, "this test drives a real sshd: install openssh-server")
-	_, err = exec.LookPath("ssh")
+	sshd := program(t)
+	_, err := exec.LookPath("ssh")
 	require.NoError(t, err, "this test drives a real ssh: install openssh-client")
 	// A control socket's path has a small limit, so the directory is short rather than the test's own.
 	dir, err := os.MkdirTemp("", "ss")

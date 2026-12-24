@@ -108,9 +108,11 @@ func Picture(key ssh.PublicKey, kind string) string {
 	}
 	field[pictureWide/2][pictureHigh/2], field[x][y] = last-1, last
 	title := fmt.Sprintf("[%s %d]", Type(key), Bits(key))
-	if len(title) >= pictureWide {
+	if len(title) > pictureWide {
 		title = "[" + Type(key) + "]"
 	}
+	// ssh cuts off the last mark of a title that is as wide as the picture.
+	title = title[:min(len(title), pictureWide-1)]
 	var out strings.Builder
 	out.WriteString(border(title) + "\n")
 	for row := range pictureHigh {

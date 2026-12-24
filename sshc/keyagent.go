@@ -230,12 +230,15 @@ func (c *Conn) serveAgent() {
 	if c.agent == "" {
 		return
 	}
-	channels := c.client.HandleChannelOpen("auth-agent@openssh.com")
-	go func() {
-		for request := range channels {
-			go c.agentChannel(request)
-		}
-	}()
+	// The first name is the one of OpenSSH, and the other is of RFC 9987.
+	for _, name := range []string{"auth-agent@openssh.com", "agent-connect"} {
+		channels := c.client.HandleChannelOpen(name)
+		go func() {
+			for request := range channels {
+				go c.agentChannel(request)
+			}
+		}()
+	}
 }
 
 func (c *Conn) agentChannel(request ssh.NewChannel) {

@@ -26,18 +26,23 @@ type skKey struct {
 func newSKKey(t *testing.T, kind string, flags byte) skKey {
 	t.Helper()
 	var k skKey
-	if kind == ssh.KeyAlgoSKED25519 {
+	curve, name := elliptic.P256(), "nistp256"
+	switch kind {
+	case ssh.KeyAlgoSKED25519:
 		public, device, err := ed25519.GenerateKey(rand.Reader)
 		require.NoError(t, err)
 		k.device = device
 		k.public = joined(str(kind), str([]byte(public)), str("ssh:"))
-	} else {
-		device, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	case ssh.KeyAlgoSKECDSA384:
+		curve, name = elliptic.P384(), "nistp384"
+		fallthrough
+	default:
+		device, err := ecdsa.GenerateKey(curve, rand.Reader)
 		require.NoError(t, err)
 		k.device = device
 		point, err := device.PublicKey.Bytes()
 		require.NoError(t, err)
-		k.public = joined(str(kind), str("nistp256"), str(point), str("ssh:"))
+		k.public = joined(str(kind), str(name), str(point), str("ssh:"))
 	}
 	k.private = joined(k.public, []byte{flags}, str("a key handle"), str(""))
 	return k
@@ -61,7 +66,9 @@ func (k skKey) request(provider, data, pin string) string {
 }
 
 func TestASecurityKeySignsWithItsFlagsAndCounter(t *testing.T) {
-	for _, kind := range []string{ssh.KeyAlgoSKED25519, ssh.KeyAlgoSKECDSA256} {
+	for kind, name := range map[string]string{
+		ssh.KeyAlgoSKED25519: "ED25519-SK", ssh.KeyAlgoSKECDSA256: "ECDSA-SK", ssh.KeyAlgoSKECDSA384: "ECDSA384-SK",
+	} {
 		t.Run(kind, func(t *testing.T) {
 			key := newSKKey(t, kind, skUserPresence)
 			helper, log := use(t, plan{Kind: securityKeyHelper, Keys: [][]byte{pkcs8(t, key.device)}})
@@ -85,7 +92,6 @@ func TestASecurityKeySignsWithItsFlagsAndCounter(t *testing.T) {
 			assert.Equal(t, []byte{1, 0, 0, 0, 7}, sig.Rest, "the flags and the counter")
 			require.NoError(t, signer.PublicKey().Verify([]byte("the data"), sig))
 			assert.Equal(t, []string{started(), key.request("internal", "the data", "")}, log.lines())
-			name := map[string]string{ssh.KeyAlgoSKED25519: "ED25519-SK", ssh.KeyAlgoSKECDSA256: "ECDSA-SK"}[kind]
 			assert.Equal(t, []string{"Confirm user presence for key " + name + " " +
 				ssh.FingerprintSHA256(signer.PublicKey()), "done"}, shown)
 
