@@ -62,7 +62,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - The questions of a sign-in show on the console of the link (`link/asker.go`). A program with a connection of its own asks in its pane (`link/program.go`).
 - An extra start of a program is left only where the config names one, such as a `ProxyCommand`.
 - On a Mac the names of a VPN and of the local network are not in `resolv.conf`. `internal/names` asks mDNSResponder over its socket.
-- The protocol is `golang.org/x/crypto/ssh` from the org's fork, `go-crypto`. The fork adds each algorithm and extension of the client of OpenSSH, whose source is what its behaviour follows. `ssh.Config.OpenSSHCompat` turns on the patience with old hosts. `sshc/algorithms.go` has the lists of OpenSSH, since the library has its own order.
+- The protocol is `golang.org/x/crypto/ssh` from the org's fork, `go-crypto`. The fork adds each algorithm and extension of the client of OpenSSH, whose source is what its behaviour follows. `ssh.Config.OpenSSHCompat` turns on the patience with old hosts. `sshc/algorithms.go` has the lists of OpenSSH, since the library has its own order. `sshc/testdata/defaults` is what its `ssh -G` says, and a test compares the lists with it.
 - `internal/sshhelper` runs the helpers of OpenSSH for a security key, a PKCS#11 token and a host key of this machine. They are the programs that ssh itself starts. `internal/gss` signs in with Kerberos tickets in plain Go. macOS keeps tickets in a store that only its own library reads, so `library.go` calls that library. Go has to load the library for that. `openLibrary` finds none while the toolchain cannot, and a host that takes those tickets then goes to the ssh program.
 - `UseKeychain` runs Apple's `ssh-add`, which is the only program the keychain opens for (`sshc/keychain.go`).
 - `internal/forward` opens X11, the ports and the tunnel of the config. Ports and the tunnel open only for a host with `Forwards`, on one connection of the host. On a Mac a tunnel is a driver at `/dev/tunN`, as for ssh, or else a utun interface of macOS (`internal/forward/utun.go`). Only root makes one.
@@ -249,4 +249,4 @@ Checked on tmux 3.2a, 3.4 and 3.8, and run in CI on the runner's tmux 3.6.
 ## Tests
 
 - A test that drives tmux runs it on a private socket through a `local` host. `GMUX_TEST_TMUX` names more tmux binaries to run every such test against. CI builds tmux 3.0a, 3.2a and 3.8 for it.
-- `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test.
+- `internal/sshtest` starts a loopback sshd with its own keys and ssh config. A missing OpenSSH fails the test. It takes the `sshd` of the PATH first, so a PATH that starts with another OpenSSH tests against that one. `sshtest.Kinds` lists the kinds of key that the installed one makes. The files in `made/` stand in for the kinds it does not have. `make.sh` there makes them again.
