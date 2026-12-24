@@ -255,4 +255,3 @@ func TestTheConfigSaysWhichTunnel(t *testing.T) {
 		assert.Equal(t, [3]uint32{one.mode, one.here, one.there}, [3]uint32{mode, here, there}, one.lines)
 	}
 }
-
