@@ -360,7 +360,7 @@ func (c changedReply) writePacket(packet []byte) error {
 }
 
 func TestABadSizeOfAHybridShareIsAnError(t *testing.T) {
-	for _, start := range []startShare{startMLKEM, startSNTRUP} {
+	for _, start := range []startShare{startMLKEM, startMLKEMP256, startSNTRUP} {
 		half, err := start(rand.Reader)
 		require.NoError(t, err)
 		for _, size := range []int{0, curve25519Size, 5000} {

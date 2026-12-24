@@ -163,6 +163,7 @@ func (k *groupKex) Client(x *kexRun) (*kexResult, error) {
 // kexAlgoMap has every key exchange a config can name.
 var kexAlgoMap = map[string]kexAlgorithm{
 	KeyExchangeMLKEM768X25519:         &plainKex{crypto.SHA256, startMLKEM},
+	KeyExchangeMLKEM768P256:           &plainKex{crypto.SHA256, startMLKEMP256},
 	KeyExchangeSNTRUP761X25519:        &plainKex{crypto.SHA512, startSNTRUP},
 	KeyExchangeSNTRUP761X25519OpenSSH: &plainKex{crypto.SHA512, startSNTRUP},
 	KeyExchangeCurve25519:             &plainKex{crypto.SHA256, startCurve(ecdh.X25519())},
@@ -211,15 +212,16 @@ func startCurve(curve ecdh.Curve) startShare {
 
 const curve25519Size = 32
 
-// startHybrid joins a post-quantum method with curve25519. The hash of both secrets is the shared secret.
-func startHybrid(rand io.Reader, hash crypto.Hash, public []byte, ciphertextSize int, open func(ciphertext []byte) ([]byte, error)) (*share, error) {
-	key, err := ecdh.X25519().GenerateKey(rand)
+// startHybrid joins a post-quantum method with a curve. The hash of both secrets is the shared secret.
+func startHybrid(rand io.Reader, hash crypto.Hash, curve ecdh.Curve, public []byte, ciphertextSize int, open func(ciphertext []byte) ([]byte, error)) (*share, error) {
+	key, err := curve.GenerateKey(rand)
 	if err != nil {
 		return nil, err
 	}
-	hybrid := append(append([]byte(nil), public...), key.PublicKey().Bytes()...)
+	point := key.PublicKey().Bytes()
+	hybrid := append(append([]byte(nil), public...), point...)
 	return &share{hybrid, func(theirs []byte) ([]byte, error) {
-		if len(theirs) != ciphertextSize+curve25519Size {
+		if len(theirs) != ciphertextSize+len(point) {
 			return nil, errors.New("ssh: peer's hybrid public value has wrong length")
 		}
 		first, err := open(theirs[:ciphertextSize])

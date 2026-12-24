@@ -25,6 +25,7 @@ const (
 // The key exchanges of Config.KeyExchanges.
 const (
 	KeyExchangeMLKEM768X25519         = ssh.KeyExchangeMLKEM768X25519
+	KeyExchangeMLKEM768P256           = "mlkem768nistp256-sha256"
 	KeyExchangeSNTRUP761X25519        = "sntrup761x25519-sha512"
 	KeyExchangeSNTRUP761X25519OpenSSH = "sntrup761x25519-sha512@openssh.com"
 	KeyExchangeCurve25519             = ssh.KeyExchangeCurve25519
@@ -91,7 +92,8 @@ var (
 
 	supported = Algorithms{
 		KeyExchanges: []string{
-			KeyExchangeMLKEM768X25519, KeyExchangeSNTRUP761X25519, KeyExchangeSNTRUP761X25519OpenSSH,
+			KeyExchangeMLKEM768X25519, KeyExchangeMLKEM768P256,
+			KeyExchangeSNTRUP761X25519, KeyExchangeSNTRUP761X25519OpenSSH,
 			KeyExchangeCurve25519, KeyExchangeCurve25519LibSSH,
 			KeyExchangeECDHP256, KeyExchangeECDHP384, KeyExchangeECDHP521,
 			KeyExchangeDHGEXSHA256, KeyExchangeDH16SHA512, KeyExchangeDH18SHA512, KeyExchangeDH14SHA256,

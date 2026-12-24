@@ -197,8 +197,8 @@ func TestTheVersionLineHasLimits(t *testing.T) {
 
 func TestTheDefaultsAreThoseOfOpenSSH(t *testing.T) {
 	got := SupportedAlgorithms()
-	assert.Equal(t, "mlkem768x25519-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,curve25519-sha256,"+
-		"curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,"+
+	assert.Equal(t, "mlkem768x25519-sha256,mlkem768nistp256-sha256,sntrup761x25519-sha512,sntrup761x25519-sha512@openssh.com,"+
+		"curve25519-sha256,curve25519-sha256@libssh.org,ecdh-sha2-nistp256,ecdh-sha2-nistp384,ecdh-sha2-nistp521,"+
 		"diffie-hellman-group-exchange-sha256,diffie-hellman-group16-sha512,diffie-hellman-group18-sha512,"+
 		"diffie-hellman-group14-sha256", strings.Join(got.KeyExchanges, ","))
 	assert.Equal(t, "chacha20-poly1305@openssh.com,aes128-gcm@openssh.com,aes256-gcm@openssh.com,"+
