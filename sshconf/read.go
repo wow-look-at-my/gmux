@@ -331,7 +331,7 @@ func (c *Config) sendEnv(words []string) {
 			c.lists["sendenv"] = append(c.lists["sendenv"], word)
 			continue
 		}
-		c.lists["sendenv"] = slices.DeleteFunc(c.lists["sendenv"], func(have string) bool { return matchPattern(have, gone) })
+		c.lists["sendenv"] = slices.DeleteFunc(c.lists["sendenv"], func(have string) bool { return MatchPattern(have, gone) })
 	}
 }
 

@@ -130,6 +130,14 @@ func (s *Server) Config(lines ...string) string {
 	return path
 }
 
+// Reload makes the server read its files again.
+func (s *Server) Reload() {
+	s.t.Helper()
+	require.NoError(s.t, s.cmd.Process.Signal(syscall.SIGHUP))
+	require.Eventually(s.t, func() bool { return strings.Count(s.log(), "Server listening") > 1 }, 10*time.Second, 10*time.Millisecond,
+		"sshd never came back: %s", s.log())
+}
+
 // Stranger is a key the server does not take.
 func (s *Server) Stranger() string { return filepath.Join(s.Dir, "stranger") }
 

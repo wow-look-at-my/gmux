@@ -23,7 +23,7 @@ func (r *reader) hostLine(words []string, b *block) error {
 			return errors.New("an empty pattern after Host")
 		}
 		pattern, not := strings.CutPrefix(word, "!")
-		if !matchPattern(r.host, pattern) {
+		if !MatchPattern(r.host, pattern) {
 			continue
 		}
 		if not {
@@ -195,13 +195,13 @@ func onNetwork(list string) (bool, error) {
 	return on, nil
 }
 
-// matchPattern reports whether a text matches a pattern with * and ?.
-func matchPattern(text, pattern string) bool {
+// MatchPattern reports whether a text matches a pattern with * and ?.
+func MatchPattern(text, pattern string) bool {
 	for pattern != "" {
 		if pattern[0] == '*' {
 			pattern = strings.TrimLeft(pattern, "*")
 			for i := 0; i <= len(text); i++ {
-				if matchPattern(text[i:], pattern) {
+				if MatchPattern(text[i:], pattern) {
 					return true
 				}
 			}
@@ -224,7 +224,7 @@ func matchList(text, list string, lower bool) int {
 	found := 0
 	for _, pattern := range strings.Split(list, ",") {
 		pattern, not := strings.CutPrefix(pattern, "!")
-		if !matchPattern(text, pattern) {
+		if !MatchPattern(text, pattern) {
 			continue
 		}
 		if not {
@@ -234,6 +234,9 @@ func matchList(text, list string, lower bool) int {
 	}
 	return found
 }
+
+// MatchName reports whether a host name in lower case matches a list of patterns between commas.
+func MatchName(name, list string) bool { return matchList(name, list, true) == 1 }
 
 // expand puts values in place of the % tokens of a text, and with env of its ${NAME} variables.
 func expand(text string, tokens map[byte]string, env bool) (string, error) {
