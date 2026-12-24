@@ -7,8 +7,6 @@ import (
 	"io"
 	"os"
 	"os/exec"
-	"strconv"
-	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -283,34 +281,4 @@ func (p *Pty) Foreground() (int, error) {
 		return err
 	})
 	return pgrp, err
-}
-
-// Process describes one process of the host.
-type Process struct {
-	// Name is the short command name.
-	Name string
-	// Dir is the working directory.
-	Dir string
-}
-
-// Describe reads a process's name and working directory. A process that is gone reports an error.
-func Describe(pid int) (Process, error) {
-	if onDarwin {
-		return describeDarwin(pid)
-	}
-	return describeLinux(pid)
-}
-
-// describeLinux reads the proc filesystem.
-func describeLinux(pid int) (Process, error) {
-	root := "/proc/" + strconv.Itoa(pid)
-	name, err := os.ReadFile(root + "/comm")
-	if err != nil {
-		return Process{}, err
-	}
-	dir, err := os.Readlink(root + "/cwd")
-	if err != nil {
-		return Process{}, err
-	}
-	return Process{Name: strings.TrimSpace(string(name)), Dir: dir}, nil
 }

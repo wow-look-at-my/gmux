@@ -315,9 +315,6 @@ func (l *Link) again() {
 
 // masterCarries reports whether a control master of an ssh transport runs, and so carries the next try.
 func (l *Link) masterCarries(ctx context.Context) bool {
-	if l.o.Transport.Kind != "ssh" || l.o.Transport.CheckMaster() == nil {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(ctx, masterCheckWait)
 	defer cancel()
 	return l.o.Transport.MasterRuns(ctx) && ctx.Err() == nil

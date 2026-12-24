@@ -44,12 +44,12 @@ func (m *Manager) mastered(cfg Host) Host {
 	m.gateMu.Lock()
 	last, known := m.owned[key]
 	if !known {
-		m.owned[key] = proxyAnswer{}
+		m.owned[key] = configAnswer{}
 	}
 	m.gateMu.Unlock()
 	// The caller can hold the locks of the multiplexer, so ssh is asked later, by the try that connects.
-	cfg.proxied = last.proxied
-	cfg.probe = func() bool { return m.proxiedNow(cfg.Name, key, plain) }
+	cfg.config = last.config
+	cfg.probe = func() link.Config { return m.configNow(cfg.Name, key, plain) }
 	if known {
 		return cfg
 	}
@@ -59,66 +59,70 @@ func (m *Manager) mastered(cfg Host) Host {
 	return cfg
 }
 
-// proxyAnswer is what ssh said last of how it reaches a host, and when. The zero value is no answer yet.
-type proxyAnswer struct {
-	proxied bool
-	at      time.Time
+// configAnswer is what ssh said last of its config for a host, and when. The zero value is no answer yet.
+type configAnswer struct {
+	config link.Config
+	at     time.Time
 }
 
 const (
-	// proxyWait bounds the question to ssh of how it reaches a host.
-	proxyWait = 5 * time.Second
-	// proxyFresh is how long an answer stands. An ssh config can pick a jump host by the network of the moment.
-	proxyFresh = 10 * time.Second
+	// configWait bounds the question to ssh of what its config says.
+	configWait = 5 * time.Second
+	// configFresh is how long an answer stands. A config can pick a jump host by the network of the moment.
+	configFresh = time.Minute
 )
 
-// proxiedNow reports whether ssh reaches a host through another host now. It asks ssh when the last answer is
-// old, and keeps the last answer when ssh gives none. It runs a program, so its caller holds no lock.
-func (m *Manager) proxiedNow(name, key string, t link.Transport) bool {
+// configNow is what the user's ssh config says of a host now. It asks ssh when the last answer is old, and keeps
+// the last answer when ssh gives none. It runs a program, so its caller holds no lock.
+func (m *Manager) configNow(name, key string, t link.Transport) link.Config {
 	m.gateMu.Lock()
 	last := m.owned[key]
 	m.gateMu.Unlock()
-	if !last.at.IsZero() && time.Since(last.at) < proxyFresh {
-		return last.proxied
+	if !last.at.IsZero() && time.Since(last.at) < configFresh {
+		return last.config
 	}
-	proxied, ok := sshProxied(t)
+	config, ok := sshConfig(t)
 	if !ok {
-		return last.proxied
+		return last.config
 	}
 	m.gateMu.Lock()
-	m.owned[key] = proxyAnswer{proxied: proxied, at: time.Now()}
+	m.owned[key] = configAnswer{config: config, at: time.Now()}
 	m.gateMu.Unlock()
-	if proxied && !last.proxied {
+	if config.Proxied && !config.Timed && !last.config.Proxied {
 		m.o.Logf("%s: ssh reaches it through another host, so a connect gets %d seconds", name, link.ProxyWait)
 	}
-	return proxied
+	return config
 }
 
-// sshProxied reports whether the user's ssh config reaches a host through a jump host or a proxy command. ssh
-// answers from its config and connects nowhere. ok is false for an ssh that gives no answer.
-func sshProxied(t link.Transport) (proxied, ok bool) {
+// sshConfig is what the user's ssh config says of a host. ssh answers from its config and connects nowhere. ok is
+// false for an ssh that gives no answer.
+func sshConfig(t link.Transport) (config link.Config, ok bool) {
 	argv := []string{"ssh"}
 	if len(t.SSH) > 0 {
 		argv = append([]string(nil), t.SSH...)
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), proxyWait)
+	ctx, cancel := context.WithTimeout(context.Background(), configWait)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "-G", t.Dest)...)
 	cmd.WaitDelay = time.Second
 	out, err := pty.Output(cmd)
 	if err != nil {
-		return false, false
+		return config, false
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		value = strings.TrimSpace(value)
+		set := value != "" && !strings.EqualFold(value, "none")
 		switch strings.ToLower(name) {
 		case "proxyjump", "proxycommand":
-			if value = strings.TrimSpace(value); value != "" && !strings.EqualFold(value, "none") {
-				return true, true
-			}
+			config.Proxied = config.Proxied || set
+		case "connecttimeout":
+			config.Timed = set
+		case "remotecommand":
+			config.Command = set
 		}
 	}
-	return false, true
+	return config, true
 }
 
 // look runs one command on a host, and waits at most wait for it.
@@ -131,7 +135,7 @@ func once(cfg Host, wait time.Duration, argv []string) (string, *link.OnceError)
 	if cfg.gate != nil && carried(cfg.Transport()) {
 		// The command only rides the master: it never signs in beside a link. A ride that fails takes a turn.
 		ctx, cancel := context.WithTimeout(context.Background(), wait)
-		out, err := cfg.Transport().Riding().Once(ctx, argv, "")
+		out, err := cfg.Transport().Ride(ctx, argv, "")
 		cancel()
 		var failed *link.OnceError
 		if err == nil {
@@ -174,9 +178,6 @@ const masterAsk = 5 * time.Second
 // carried reports whether a control master of an ssh host runs. It then carries a one-shot command with no
 // sign-in, and the command waits behind no link.
 func carried(t link.Transport) bool {
-	if t.Kind != "ssh" || t.CheckMaster() == nil {
-		return false
-	}
 	ctx, cancel := context.WithTimeout(context.Background(), masterAsk)
 	defer cancel()
 	return t.MasterRuns(ctx) && ctx.Err() == nil

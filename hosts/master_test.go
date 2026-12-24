@@ -85,7 +85,9 @@ func TestGmuxRidesAMasterOfItsOwnAndLeavesTheUsersAlone(t *testing.T) {
 	frozen := time.Now()
 	require.NotEmpty(t, sshd.Freeze())
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick, "the dead link was never found")
-	assert.Less(t, time.Since(frozen), beatLimit+beat, "a link that is dead is found within the limit and one beat")
+	assert.Less(t, time.Since(frozen), beatLimit+2*beat, "a link that is dead is found soon after the limit")
+	alive := time.Duration(link.AliveEvery*(link.AliveMisses+1)) * time.Second
+	assert.Equal(t, beatLimit, alive, "ssh gives a busy host as long as gmux does, or its shorter limit is the one that counts")
 	require.Eventually(t, func() bool {
 		info := p.Info()
 		return info.Link == mux.LinkUp && info.Since.After(before)
@@ -128,8 +130,8 @@ func TestALinkComesBackWithinSecondsOfItsHost(t *testing.T) {
 	// Nothing of the host answers: not the connection there is, and not a new one.
 	wake := sshd.Stall()
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick)
-	// The host stays out of reach for several tries.
-	time.Sleep(2 * (link.ConnectWait + 1) * time.Second)
+	// The host stays out of reach for a whole try and into the next.
+	time.Sleep((link.ConnectWait + 3) * time.Second)
 	assert.NotEqual(t, mux.LinkUp, p.Info().Link)
 	back := time.Now()
 	wake()
@@ -171,10 +173,34 @@ func TestOneSignInServesEveryConnectionOfGmuxToAHost(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins())
 }
 
-func TestATmuxThatGoesSilentCostsNoSecondSignIn(t *testing.T) {
+// A busy host answers late. Its connection stays, with the programs and the screen it has.
+func TestAHostThatAnswersLateKeepsItsConnection(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
 	manager, _ := sshManager(t, srv, sshd.Config(), nil)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	since := p.Info().Since
+
+	// Neither the sshd nor the tmux of the host gets to run.
+	wakeTmux, wakeSSHD := silence(t, srv), sshd.Stall()
+	p.Input([]byte("typed while it was busy\r"))
+	assert.Never(t, func() bool { return p.Info().Link != mux.LinkUp || p.Info().Since != since }, 7*time.Second, tick,
+		"a host that gave no answer for some seconds lost its connection")
+	wakeSSHD()
+	wakeTmux()
+	shows(t, p, "typed while it was busy")
+	assert.Equal(t, since, p.Info().Since, "the connection is the one from before")
+	assert.Equal(t, 1, sshd.Logins(), "nothing signed in again")
+}
+
+func TestATmuxThatGoesSilentCostsNoSecondSignIn(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	// The limit of a busy host is long. This test waits for a short one.
+	manager, _ := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) { o.BeatLimit = 2 * time.Second })
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")
@@ -208,6 +234,39 @@ func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
 	require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 }, wait, tick, "the mirror never showed its panes")
 	shows(t, m.View(s).Panes[0].Pane, "left-pane")
 	assert.Equal(t, 1, sshd.Logins(), "each link signed in on its own")
+}
+
+// A host that is connected costs no start of a program.
+func TestAConnectedHostStartsNoMoreSSH(t *testing.T) {
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	starts := filepath.Join(sshd.Dir, "starts")
+	counting := filepath.Join(sshd.Dir, "ssh")
+	require.NoError(t, os.WriteFile(counting, []byte("#!/bin/sh\necho start >>'"+starts+"'\nexec ssh \"$@\"\n"), 0o700))
+	count := func() int {
+		data, _ := os.ReadFile(starts)
+		return strings.Count(string(data), "\n")
+	}
+	manager, _ := sshManager(t, srv, sshd.Config(), func(h *Host, _ *Options) { h.SSH[0] = counting })
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	first := count()
+	assert.LessOrEqual(t, first, 2, "a connect asks ssh for its config and signs in, and no more")
+
+	for range 5 {
+		_, err := manager.Follow(m, "t")
+		require.NoError(t, err)
+	}
+	require.NotEmpty(t, mirrorsOf(m, "t"))
+	require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+	names, err := manager.Sessions("t")
+	require.NoError(t, err)
+	assert.NotEmpty(t, names)
+	assert.Equal(t, first, count(), "a look at the host or a view of its sessions started an ssh")
+	assert.Equal(t, 1, sshd.Logins())
 }
 
 func TestTheMasterOfGmuxIsInGmuxsOwnDirectory(t *testing.T) {

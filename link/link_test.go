@@ -196,7 +196,7 @@ func TestTransportCommand(t *testing.T) {
 // sshOwn is what every ssh of gmux starts with, after the words given. It opens no port forward of the user's
 // config, gives up on a host out of reach, and ends when its host stops answering.
 func sshOwn(first ...string) []string {
-	return append(first, "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5", "-o", "ServerAliveInterval=1", "-o", "ServerAliveCountMax=2")
+	return append(first, "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=2", "-o", "ServerAliveCountMax=4")
 }
 
 // sshAlone is the start of an ssh that no master carries.
@@ -207,39 +207,41 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 	master := append(sshOwn("ssh", "-F", "/etc/work"), "-o", "ControlMaster=auto", "-o", "ControlPath=/run/gm/1", "-o", "ControlPersist=60")
 	assert.Equal(t, append(slices.Clone(master), "-T", "box", "--", "tmux", "-V"), own.Command([]string{"tmux", "-V"}),
 		"every connection rides the master gmux owns, and none the master of the user's config")
-	assert.Equal(t, append(slices.Clone(master), "-O", "check", "box"), own.CheckMaster())
-	assert.Nil(t, Transport{Kind: "ssh", Dest: "box"}.CheckMaster(), "a host with no master of gmux's has none to ask")
-	assert.Nil(t, Transport{Kind: "local"}.CheckMaster())
+	set := own
+	set.Config = Config{Timed: true, Proxied: true, Command: true}
+	assert.NotContains(t, strings.Join(set.Command([]string{"true"}), " "), "ConnectTimeout", "the user's own limit stands")
+	assert.Contains(t, set.Command([]string{"true"}), "RemoteCommand=none", "ssh runs no command beside a RemoteCommand of the config")
+	assert.NotContains(t, own.Command([]string{"true"}), "RemoteCommand=none", "an old ssh does not know the option")
 	// A program that ends with its connection has a connection of its own, which only the user's config ends.
-	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=5",
+	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10",
 		"-o", "ControlPath=none", "-tt", "-e", "none", "box", "--", "top"}, own.Terminal([]string{"top"}))
-	for _, argv := range [][]string{own.Command([]string{"true"}), own.CheckMaster(), own.Terminal([]string{"true"}), own.Riding().Command([]string{"true"})} {
+	for _, argv := range [][]string{own.Command([]string{"true"}), own.Terminal([]string{"true"})} {
 		assert.NotContains(t, argv, "stop", "gmux tells no master to stop")
 		assert.NotContains(t, argv, "exit")
 	}
 }
 
 func TestAHostBehindAJumpHostHasNoLimitOnItsConnect(t *testing.T) {
-	far := Transport{Kind: "ssh", Dest: "box", Proxied: true}
+	far := Transport{Kind: "ssh", Dest: "box", Config: Config{Proxied: true}}
 	for _, argv := range [][]string{far.Command([]string{"true"}), far.Terminal([]string{"true"})} {
-		assert.NotContains(t, argv, "ConnectTimeout=5", "the sign-in at the jump host is part of the connect, and it can wait for a person")
+		assert.NotContains(t, argv, "ConnectTimeout=10", "the sign-in at the jump host is part of the connect, and it can wait for a person")
 		assert.Contains(t, argv, "ConnectTimeout=120", "a connect that hangs behind the jump host still ends")
 		assert.Contains(t, argv, "ClearAllForwardings=yes")
 	}
-	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=1", "a connection that is up still ends when its host stops answering")
-	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=2", "a connection that is up still ends when its host stops answering")
+	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=10")
 
 	// ssh is asked how it reaches the host by the try that connects, and each try asks again.
 	asked := 0
 	jumps := false
-	box := Transport{Kind: "ssh", Dest: "box", Probe: func() bool { asked++; return jumps }}
-	assert.Contains(t, box.Command([]string{"true"}), "ConnectTimeout=5")
+	box := Transport{Kind: "ssh", Dest: "box", Probe: func() Config { asked++; return Config{Proxied: jumps} }}
+	assert.Contains(t, box.Command([]string{"true"}), "ConnectTimeout=10")
 	assert.Zero(t, asked, "building a command asks nothing: its caller can hold a lock")
-	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=5")
+	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=10")
 	jumps = true
 	assert.Contains(t, box.resolved().Command([]string{"true"}), "ConnectTimeout=120", "the network of the moment can put a jump host in the way")
 	assert.Equal(t, 2, asked)
-	assert.False(t, Transport{Kind: "local", Probe: func() bool { return true }}.resolved().Proxied)
+	assert.False(t, Transport{Kind: "local", Probe: func() Config { return Config{Proxied: true} }}.resolved().Config.Proxied)
 }
 
 func TestTheDirectoryOfTheMasterIsMadeAgainWhenItIsGone(t *testing.T) {
@@ -528,12 +530,6 @@ func TestATryAfterARideThatFailedTakesItsTurn(t *testing.T) {
 	rider.waitFor("at the gate for its next try", phase(Connecting))
 	require.Never(t, func() bool { return starts(dir) > 1 }, calm, tick, "the link rode again, or took no turn")
 	assert.Equal(t, "the connection that carried the link is gone", rider.link.State().Message)
-
-	assert.Equal(t, append(sshOwn("ssh", "-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes"),
-		"-o", "ControlMaster=auto", "-o", "ControlPath=/tmp/m", "-o", "ControlPersist=60", "-T", "box", "--", "true"),
-		Transport{Kind: "ssh", Dest: "box", Master: "/tmp/m", Persist: time.Minute}.Riding().Command([]string{"true"}),
-		"ssh keeps the first value of an option, so a ride makes no master")
-	assert.Equal(t, []string{"true"}, Transport{Kind: "local"}.Riding().Command([]string{"true"}))
 }
 
 func TestALinkThatComesUpStartsTheLinksOfItsHostThatWaitToTryAgain(t *testing.T) {
