@@ -12,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/sys/unix"
+
+	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 )
 
 func newSigner(t *testing.T) (ed25519.PrivateKey, ssh.Signer) {
@@ -52,12 +54,20 @@ func TestHostKeysListsTheCertificatesFirst(t *testing.T) {
 	assert.Equal(t, cert.Marshal(), keys[0].Marshal())
 	assert.Equal(t, signer.PublicKey().Marshal(), keys[1].Marshal())
 
+	write("ssh_host_mldsa87_p384_key.pub", sshtest.Made(t, "mldsa87_p384.pub"))
+	write("ssh_host_mldsa87_p384_key-cert.pub", sshtest.Made(t, "mldsa87_p384-cert.pub"))
+	keys, err = HostKeys(dir)
+	require.NoError(t, err)
+	require.Len(t, keys, 4)
+	assert.Equal(t, sshtest.MadeKey(t, "mldsa87_p384-cert.pub").Marshal(), keys[1].Marshal())
+	assert.Equal(t, sshtest.MadeKey(t, "mldsa87_p384.pub").Marshal(), keys[3].Marshal())
+
 	write("ssh_host_rsa_key.pub", []byte("not a key\n"))
 	require.NoError(t, os.Mkdir(filepath.Join(dir, "ssh_host_ecdsa_key.pub"), 0o700))
 	keys, err = HostKeys(dir)
 	require.ErrorContains(t, err, "ssh_host_rsa_key.pub")
 	require.ErrorContains(t, err, "ssh_host_ecdsa_key.pub")
-	assert.Len(t, keys, 2, "the other keys come with the error")
+	assert.Len(t, keys, 4, "the other keys come with the error")
 }
 
 // connected is a connection whose own address is the path it returns.

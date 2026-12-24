@@ -237,7 +237,14 @@ func TestTheFilesOfASettingHaveTheirTokensPutIn(t *testing.T) {
 	files, named, err = c.Identities()
 	require.NoError(t, err)
 	assert.False(t, named)
-	assert.Contains(t, files, filepath.Join(home, ".ssh", "id_ed25519"))
+	var usual []string
+	for _, file := range files {
+		assert.Equal(t, filepath.Join(home, ".ssh"), filepath.Dir(file))
+		usual = append(usual, filepath.Base(file))
+	}
+	assert.Equal(t, []string{
+		"id_mldsa44_ed25519", "id_mldsa87_p384", "id_ecdsa384_sk", "id_ecdsa_sk", "id_ecdsa", "id_ed25519_sk", "id_ed25519", "id_rsa",
+	}, usual)
 
 	c, err = Resolve(t.Context(), []string{"-F", "none", "-o", "IdentityFile=none"}, "box")
 	require.NoError(t, err)

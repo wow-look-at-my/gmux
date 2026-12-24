@@ -24,29 +24,8 @@ func passwords(t *testing.T, config *ssh.ServerConfig) string {
 	signer, err := ssh.NewSignerFromKey(key)
 	require.NoError(t, err)
 	config.AddHostKey(signer)
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { ln.Close() })
-	go func() {
-		for {
-			conn, err := ln.Accept()
-			if err != nil {
-				return
-			}
-			go func() {
-				_, channels, requests, err := ssh.NewServerConn(conn, config)
-				if err != nil {
-					return
-				}
-				go ssh.DiscardRequests(requests)
-				for channel := range channels {
-					_ = channel.Reject(ssh.ResourceShortage, "full")
-				}
-			}()
-		}
-	}()
 	path := filepath.Join(t.TempDir(), "config")
-	port := ln.Addr().(*net.TCPAddr).Port
+	port := host(t, config, nil)
 	require.NoError(t, os.WriteFile(path, []byte(fmt.Sprintf(
 		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent none\nIdentityFile none\n", port)), 0o600))
 	return path

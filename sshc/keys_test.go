@@ -1,0 +1,186 @@
+package sshc
+
+import (
+	"bytes"
+	"encoding/hex"
+	"fmt"
+	"net"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
+	"golang.org/x/crypto/ssh/agent"
+
+	"github.com/wow-look-at-my/go-tmux/internal/names"
+	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
+	"github.com/wow-look-at-my/go-tmux/sshconf"
+)
+
+func shownKey(c *Conn) string { return c.client.Conn.(ssh.AlgorithmsConnMetadata).Algorithms().HostKey }
+
+func TestEachKindOfKeySignsIn(t *testing.T) {
+	for _, kind := range sshtest.Kinds(t) {
+		t.Run(kind, func(t *testing.T) {
+			dir := t.TempDir()
+			host, user := filepath.Join(dir, "host"), filepath.Join(dir, "user")
+			keygen(t, "-q", "-t", kind, "-N", "", "-f", host)
+			keygen(t, "-q", "-t", kind, "-N", "", "-f", user)
+			algorithm := kind
+			if kind == ssh.KeyAlgoRSA {
+				algorithm = ssh.KeyAlgoRSASHA512
+			}
+			sshd := sshtest.Start(t, "HostKey "+host, "HostKeyAlgorithms "+algorithm)
+			require.NoError(t, os.WriteFile(filepath.Join(sshd.Dir, "authorized_keys"), []byte(read(t, user+".pub")), 0o600))
+			known := keep(t, at(sshd)+read(t, host+".pub"))
+
+			// The key goes to the agent, and the agent alone signs the next time.
+			ring := &kept{Agent: agent.NewKeyring()}
+			socket := "IdentityAgent " + serve(t, ring)
+			c, err := dial(t, sshd.Config("IdentityFile "+user, "UserKnownHostsFile "+known, socket, "AddKeysToAgent yes"), "t", Options{})
+			require.NoError(t, err)
+			assert.Equal(t, algorithm, shownKey(c))
+			if got := ring.added.Load(); assert.NotNil(t, got) {
+				assert.Equal(t, user, got.Comment)
+			}
+			_, err = dial(t, sshd.Config("IdentityFile "+user+".pub", "UserKnownHostsFile "+known, socket), "t", Options{})
+			require.NoError(t, err)
+
+			_, err = dial(t, sshd.Config("IdentityFile "+user, "PubkeyAcceptedAlgorithms -"+algorithm+",rsa-*"), "t", Options{})
+			kindIs(t, err, Auth)
+			_, err = dial(t, sshd.Config("IdentityFile "+user, "UserKnownHostsFile "+keep(t, at(sshd)+read(t, user+".pub"))), "t", Options{})
+			kindIs(t, err, Auth)
+			assert.ErrorContains(t, err, "changed")
+		})
+	}
+}
+
+// host is an ssh server of this process. It opens no session, and then gets each connection.
+func host(t *testing.T, config *ssh.ServerConfig, then func(*ssh.ServerConn)) (port int) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	t.Cleanup(func() { ln.Close() })
+	go func() {
+		for {
+			conn, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				server, channels, requests, err := ssh.NewServerConn(conn, config)
+				if err != nil {
+					return
+				}
+				go ssh.DiscardRequests(requests)
+				if then != nil {
+					go then(server)
+				}
+				for channel := range channels {
+					_ = channel.Reject(ssh.ResourceShortage, "full")
+				}
+			}()
+		}
+	}()
+	return ln.Addr().(*net.TCPAddr).Port
+}
+
+func made(t *testing.T, name string) (ssh.Signer, string) {
+	text := sshtest.Made(t, name)
+	signer, err := ssh.ParsePrivateKey(text)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), name)
+	require.NoError(t, os.WriteFile(path, text, 0o600))
+	return signer, path
+}
+
+
+func TestACertificateOfAHostCanHaveANewKindOfAuthority(t *testing.T) {
+	cert := *sshtest.MadeKey(t, "mldsa44_ed25519-cert.pub").(*ssh.Certificate)
+	cert.CertType, cert.ValidPrincipals = ssh.HostCert, []string{"box"}
+	for value, fine := range map[string]bool{"": true, "-ssh-mldsa87-p384": false, "ssh-mldsa87-p384": true} {
+		conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "CASignatureAlgorithms=" + value}, "box")
+		require.NoError(t, err)
+		h, err := (&signIn{ctx: t.Context(), conf: conf}).hostKeys()
+		require.NoError(t, err)
+		if err := h.vouches(&cert); fine {
+			assert.NoError(t, err, value)
+		} else {
+			assert.ErrorContains(t, err, "disallowed algorithm", value)
+		}
+	}
+}
+
+func TestTheDNSHasNumbersForTheNewKindsOfKey(t *testing.T) {
+	for _, name := range []string{"mldsa44_ed25519", "mldsa87_p384"} {
+		var records []names.Fingerprint
+		for line := range strings.Lines(string(sshtest.Made(t, name+".sshfp"))) {
+			words := strings.Fields(line)
+			kind, err := strconv.Atoi(words[3])
+			require.NoError(t, err)
+			hash, err := strconv.Atoi(words[4])
+			require.NoError(t, err)
+			digest, err := hex.DecodeString(words[5])
+			require.NoError(t, err)
+			records = append(records, names.Fingerprint{Algorithm: uint8(kind), Hash: uint8(hash), Digest: digest})
+		}
+		require.Len(t, records, 2)
+		assert.True(t, matches(records, sshtest.MadeKey(t, name+".pub")))
+		assert.False(t, matches(records, sshtest.MadeKey(t, "ca.pub")))
+	}
+	assert.False(t, matches([]names.Fingerprint{{Algorithm: 3, Hash: 2}}, sshtest.MadeKey(t, "ecdsa384_sk.pub")), "ssh has no number for it")
+}
+
+// browserAgent has a security key, and signs with it as for a web page.
+type browserAgent struct {
+	agent.Agent
+	key       ssh.PublicKey
+	signature *ssh.Signature
+}
+
+func (b *browserAgent) List() ([]*agent.Key, error) {
+	return []*agent.Key{{Format: b.key.Type(), Blob: b.key.Marshal()}}, nil
+}
+
+func (b *browserAgent) Sign(ssh.PublicKey, []byte) (*ssh.Signature, error) { return b.signature, nil }
+
+func TestASignatureOfABrowserReachesTheHost(t *testing.T) {
+	got := make(chan string, 1)
+	config := &ssh.ServerConfig{
+		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoSKECDSA384, ssh.KeyAlgoWebAuthnSKECDSA384},
+		PublicKeyCallback:       func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil },
+		AuthLogCallback: func(_ ssh.ConnMetadata, method string, err error) {
+			if method == "publickey" && err != nil {
+				got <- err.Error()
+			}
+		},
+	}
+	signer, _ := made(t, "mldsa44_ed25519")
+	config.AddHostKey(signer)
+	ring := &browserAgent{agent.NewKeyring(), sshtest.MadeKey(t, "ecdsa384_sk.pub"), &ssh.Signature{
+		Format: ssh.KeyAlgoWebAuthnSKECDSA384, Blob: ssh.Marshal(struct{ R, S []byte }{[]byte{1}, []byte{1}}),
+		Rest: ssh.Marshal(struct {
+			Flags                          byte
+			Counter                        uint32
+			Origin, ClientData, Extensions string
+		}{1, 2, "https://example.com", "{}", ""}),
+	}}
+	_, err := dial(t, keep(t, fmt.Sprintf(
+		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent %s\nIdentityFile none\n",
+		host(t, config, nil), serve(t, ring))), "t", Options{})
+	kindIs(t, err, Auth)
+	assert.Contains(t, <-got, "WebAuthn signature is for other data", "the host has to see what the browser signed")
+}
+
+func TestTheAgentIsLentByTheNameTheHostKnows(t *testing.T) {
+	sshd := sshtest.Start(t)
+	c, err := dial(t, sshd.Config("ForwardAgent yes", "IdentityAgent "+lend(t, rawKey(t, sshd.Key))), "t", Options{})
+	require.NoError(t, err)
+	out, said, status := run(t, c, "ssh-add -L", "")
+	assert.Zero(t, status, said)
+	assert.Contains(t, out, strings.Fields(read(t, sshd.Key+".pub"))[1])
+}
+
