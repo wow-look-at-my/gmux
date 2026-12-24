@@ -1,12 +1,12 @@
-384 SHA256:pFLNyI5/gWBnSyXf6Fy6DXnyiUH/XUoVY782urIDiV8 ecdsa384-sk (ECDSA384-SK)
+384 SHA256:m6wj92bk5qNaKFapuk7UIehEVdan1ee+NXlcMX5nWsc ecdsa384-sk (ECDSA384-SK)
 +[ECDSA384-SK 384-+
-|      . .      + |
-|     . B o    . +|
-|    o B B o     o|
-|   . O O =     ..|
-|    o = S +   .+.|
-|     o . & E ooo.|
-|      . = * ..o  |
-|       . . o  .  |
-|           .+.   |
+| ....o.   .      |
+|o   .  . o . . o |
+|.o .    +   o ..o|
+|o o .. .     . .E|
+| o .o   S   .  =*|
+|.  o . ..o   ..+o|
+| .+ . .o+     o o|
+|.o ...o.*    .   |
+|+o  .+oOo.       |
 +----[SHA256]-----+

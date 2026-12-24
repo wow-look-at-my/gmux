@@ -1,4 +1,4 @@
-// made.go has the files that a new OpenSSH made, for tests on a machine with an older one.
+// made.go has the files that the development source of OpenSSH after 10.6p2 made. No release has each of their kinds of key.
 
 package sshtest
 

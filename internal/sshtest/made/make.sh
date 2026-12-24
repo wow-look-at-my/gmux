@@ -1,5 +1,6 @@
 #!/bin/sh
-# Makes the files of this directory: make.sh SSH-KEYGEN SK-DUMMY.
+# Makes the files of this directory: make.sh SSH-KEYGEN SK-DUMMY. ssh-keygen is of the development source of OpenSSH
+# after 10.6p2, and SK-DUMMY is the sk-dummy.so that its tests build.
 set -eu
 keygen=$1
 export SSH_SK_PROVIDER="$2"
@@ -16,6 +17,9 @@ for type in mldsa44-ed25519 mldsa87-p384 ecdsa384-sk; do
 	mldsa*) "$keygen" -r host -f "$name.pub" >"$name.sshfp" ;;
 	esac
 done
+# The same key again, with a passphrase.
+cp ecdsa384_sk ecdsa384_sk_locked
+"$keygen" -q -p -P "" -N passphrase -f ecdsa384_sk_locked
 # The list has a key, the fingerprint of another, and a serial number of the authority.
 {
 	echo "key: $(cat mldsa87_p384.pub)"

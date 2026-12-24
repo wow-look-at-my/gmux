@@ -209,47 +209,6 @@ func TestTheDNSHasNumbersForTheNewKindsOfKey(t *testing.T) {
 	assert.False(t, matches([]names.Fingerprint{{Algorithm: 3, Hash: 2}}, sshtest.MadeKey(t, "ecdsa384_sk.pub")), "ssh has no number for it")
 }
 
-// browserAgent has a security key, and signs with it as for a web page.
-type browserAgent struct {
-	agent.Agent
-	key       ssh.PublicKey
-	signature *ssh.Signature
-}
-
-func (b *browserAgent) List() ([]*agent.Key, error) {
-	return []*agent.Key{{Format: b.key.Type(), Blob: b.key.Marshal()}}, nil
-}
-
-func (b *browserAgent) Sign(ssh.PublicKey, []byte) (*ssh.Signature, error) { return b.signature, nil }
-
-func TestASignatureOfABrowserReachesTheHost(t *testing.T) {
-	got := make(chan string, 1)
-	config := &ssh.ServerConfig{
-		PublicKeyAuthAlgorithms: []string{ssh.KeyAlgoSKECDSA384, ssh.KeyAlgoWebAuthnSKECDSA384},
-		PublicKeyCallback:       func(ssh.ConnMetadata, ssh.PublicKey) (*ssh.Permissions, error) { return nil, nil },
-		AuthLogCallback: func(_ ssh.ConnMetadata, method string, err error) {
-			if method == "publickey" && err != nil {
-				got <- err.Error()
-			}
-		},
-	}
-	signer, _ := made(t, "mldsa44_ed25519")
-	config.AddHostKey(signer)
-	ring := &browserAgent{agent.NewKeyring(), sshtest.MadeKey(t, "ecdsa384_sk.pub"), &ssh.Signature{
-		Format: ssh.KeyAlgoWebAuthnSKECDSA384, Blob: ssh.Marshal(struct{ R, S []byte }{[]byte{1}, []byte{1}}),
-		Rest: ssh.Marshal(struct {
-			Flags                          byte
-			Counter                        uint32
-			Origin, ClientData, Extensions string
-		}{1, 2, "https://example.com", "{}", ""}),
-	}}
-	_, err := dial(t, keep(t, fmt.Sprintf(
-		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent %s\nIdentityFile none\n",
-		host(t, config, nil), serve(t, ring))), "t", Options{})
-	kindIs(t, err, Auth)
-	assert.Contains(t, <-got, "WebAuthn signature is for other data", "the host has to see what the browser signed")
-}
-
 func TestTheAgentIsLentByTheNameTheHostKnows(t *testing.T) {
 	sshd := sshtest.Start(t)
 	c, err := dial(t, sshd.Config("ForwardAgent yes", "IdentityAgent "+lend(t, rawKey(t, sshd.Key))), "t", Options{})

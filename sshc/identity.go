@@ -143,7 +143,7 @@ func (s *signIn) readIdentity(path string, named bool) *identity {
 		id.public, err = locked.PublicKey, nil
 	default:
 		// A security key has a file that only its helper reads.
-		file.open, err = s.securityKey(text, nil)
+		err = file.device(text, nil)
 		if errors.As(err, &locked) {
 			id.public, err = locked.PublicKey, nil
 		} else if err == nil {

@@ -68,8 +68,16 @@ func (k *fileKey) try(text []byte, word string) error {
 	if err == nil {
 		return k.hold(raw)
 	}
-	open, other := k.s.securityKey(text, []byte(word))
-	if other != nil {
+	if k.device(text, []byte(word)) != nil {
+		return err
+	}
+	return nil
+}
+
+// device takes the key of a security key out of its file.
+func (k *fileKey) device(text, passphrase []byte) error {
+	open, err := k.s.securityKey(text, passphrase)
+	if err != nil {
 		return err
 	}
 	k.open = open

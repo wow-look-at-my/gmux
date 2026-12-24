@@ -1,12 +1,12 @@
-640 SHA256:AcwhRkqKzltb31gyBKdXd+pYKRc3FA5vEOqhEj3BzvU mldsa87-p384 (MLDSA87-P384)
+640 SHA256:E/CrNA7vcPW2UkcPHw9u87SWs3UOnc0x+pfLa7xlgmo mldsa87-p384 (MLDSA87-P384)
 +-[MLDSA87-P384]--+
-|  ..++++ . *o*.  |
-|.o o .Boo.o @ .  |
-|o .  oo=o+.= +   |
-|o     +o+.BE.    |
-| o . o +S+ .     |
-|  o o o *        |
-| . .   o .       |
-|                 |
-|                 |
+|      .          |
+|       o         |
+|        o        |
+|         o  o o  |
+|    . o S  . = * |
+|     = + o. ..BoB|
+|    . =  .o..o+=%|
+|     +  ..Eo  o&*|
+|      .  oo   oBO|
 +----[SHA256]-----+
