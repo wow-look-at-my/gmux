@@ -320,6 +320,8 @@ func (r *remote) rebind(c *tmuxctl.Client, window, pane string, cols, rows int) 
 		return
 	}
 	r.resyncOn(c)
+	// A mirror that shows the session of this window leaves the window to this pane.
+	r.h.m.retag(r.h.cfg.Name)
 }
 
 // resync reads the program's whole screen from the host and gives the pane a new one built from it.

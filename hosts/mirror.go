@@ -109,12 +109,13 @@ func (h *host) mirrorPane(number int, sink mux.Sink) (mux.Backend, error) {
 
 // prepareMirror sets what a mirror needs on its own client, and reads the structure. It sets nothing on the session.
 func (h *host) prepareMirror(c *tmuxctl.Client) {
-	cols, rows := mux.DefaultCols, mux.DefaultRows
 	h.mu.Lock()
 	t := h.mirror
 	h.mu.Unlock()
-	if info, ok := t.mx.Info(t.session); ok {
-		cols, rows = info.Cols, info.Rows
+	// A client with no size takes no part in how tmux sizes the windows.
+	cmds := h.clientFlags(h.m.o.pauseFlag())
+	if info, ok := t.mx.Info(t.session); ok && info.Attached > 0 {
+		cmds = append(cmds, tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(info.Cols) + "x" + strconv.Itoa(info.Rows)})
 	}
 	_ = c.Send(func(r []tmuxctl.Result) {
 		for _, result := range r {
@@ -129,9 +130,7 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		h.poke()
 		h.refreshStructure(c)
 		go h.beat(c, h.sessionID())
-	}, append(h.clientFlags(h.m.o.pauseFlag()),
-		tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(cols) + "x" + strconv.Itoa(rows)},
-	)...)
+	}, append(cmds, tmuxctl.Cmd{"display-message", "-p", "gmux"})...)
 }
 
 // mirrorSession is the session here that shows the mirror.
@@ -306,10 +305,25 @@ func structure(r []tmuxctl.Result, gmux bool, held func(tag string) bool) (mux.S
 }
 
 // mirrorNote takes a notification of a mirror. A change of structure reads the structure again.
-func (h *host) mirrorNote(name string) bool {
+func (h *host) mirrorNote(name, rest string) bool {
 	switch name {
+	case "session-renamed":
+		h.renamed(rest)
+		return true
+	case "session-changed":
+		// tmux moved this client to another session: the one it showed ended. A client that attaches hears of
+		// its own session first, before it knows the id.
+		if id, _, _ := strings.Cut(rest, " "); h.movedFrom(id) {
+			h.mu.Lock()
+			h.mirror.exited = true
+			h.mu.Unlock()
+			if c := h.current(); c != nil {
+				h.fail(c, errMirrorDone)
+			}
+		}
+		return true
 	case "layout-change", "window-add", "window-close", "unlinked-window-close", "window-renamed",
-		"session-window-changed", "window-pane-changed", "session-renamed", "unlinked-window-add":
+		"session-window-changed", "window-pane-changed", "unlinked-window-add":
 		if c := h.connection(); c != nil {
 			h.refreshStructure(c)
 		}
@@ -327,6 +341,61 @@ func (h *host) mirrorNote(name string) bool {
 		return true
 	}
 	return false
+}
+
+// movedFrom reports whether a session id is another than that of the session
+// this connection attached to.
+func (h *host) movedFrom(id string) bool {
+	mine := h.sessionID()
+	return mine != "" && id != "" && id != mine
+}
+
+// renamed takes the new name of a session of the host: its id and its name. The mirror of that session follows
+// it, so the next connection attaches to the session by the name it has now.
+func (h *host) renamed(rest string) {
+	id, name, ok := strings.Cut(rest, " ")
+	if _, isID := tmuxctl.SessionID(id); !ok || !isID {
+		// A tmux that says only the name says it of the session of this client.
+		id, name = h.sessionID(), rest
+	}
+	if id != h.sessionID() || name == "" {
+		return
+	}
+	h.mu.Lock()
+	t := h.mirror
+	old := t.target
+	t.target = name
+	h.mu.Unlock()
+	if old != name {
+		h.logf("%s: its session %s is named %s now", h.cfg.Name, old, name)
+		t.mx.RenameMirror(t.session, name)
+	}
+}
+
+// goneMarks are the texts of a server that runs and no longer has the session a mirror shows.
+var goneMarks = []string{"can't find session", "has no session named"}
+
+// vanished ends a mirror whose host says that the session is gone. A session that comes back shows again.
+func (h *host) vanished(message string) bool {
+	found := false
+	for _, mark := range goneMarks {
+		found = found || strings.Contains(message, mark)
+	}
+	if !found {
+		return false
+	}
+	h.mu.Lock()
+	t := h.mirror
+	done := t.exited
+	t.exited = true
+	h.mu.Unlock()
+	if done {
+		return true
+	}
+	h.logf("%s: its session %s is gone (%s): closing the view of it", h.cfg.Name, t.target, message)
+	h.m.forgot(h.cfg.Name, t.target)
+	go t.mx.KillSession(t.session)
+	return true
 }
 
 // checkSession asks tmux whether the mirrored session is still there, and ends the mirror when it is not.

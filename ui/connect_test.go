@@ -53,8 +53,8 @@ func TestAConnectToAHostWhoseSessionsAllShowGoesToOne(t *testing.T) {
 	assert.NotSame(t, here, r.client.Session())
 }
 
-// A host is connected whole. No menu of one of its sessions has a line that closes that session alone.
-func TestNoMenuOfASessionOfAHostClosesThatSessionAlone(t *testing.T) {
+// A session that shows a session of a host closes alone. Its host stays connected, and the line ends nothing there.
+func TestTheMenuOfASessionOfAHostClosesThatViewAlone(t *testing.T) {
 	fake := &fakeHosts{}
 	r := newRigOn(t, 100, 40, mux.Config{Hosts: fake}, fake)
 	made, err := fake.MirrorAll(r.mux, "web")
@@ -63,18 +63,19 @@ func TestNoMenuOfASessionOfAHostClosesThatSessionAlone(t *testing.T) {
 
 	r.keys(prefixKey, "s")
 	assert.NotContains(t, r.menuLabels(), "Disconnect")
-	assert.NotContains(t, r.menuLabels(), "End this session")
+	assert.NotContains(t, r.menuLabels(), "End this session", "the session is the host's, and nothing here ends it")
+	assert.Contains(t, r.menuLabels(), "Close this view")
 	r.keys("esc")
 
 	x, y := r.at(hostTabPrefix + sessionID(t, r, "logs"))
 	r.rightClick(x, y)
-	assert.Equal(t, []string{"Show", "Rename…", "Move left", "Move right"}, r.menuLabels(), "the tab of another session of the host")
+	assert.Equal(t, []string{"Show", "Rename…", "Move left", "Move right", "Close this view"}, r.menuLabels(),
+		"the tab of another session of the host")
 	r.keys("esc")
 
-	// An action that names the session does not close it either.
 	r.client.act(r.program, "kill-session:"+sessionID(t, r, "logs"))
-	assert.Len(t, r.mux.List(), 3)
-	assert.Empty(t, fake.left())
+	assert.Len(t, r.mux.List(), 2, "the view of that one session is gone")
+	assert.Empty(t, fake.left(), "the host is still connected")
 }
 
 func TestDisconnectOnTheCellOfTheHostOnScreenLeavesTheWholeHost(t *testing.T) {

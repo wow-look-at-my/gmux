@@ -35,10 +35,32 @@ spot() {
 	[ -n "$ts" ]
 }
 
-# fresh makes the session of the server $1 and sets ts to it. $2 starts its name. $3 is the tmux its anchor runs.
-# The name has the server and this process in it, so it is no session of the user's. The marks say whose it is.
+# apart runs a command where systemd-oomd ends no group. That place is a group with no memory figures, in a scope of
+# the user's systemd. Only a user who lingers has such a scope after the last sign-out. On a host with no
+# systemd-oomd the command runs as it is. A host that has one and gives no such scope hears why.
+apart() {
+	if command -v systemd-run >/dev/null 2>&1 && systemctl is-active --quiet systemd-oomd 2>/dev/null
+	then
+		al=$(loginctl show-user "$(id -un 2>/dev/null)" -p Linger --value 2>/dev/null)
+		if [ "$al" = yes ] && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1
+		then
+			systemd-run --user --scope --quiet --collect -p Delegate=yes -- sh -c 'm=$(awk "{ for (i = 7; i <= NF; i++) if (\$i == \"-\") { if (\$(i + 1) == \"cgroup2\") { print \$5; exit }; break } }" /proc/self/mountinfo); c=$m$(sed -n "s/^0:://p" /proc/self/cgroup); [ -n "$m" ] && mkdir "$c/gmux-server" 2>/dev/null && echo $$ >"$c/gmux-server/cgroup.procs" || exit 111; echo -memory >"$c/cgroup.subtree_control" 2>/dev/null; exec "$@"' sh "$@"
+			ar=$?
+			if [ $ar -ne 111 ]
+			then
+				return $ar
+			fi
+		fi
+		echo "gmux: systemd-oomd can end the tmux of this host with all its programs. Its user has no scope that lasts: see loginctl enable-linger" >&2
+	fi
+	"$@"
+}
+
+# fresh makes the session of the server $1 and sets ts to it. $2 starts its
+# name. $3 is the tmux its anchor runs. The name has the server and this
+# process in it, so it is no session of the user's.
 fresh() {
-	ts=$(tm new-session -d -P -F "#{session_id}" -s "$2-$1-$$" -n gmux "$3" wait-for gmux-anchor) || exit $?
+	ts=$(tmnew new-session -d -P -F "#{session_id}" -s "$2-$1-$$" -n gmux "$3" wait-for gmux-anchor) || exit $?
 	tm set-option -t "$ts" @gmux_keeper "$1" || exit $?
 	tm set-option -w -t "$ts:" @gmux_internal 1 || exit $?
 }

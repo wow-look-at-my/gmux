@@ -256,10 +256,10 @@ func (c *Client) sessionItems() []menuItem {
 }
 
 // endItems is the line that closes a session. Its programs end with it, so that line is a step away. A session
-// that shows a session of a host has none: it closes with the rest when its host disconnects.
+// that shows a session of a host only stops showing it: that session keeps running, and its host stays connected.
 func (c *Client) endItems(s *mux.Session, action string) []menuItem {
 	if c.mux.Mirrored(s) {
-		return nil
+		return []menuItem{submenu("Close this view", []menuItem{item("Stop showing it here: it keeps running on its host", action)})}
 	}
 	return []menuItem{submenu("End this session", []menuItem{item("End the session and its programs", action)})}
 }

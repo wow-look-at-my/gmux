@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -29,6 +30,9 @@ const (
 	// controlQueue bounds the output a control client may fall behind on.
 	controlQueue = 8 << 20
 )
+
+// controlIdle is how long a control client may send nothing before the server counts its connection as gone.
+const controlIdle = time.Minute
 
 // control is one control-mode client.
 type control struct {
@@ -120,12 +124,23 @@ func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	} else {
 		c.tapAll()
 	}
+	// A client with a connection asks every second. A silent one lost its connection, and must not stay behind.
+	limit := s.opts.ControlIdle
+	if limit <= 0 {
+		limit = controlIdle
+	}
+	idle := time.AfterFunc(limit, func() {
+		s.opts.Logf("a control client sent nothing for %v: its connection is gone, and it ends", limit)
+		_ = conn.Close()
+	})
+	defer idle.Stop()
 	lines := newLineReader(reader.Rest())
 	for {
 		line, err := lines.next()
 		if err != nil {
 			break
 		}
+		idle.Reset(limit)
 		c.run(line)
 	}
 	c.close()

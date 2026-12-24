@@ -142,10 +142,13 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 // started and did not come up.
 func autoKeeper(session, owner string, skip int, keys []string) []string {
 	attach := `exec "$tb" -L "$tl" -u -C attach-session -t "$ts"`
+	// The session of this server has no client but its keeper. One that a lost connection left behind goes.
+	alone := `exec "$tb" -L "$tl" -u -C attach-session -d -t "$ts"`
 	// A tmux that holds programs of this server is tried on every connection: its programs are there. The socket
 	// of this server comes first, then the one every server shared, then the user's for a program a pane holds.
 	return append(sh(shLib+gmuxBin()+tmuxBin()+autoTm+tmuxSh+
-		`if spot "$own" "$1" mark || spot `+sharedSocket+` "$1" tag || spot default "$1" keys "$3"; then `+attach+`; fi; `+
+		`if spot "$own" "$1" mark; then `+alone+`; fi; `+
+		`if spot `+sharedSocket+` "$1" tag || spot default "$1" keys "$3"; then `+attach+`; fi; `+
 		`case "$2" in 1) g= ;; 2) g=; t= ;; esac; `+keptAny+
 		`if [ -z "$kp" ]; then if [ -n "$g" ]; then exec "$g" server control; fi; if [ -n "$t" ]; then `+
 		// A new session is on a socket of this server alone, so no session of the user's ever holds its anchor.
@@ -157,7 +160,7 @@ func autoKeeper(session, owner string, skip int, keys []string) []string {
 var tmuxSh = oneLine(tmuxShFile) + "; "
 
 // autoTm defines tm for a host that picks its tmux: the tmux tb on the socket tl. own is the socket of this server.
-const autoTm = `tm() { "$tb" -L "$tl" "$@"; }; own=` + keeperPrefix + `$1; tk=$3; `
+const autoTm = `tm() { "$tb" -L "$tl" "$@"; }; tmnew() { apart "$tb" -L "$tl" "$@"; }; own=` + keeperPrefix + `$1; tk=$3; `
 
 // tmuxKeeper starts the keeper of a host whose user named the tmux command. That tmux holds the session.
 func tmuxKeeper(tmux []string, session, owner string) []string {
@@ -167,8 +170,10 @@ func tmuxKeeper(tmux []string, session, owner string) []string {
 	}
 	argv := strings.Join(words, " ")
 	stop := `if [ $? -eq 2 ]; then exit 1; fi; `
-	return append(sh(`tm() { `+argv+` "$@"; }; `+tmuxSh+
-		`ts=$(place "$1" mark); `+stop+`if [ -z "$ts" ]; then ts=$(place "$1" tag); `+stop+`fi; `+
+	return append(sh(`tm() { `+argv+` "$@"; }; tmnew() { apart `+argv+` "$@"; }; `+tmuxSh+
+		// The session with the mark of this server has no client but its keeper. One a lost connection left goes.
+		`ts=$(place "$1" mark); `+stop+`if [ -n "$ts" ]; then exec `+argv+` -u -C attach-session -d -t "$ts"; fi; `+
+		`ts=$(place "$1" tag); `+stop+
 		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; fi; exec `+argv+` -u -C attach-session -t "$ts"`), "gmux", owner)
 }
 

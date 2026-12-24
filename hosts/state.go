@@ -31,6 +31,9 @@ func (h *host) changed(s link.State) {
 	}
 	h.poke()
 	if h.mirror != nil {
+		if s.Phase == link.Retrying {
+			h.vanished(s.Message)
+		}
 		return
 	}
 	if none {
@@ -160,10 +163,17 @@ func (n notes) Notify(name, rest string) {
 		n.h.channelData(rest)
 		return
 	}
-	if n.h.mirror != nil && n.h.mirrorNote(name) {
+	if n.h.mirror != nil && n.h.mirrorNote(name, rest) {
 		return
 	}
 	switch name {
+	case "session-changed":
+		// tmux moved the keeper to another session: its own ended. The next connection finds or makes one.
+		if id, _, _ := strings.Cut(rest, " "); n.h.movedFrom(id) {
+			if c := n.h.current(); c != nil {
+				n.h.fail(c, errDrop)
+			}
+		}
 	case "pause":
 		// tmux stopped sending a pane's output to a reader that fell behind. A resync reads it again and goes on.
 		if number, ok := tmuxctl.PaneID(strings.TrimSpace(rest)); ok {

@@ -37,6 +37,18 @@ func owned(srv *tmuxtest.Server, owner string) int {
 	return strings.Count(tagged(srv), owner+"/")
 }
 
+// keeperOf is the name of the session that a server marked as its own on the test's tmux server.
+func keeperOf(t *testing.T, srv *tmuxtest.Server, owner string) string {
+	t.Helper()
+	for _, line := range strings.Split(srv.Must("list-sessions", "-F", "#{@gmux_keeper} #{session_name}"), "\n") {
+		if name, ok := strings.CutPrefix(line, owner+" "); ok {
+			return name
+		}
+	}
+	t.Fatalf("the server %s marked no session as its own", owner)
+	return ""
+}
+
 func TestLookingAtAHostMakesNothingThere(t *testing.T) {
 	tmuxtest.Each(t, func(t *testing.T, bin string) {
 		srv := tmuxtest.NewServer(t, bin)

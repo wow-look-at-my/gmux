@@ -133,7 +133,7 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 	// Each tmux here holds programs of the server in one place: its own socket, the shared one, the user's.
 	windows := `"-L $L list-windows -a -F #{session_id} k#{@gmux_keeper} w#{@gmux}") echo "$W";; `
 	for place, c := range map[string]struct{ socket, window, want string }{
-		"its own session":       {"gmux-one", "\\$3 kone w", "tmux -L gmux-one -u -C attach-session -t $3"},
+		"its own session":       {"gmux-one", "\\$3 kone w", "tmux -L gmux-one -u -C attach-session -d -t $3"},
 		"the socket all shared": {"gmux", "\\$1 k wone/abc", "tmux -L gmux -u -C attach-session -t $1"},
 		"a session of the user": {"default", "\\$7 k wone/abc", "tmux -L default -u -C attach-session -t $7"},
 	} {
@@ -305,4 +305,138 @@ func TestAHostFindsARunningGmuxSocketWhenXDGIsUnset(t *testing.T) {
 	names, err := m.Sessions("far")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"work", "both"}, names, "the running gmux socket is found and exported as GMUX_SOCKET")
+}
+
+// far runs a shell line of a host whose home, temporary and runtime directories are the test's own. It returns
+// what the programs of the host were started with, and those directories.
+func far(t *testing.T, path, said, home string, argv []string) (calls []string, dirs []string) {
+	t.Helper()
+	outsideBinDirs(t)
+	dirs = []string{home, t.TempDir(), t.TempDir(), t.TempDir()}
+	cmd := exec.Command(filepath.Join(path, argv[0]), argv[1:]...)
+	cmd.Env = []string{"PATH=" + path, "HOME=" + dirs[0], "TMUX_TMPDIR=" + dirs[1], "XDG_RUNTIME_DIR=" + dirs[2], "TMPDIR=" + dirs[3]}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	data, _ := os.ReadFile(said)
+	return strings.Split(strings.TrimSpace(string(data)), "\n"), dirs
+}
+
+func TestAHostRunsTheNewestGmuxItHas(t *testing.T) {
+	version := func(release string) string {
+		return `case "$1" in version) echo "gmux version ` + release + ` (0123abc)";; esac`
+	}
+	path, said := farPath(t, map[string]string{"gmux": version("283")})
+	keeper := autoKeeper("gmux", "one", 0, nil)
+
+	// The server there started from the gmux on the PATH. A newer one is installed where the PATH does not look.
+	home := t.TempDir()
+	bin := filepath.Join(home, ".local", "bin")
+	require.NoError(t, os.MkdirAll(bin, 0o700))
+	newer := "#!/bin/sh\necho \"newer $*\" >>" + said + "\n" + version("309") + "\n"
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gmux"), []byte(newer), 0o700))
+	calls, _ := far(t, path, said, home, keeper)
+	assert.Equal(t, "newer server control", calls[len(calls)-1],
+		"the newest gmux of the host speaks to its server, and brings an older server up to its release")
+
+	// A host with one gmux runs that one, and asks it for no release.
+	require.NoError(t, os.Remove(said))
+	calls, _ = far(t, path, said, t.TempDir(), keeper)
+	assert.Equal(t, "gmux server control", calls[len(calls)-1])
+	assert.NotContains(t, calls, "gmux version")
+
+	// A gmux with no release is still a gmux. Beside one with a release, the release is the newer.
+	require.NoError(t, os.WriteFile(filepath.Join(bin, "gmux"), []byte("#!/bin/sh\necho \"plain $*\" >>"+said+"\ncase \"$1\" in version) exit 1;; esac\n"), 0o700))
+	require.NoError(t, os.Remove(said))
+	calls, _ = far(t, path, said, home, keeper)
+	assert.Equal(t, "gmux server control", calls[len(calls)-1])
+}
+
+// The tmux a keeper starts holds every program of this server on its host. On a host with systemd-oomd it starts in
+// a scope of the user's systemd, in a group with no memory figures. This happens when the user has a scope that
+// lasts.
+func TestATmuxTheKeeperStartsKeepsApartFromSystemdOomd(t *testing.T) {
+	keeper := autoKeeper("gmux", "one", 0, nil)
+	// This systemd-run gives no scope: it runs the command where it is, which is the group of the test.
+	scope := `case "$*" in *" true") exit 0;; esac; for a in "$@"; do shift; if [ "$a" = "--" ]; then break; fi; done; exec "$@"`
+	host := func(oomd, lingers string) (calls []string, said string, groups string) {
+		dir := t.TempDir()
+		groups = filepath.Join(dir, "groups")
+		path, log := farPath(t, map[string]string{
+			"tmux":        `case "$*" in *new-session*) sed -n "s/^0:://p" /proc/self/cgroup >>` + groups + `;; esac` + "\n" + farTmux,
+			"systemd-run": scope, "systemctl": "exit " + oomd, "loginctl": "echo " + lingers,
+		})
+		mkdir, err := systemTool("mkdir")
+		require.NoError(t, err)
+		require.NoError(t, os.Symlink(mkdir, filepath.Join(path, "mkdir")))
+		outsideBinDirs(t)
+		cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
+		cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		data, _ := os.ReadFile(log)
+		return strings.Split(strings.TrimSpace(string(data)), "\n"), string(out), groups
+	}
+	started := func(calls []string) bool {
+		for _, call := range calls {
+			if strings.HasPrefix(call, "tmux -L gmux-one new-session -d") {
+				return true
+			}
+		}
+		return false
+	}
+	scoped := func(calls []string) bool {
+		for _, call := range calls {
+			if strings.HasPrefix(call, "systemd-run --user --scope --quiet --collect -p Delegate=yes -- sh -c") {
+				return true
+			}
+		}
+		return false
+	}
+
+	calls, said, _ := host("3", "yes")
+	assert.True(t, started(calls))
+	assert.NotContains(t, strings.Join(calls, "\n"), "systemd-run", "a host with no systemd-oomd starts its tmux as it is")
+	assert.NotContains(t, said, "systemd-oomd")
+
+	calls, said, _ = host("0", "no")
+	assert.True(t, started(calls), "the tmux starts all the same")
+	assert.False(t, scoped(calls), "a scope of a user who does not linger ends at the last sign-out, with every program")
+	assert.Contains(t, said, "systemd-oomd can end the tmux of this host", "the console of the link says what can still end it")
+
+	calls, said, groups := host("0", "yes")
+	assert.True(t, started(calls))
+	require.True(t, scoped(calls), "the tmux starts in a scope of the user's systemd")
+	data, _ := os.ReadFile(groups)
+	group, _, _ := strings.Cut(string(data), "\n")
+	if strings.HasSuffix(group, "/gmux-server") {
+		// The group of the test took a group inside it, and the tmux started there.
+		assert.NotContains(t, said, "systemd-oomd")
+		for _, mount := range []string{"/sys/fs/cgroup", "/sys/fs/cgroup/unified"} {
+			_ = os.Remove(filepath.Join(mount, group))
+		}
+	} else {
+		// This user may make no group here, so the tmux starts where it is and the console says so.
+		assert.Contains(t, said, "systemd-oomd can end the tmux of this host")
+	}
+}
+
+func TestALineLeavesNoFileOnAHost(t *testing.T) {
+	path, said := farPath(t, map[string]string{"tmux": farTmux})
+	for name, argv := range map[string][]string{
+		"keeper": autoKeeper("gmux", "one", 0, nil), "sessions": autoSessions(), "probe": autoProbe(), "windows": autoWindows("one"),
+		"mirror": autoMirror("logs"), "unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
+	} {
+		calls, dirs := far(t, path, said, t.TempDir(), argv)
+		for _, dir := range dirs {
+			entries, err := os.ReadDir(dir)
+			require.NoError(t, err)
+			assert.Empty(t, entries, "%s: the line left a file on the host", name)
+		}
+		for _, call := range calls {
+			assert.NotContains(t, call, "gmux server", "%s: a host with no gmux was asked for one", name)
+			for _, banned := range []string{"kill-server", "kill-window", "kill-pane", "respawn", "send-keys", "rename-session", "new-session -A"} {
+				assert.NotContains(t, call, banned, "%s: the line ran a command that changes what the user has", name)
+			}
+		}
+	}
 }

@@ -53,6 +53,8 @@ type Options struct {
 	StateFile string
 	// FollowEvery is how often the server looks for new sessions on the hosts the user has a connection to.
 	FollowEvery time.Duration
+	// ControlIdle is how long a control client may send nothing before its connection counts as gone. Zero is a default.
+	ControlIdle time.Duration
 	// Logf receives what the server has to say. Nil discards it.
 	Logf func(format string, args ...any)
 }
@@ -463,10 +465,7 @@ func (s *Server) answer(req Request) (Response, error) {
 	resp := Response{Session: session.Name}
 	switch req.Op {
 	case OpKillSession:
-		// A session of a host closes only with its host.
-		if info, ok := s.mux.Info(session); ok && info.Host != "" {
-			return Response{}, fmt.Errorf("%s shows a session of %s, and closes with it: gmux host disconnect %s", info.Name, info.Host, info.Host)
-		}
+		// A session that shows a session of a host only leaves that one: it keeps running there, and its host stays.
 		s.mux.KillSession(session)
 	case OpRename:
 		err = s.mux.RenameSession(session, req.Name)

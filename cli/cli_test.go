@@ -89,6 +89,9 @@ func newHarness(t *testing.T) *harness {
 // unstamped makes the binary one that no release build filled. The harness already made the test serial.
 func (h *harness) unstamped() { Version = "" }
 
+// stamped makes the binary one of a release. The harness already made the test serial.
+func (h *harness) stamped(version string) { Version = version }
+
 // run executes one command line and returns what it printed.
 func (h *harness) run(args ...string) (stdout, stderr string, code int) {
 	var out, errOut bytes.Buffer

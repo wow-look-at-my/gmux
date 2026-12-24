@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/layout"
@@ -96,6 +97,8 @@ type mirror struct {
 	panes map[int]*Pane
 	// waiting is the pane shown until tmux reports the structure.
 	waiting *Pane
+	// sized is set once a client here gave the mirror a size, which tmux then heard.
+	sized bool
 }
 
 // paneKey is how tmux names a pane by its number.
@@ -153,6 +156,24 @@ func (m *Mux) NewMirror(opts Mirror) (*Session, error) {
 	m.show(s, 0)
 	m.emit(Event{Kind: Changed, Session: s})
 	return s, nil
+}
+
+// RenameMirror takes the new name of the session a mirror shows on its host. The session here follows it, unless
+// the user gave it a name of its own.
+func (m *Mux) RenameMirror(s *Session, target string) {
+	m.mu.Lock()
+	if !m.alive(s) || s.mirror == nil || s.mirror.Target == target || target == "" {
+		m.mu.Unlock()
+		return
+	}
+	old := s.mirror.Target
+	s.mirror.Target = target
+	if s.Name == old || strings.HasPrefix(s.Name, old+"-") {
+		s.Name = ""
+		s.Name = m.freeName(target)
+	}
+	m.mu.Unlock()
+	m.emit(Event{Kind: Changed, Session: s})
 }
 
 // MirrorHas gives a mirror what only a gmux host has, once its link learned that the host is one.

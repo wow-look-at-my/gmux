@@ -433,7 +433,7 @@ tests:
 			- "1\n"
 
 	- desc: a server killed with --keep-remote leaves its programs on their host, and the next server takes them back
-	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux server kill --keep-remote && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server start && shows r ready >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && gmux server kill --keep-remote && echo "kept $(tmux -S "$work/t.tmux" list-windows -a -F "#{@gmux}" | grep -c /)" && gmux server start && shows r ready >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -470,12 +470,26 @@ tests:
 		stdout:
 			- "proj\nproj\nsessions proj \n"
 
-	- desc: the session gmux keeps its programs in on a host goes with the last of them
-	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && echo "during $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")" && gmux session new -d -s here && gmux session kill -t r && i=0 && while tmux -S "$work/t.tmux" has-session -t =gmux 2>/dev/null && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.1; done && echo "after $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
+	- desc: a session of the user's named gmux shows as any other, without the window that only keeps it open
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s gmux -n gmux tmux wait-for gmux-anchor && tmux -S "$work/t.tmux" new-window -d -t "=gmux:" -n crew "echo crew-runs; exec cat" && gmux session list --host t && name=$(gmux session mirror --host t -t gmux) && shows "$name" crew-runs >/dev/null && echo "panes $(gmux pane list -t "$name" | grep -c .)" && echo "there $(tmux -S "$work/t.tmux" list-windows -a -F "#{session_name}:#{window_name}" | tr "\n" " ")"'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "during gmux proj \nafter proj \n"
+			- "gmux\npanes 1\nthere gmux:gmux gmux:crew \n"
+
+	- desc: the tmux of the user has the same sessions, windows and programs before, while and after gmux shows them
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s mine "echo mine-runs; exec cat" && mine() { tmux -S "$work/t.tmux" list-windows -a -F "#{session_name} #{window_id} #{pane_pid}" | grep "^mine "; } && before=$(mine) && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && gmux host mirror t >/dev/null && shows mine mine-runs >/dev/null && echo "while $(tmux -S "$work/t.tmux" list-sessions -F "#{?#{@gmux_keeper},,#{session_name}}" | grep . | tr "\n" " ")" && gmux host disconnect t && gmux host connect t && gmux host mirror t >/dev/null && shows mine mine-runs >/dev/null && shows r on-the-host >/dev/null && [ "$before" = "$(mine)" ] && echo "the same windows and programs" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "while mine \nthe same windows and programs\nafter mine \n"
+
+	- desc: the session gmux keeps its programs in on a host goes with the last of them
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && echo "during $(tmux -S "$work/t.tmux" list-sessions -F "#{?#{@gmux_keeper},its-own,#{session_name}}" | sort | tr "\n" " ")" && gmux session new -d -s here && gmux session kill -t r && i=0 && while tmux -S "$work/t.tmux" list-sessions -F "#{@gmux_keeper}" | grep -q . && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.1; done && echo "after $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "during its-own proj \nafter proj \n"
 
 	- desc: host mirror reaches a host and shows every session it has, each one time
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux host mirror t | sort && gmux host mirror t && echo again && echo "shown $(gmux session list | grep -c "@t")"'
@@ -505,12 +519,12 @@ tests:
 		stdout:
 			- "logs\nplay\nwork\nclients 1\nthe gmux there got it\nleft 0\n"
 
-	- desc: host disconnect closes every session of the host at once, and no command closes one of them alone
-	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux session new -d -s here && gmux host mirror t >/dev/null && { gmux session kill -t proj 2>&1 || echo refused; } && echo "shown $(gmux session list | grep -c "@t")" && gmux host disconnect t && echo "left $(gmux session list | grep -c "@t")" && echo "there $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | sort | tr "\n" " ")" && gmux host mirror t | sort'
+	- desc: session kill stops showing one session of a host, which keeps running there, and host disconnect closes the rest
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s proj && tmux -S "$work/t.tmux" new-session -d -s logs && gmux session new -d -s here && gmux host mirror t >/dev/null && gmux session kill -t proj && echo "shown $(gmux session list | grep -c "@t")" && gmux host disconnect t && echo "left $(gmux session list | grep -c "@t")" && echo "there $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | sort | tr "\n" " ")" && gmux host mirror t | sort'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "proj shows a session of t, and closes with it: gmux host disconnect t\nrefused\nshown 2\nleft 0\nthere logs proj \nlogs\nproj\n"
+			- "shown 1\nleft 0\nthere logs proj \nlogs\nproj\n"
 
 	- desc: a host nobody described lists the sessions of its gmux and of its tmux, and host mirror shows them all
 	  cmd: dats/with-socket.sh 'farhost far && far() { "$work/gmux" -S "$work/far.sock" "$@"; } && far session new -d -s work -- sh -c "stty -echo; echo far-work; exec cat" && "$work/bin/tmux" new-session -d -s logs "echo far-logs; exec cat" && gmux session list --host far && gmux host mirror far | sort && shows work far-work >/dev/null && shows logs far-logs >/dev/null && gmux pane send -t work -l from-here && gmux pane send -t work Enter && seen from-here far pane capture -t work && echo "the gmux there got it" && gmux host mirror far && echo again'
@@ -576,7 +590,7 @@ tests:
 			- "\n1\n"
 
 	- desc: a pane on a host moves into a session here, and its program keeps running there
-	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s remote --host t -- sh -c "stty -echo; echo on-the-host; exec cat" && shows remote on-the-host >/dev/null && gmux session new -d -s here && gmux pane move -t remote --to here && gmux session list && gmux pane send -t here -l came-along && gmux pane send -t here Enter && shows here came-along | grep -c "^came-along" && echo "kept $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s remote --host t -- sh -c "stty -echo; echo on-the-host; exec cat" && shows remote on-the-host >/dev/null && gmux session new -d -s here && gmux pane move -t remote --to here && gmux session list && gmux pane send -t here -l came-along && gmux pane send -t here Enter && shows here came-along | grep -c "^came-along" && echo "kept $(tmux -S "$work/t.tmux" list-windows -a -F "#{@gmux}" | grep -c /)"'
 	  exit: 0
 	  outputs:
 		stdout:
@@ -593,7 +607,7 @@ tests:
 			- "the float got it\n"
 
 	- desc: killing the server ends the programs it started on a host
-	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -t gmux -F "#{@gmux}" | grep -c /)"'
+	  cmd: dats/with-socket.sh 'tmuxhost t && gmux session new -d -s r --host t -- sh -c "echo ready; exec cat" && shows r ready >/dev/null && echo "before $(tmux -S "$work/t.tmux" list-windows -a -F "#{@gmux}" | grep -c /)" && gmux server kill && echo "after $(tmux -S "$work/t.tmux" list-windows -a -F "#{@gmux}" | grep -c /)"'
 	  exit: 0
 	  outputs:
 		stdout:

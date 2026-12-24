@@ -202,7 +202,7 @@ func TestTheGmuxOfAnotherHostBringsAnOlderServerUpToItsRelease(t *testing.T) {
 	}, ttytest.Wait, 20*time.Millisecond, "the shell did not come across")
 
 	// A gmux of an older release leaves a newer server as it is.
-	Version = "51 (older)"
+	h.stamped("51 (older)")
 	h.run("server", "control")
 	select {
 	case srv := <-next:

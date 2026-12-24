@@ -109,6 +109,15 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	return made, nil
 }
 
+// forgot takes a session out of what a host had at the last look, so that the next look shows it when it is there.
+func (m *Manager) forgot(name, target string) {
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	if had, ok := m.follow.had[name]; ok {
+		had.Remove(target)
+	}
+}
+
 // Followed tells the manager which hosts are followed now. It forgets what the others had, so a host that comes
 // back shows all it has.
 func (m *Manager) Followed(names []string) {
