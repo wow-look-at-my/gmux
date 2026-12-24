@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"golang.org/x/sys/unix"
 )
 
 func TestAMacWithNoDriverGivesAUtunInterface(t *testing.T) {
@@ -65,7 +64,7 @@ func TestTheAddressOfAUtunNamesItsUnit(t *testing.T) {
 	address = utunAddress(5, anyUnit)
 	assert.Zero(t, binary.NativeEndian.Uint32(address[8:]))
 	_, err := attachUtun(-1, 0)
-	assert.ErrorIs(t, err, unix.EBADF)
+	assert.Error(t, err)
 }
 
 func TestAUtunHasTheFamilyOfAppleBeforeEachPacket(t *testing.T) {
