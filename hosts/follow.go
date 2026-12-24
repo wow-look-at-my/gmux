@@ -109,6 +109,16 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	return made, nil
 }
 
+// showed adds a session that is shown now to what its host had. A view the user closes before the next look then
+// stays closed.
+func (m *Manager) showed(name, target string) {
+	m.follow.mu.Lock()
+	defer m.follow.mu.Unlock()
+	if had, ok := m.follow.had[name]; ok {
+		had.Add(target)
+	}
+}
+
 // forgot takes a session out of what a host had at the last look, so that the next look shows it when it is there.
 func (m *Manager) forgot(name, target string) {
 	m.follow.mu.Lock()

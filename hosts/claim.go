@@ -97,11 +97,11 @@ func (l listening) Read(b []byte) (int, error) {
 	return n, err
 }
 
-// started is when this process started. A time since then does not jump with the clock of the machine.
-var started = time.Now()
+// processStart is when this process started. A time since then does not jump with the clock of the machine.
+var processStart = time.Now()
 
 // sinceStart is how long this process runs.
-func sinceStart() time.Duration { return time.Since(started) }
+func sinceStart() time.Duration { return time.Since(processStart) }
 
 // lastHeard is when a byte last came from the host, as a time since the start of this process.
 // A mirror on a channel hears with the connection that carries it.

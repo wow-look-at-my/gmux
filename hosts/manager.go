@@ -280,6 +280,17 @@ func (m *Manager) Status() []Status {
 	return out
 }
 
+// Linked names the hosts this server has a link to that the user did not stop, sorted. A link that tries again counts.
+func (m *Manager) Linked() []string {
+	var linked []string
+	for _, s := range m.Status() {
+		if s.Phase != link.Idle || s.Mirrors > 0 {
+			linked = append(linked, s.Name)
+		}
+	}
+	return linked
+}
+
 // Up names the hosts whose keeper link is up or that have a mirror link that is up, sorted.
 func (m *Manager) Up() []string {
 	var up []string
