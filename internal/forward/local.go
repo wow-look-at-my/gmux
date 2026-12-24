@@ -80,7 +80,7 @@ func (f *Forwards) listenPort(rule Rule) ([]net.Listener, error) {
 		if strings.Contains(address, ":") {
 			network = "tcp6"
 		}
-		listener, err := net.Listen(network, net.JoinHostPort(address, strconv.Itoa(rule.ListenPort)))
+		listener, err := listenConfig(f.conf).Listen(f.ctx, network, net.JoinHostPort(address, strconv.Itoa(rule.ListenPort)))
 		if err != nil {
 			failures = append(failures, err)
 			continue

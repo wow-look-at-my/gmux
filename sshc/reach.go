@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/internal/names"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 )
@@ -29,10 +30,7 @@ func reach(ctx context.Context, conf *sshconf.Config, o Options, through *Conn) 
 		}
 		return proxied(conf, o)
 	}
-	dialer := &net.Dialer{KeepAlive: -1}
-	if conf.Yes("tcpkeepalive") {
-		dialer.KeepAlive = 0
-	}
+	dialer := forward.HostDialer(conf)
 	mark, err := marks(conf)
 	if err != nil {
 		return nil, failed(Program, "IPQoS: %w", err)

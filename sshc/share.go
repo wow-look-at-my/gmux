@@ -25,7 +25,7 @@ func (s *signIn) quiet() bool {
 
 // warnWeak tells the user of a key exchange that a quantum computer could open later.
 func (s *signIn) warnWeak(kex string) {
-	if s.quiet() || !s.conf.Yes("warnweakcrypto") || strings.Contains(kex, "mlkem") || strings.Contains(kex, "sntrup") {
+	if s.quiet() || !s.conf.Yes("warnweakcrypto") || s.conf.Set("kexalgorithms") || strings.Contains(kex, "mlkem") || strings.Contains(kex, "sntrup") {
 		return
 	}
 	s.tell("** WARNING: connection is not using a post-quantum key exchange algorithm.\n" +

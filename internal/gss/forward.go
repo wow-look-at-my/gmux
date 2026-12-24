@@ -1,4 +1,4 @@
-// forward.go holds credMessage.
+// forward.go forwards a ticket to the service.
 
 package gss
 
@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"reflect"
+	"slices"
 	"time"
 
 	"github.com/jcmturner/gofork/encoding/asn1"
@@ -20,33 +22,53 @@ import (
 	"github.com/jcmturner/gokrb5/v8/types"
 )
 
-// The KRB-CRED of RFC 4120. gokrb5 reads this message and cannot write it.
-type (
-	credMessage struct {
-		PVNO    int                 `asn1:"explicit,tag:0"`
-		MsgType int                 `asn1:"explicit,tag:1"`
-		Tickets asn1.RawValue       `asn1:"explicit,tag:2"`
-		EncPart types.EncryptedData `asn1:"explicit,tag:3"`
-	}
-	credPart struct {
-		TicketInfo []credInfo `asn1:"explicit,tag:0"`
-		Nonce      int        `asn1:"optional,explicit,tag:1"`
-		Timestamp  time.Time  `asn1:"generalized,optional,explicit,tag:2"`
-		Usec       int        `asn1:"optional,explicit,tag:3"`
-	}
-	credInfo struct {
-		Key       types.EncryptionKey `asn1:"explicit,tag:0"`
-		PRealm    string              `asn1:"generalstring,optional,explicit,tag:1"`
-		PName     types.PrincipalName `asn1:"optional,explicit,tag:2"`
-		Flags     asn1.BitString      `asn1:"optional,explicit,tag:3"`
-		AuthTime  time.Time           `asn1:"generalized,optional,explicit,tag:4"`
-		StartTime time.Time           `asn1:"generalized,optional,explicit,tag:5"`
-		EndTime   time.Time           `asn1:"generalized,optional,explicit,tag:6"`
-		RenewTill time.Time           `asn1:"generalized,optional,explicit,tag:7"`
-		SRealm    string              `asn1:"generalstring,optional,explicit,tag:8"`
-		SName     types.PrincipalName `asn1:"optional,explicit,tag:9"`
-	}
+// The encrypted part of a KRB-CRED, RFC 4120, is the one of gokrb5 but for the realm of the service. gokrb5 writes that
+// realm as another kind of string than the RFC has.
+var (
+	credInfo = retyped[messages.KrbCredInfo]("SRealm", func(f *reflect.StructField) {
+		f.Tag = `asn1:"generalstring,optional,explicit,tag:8"`
+	})
+	credPart = retyped[messages.EncKrbCredPart]("TicketInfo", func(f *reflect.StructField) {
+		f.Type = reflect.SliceOf(credInfo)
+	})
 )
+
+// retyped is a struct type with one field changed.
+func retyped[T any](name string, change func(*reflect.StructField)) reflect.Type {
+	fields := reflect.VisibleFields(reflect.TypeFor[T]())
+	change(&fields[slices.IndexFunc(fields, func(f reflect.StructField) bool { return f.Name == name })])
+	return reflect.StructOf(fields)
+}
+
+func marshalCredPart(part messages.EncKrbCredPart) ([]byte, error) {
+	from, to := reflect.ValueOf(part), reflect.New(credPart).Elem()
+	for i := range from.NumField() {
+		if from.Type().Field(i).Name != "TicketInfo" {
+			to.Field(i).Set(from.Field(i))
+		}
+	}
+	infos := to.FieldByName("TicketInfo")
+	for _, info := range part.TicketInfo {
+		infos.Set(reflect.Append(infos, reflect.ValueOf(info).Convert(credInfo)))
+	}
+	return asn1.Marshal(to.Interface())
+}
+
+func marshalFields(fields ...any) ([]byte, error) {
+	var body []byte
+	for tag, field := range fields {
+		value, err := asn1.Marshal(field)
+		if err != nil {
+			return nil, err
+		}
+		tagged, err := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: tag, IsCompound: true, Bytes: value})
+		if err != nil {
+			return nil, err
+		}
+		body = append(body, tagged...)
+	}
+	return asn1.Marshal(asn1.RawValue{Tag: asn1.TagSequence, IsCompound: true, Bytes: body})
+}
 
 // forwardMessage gets a forwarded ticket-granting ticket and seals it for the service that the other ticket is for.
 func (c *Client) forwardMessage(ctx context.Context, from *cache, service *credential) ([]byte, error) {
@@ -76,8 +98,8 @@ func sealTicket(ticket *credential, key types.EncryptionKey, now time.Time) ([]b
 	if err != nil {
 		return nil, err
 	}
-	part, err := asn1.Marshal(credPart{
-		TicketInfo: []credInfo{{
+	part, err := marshalCredPart(messages.EncKrbCredPart{
+		TicketInfo: []messages.KrbCredInfo{{
 			Key:       ticket.key,
 			PRealm:    ticket.client.realm,
 			PName:     ticket.client.name,
@@ -89,7 +111,7 @@ func sealTicket(ticket *credential, key types.EncryptionKey, now time.Time) ([]b
 			SRealm:    ticket.server.realm,
 			SName:     ticket.server.name,
 		}},
-		Nonce:     nonce,
+		Nouce:     nonce,
 		Timestamp: now.UTC().Truncate(time.Second),
 		Usec:      now.Nanosecond() / 1000,
 	})
@@ -105,13 +127,7 @@ func sealTicket(ticket *credential, key types.EncryptionKey, now time.Time) ([]b
 	if err != nil {
 		return nil, err
 	}
-	tickets.Tag = 2
-	message, err := asn1.Marshal(credMessage{
-		PVNO:    iana.PVNO,
-		MsgType: msgtype.KRB_CRED,
-		Tickets: tickets,
-		EncPart: sealed,
-	})
+	message, err := marshalFields(iana.PVNO, msgtype.KRB_CRED, asn1.RawValue{FullBytes: tickets.Bytes}, sealed)
 	if err != nil {
 		return nil, err
 	}

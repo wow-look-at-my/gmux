@@ -20,7 +20,7 @@ var values = func() map[string]set.Set[string] {
 		gssapiauthentication gssapidelegatecredentials gssapikeyexchange gssapirenewalforcesrekey gssapitrustdns
 		hashknownhosts hostbasedauthentication identitiesonly kbdinteractiveauthentication
 		nohostauthenticationforlocalhost passwordauthentication permitlocalcommand proxyusefdpass stdinnull
-		streamlocalbindunlink tcpkeepalive usekeychain visualhostkey warnweakcrypto`: "yes no true false",
+		streamlocalbindunlink usekeychain visualhostkey`: "yes no true false",
 		"addressfamily":         "any inet inet6",
 		"canonicalizehostname":  "yes no true false always",
 		"controlmaster":         "yes no true false auto ask autoask",
@@ -29,9 +29,11 @@ var values = func() map[string]set.Set[string] {
 		"requesttty":            "yes no true false force auto",
 		"sessiontype":           "none subsystem default",
 		"stricthostkeychecking": "yes no true false ask off accept-new",
+		"tcpkeepalive":          "yes no true false transport all",
 		"tunnel":                "yes no true false ethernet point-to-point",
 		"updatehostkeys":        "yes no true false ask",
 		"verifyhostkeydns":      "yes no true false ask",
+		"warnweakcrypto":        "yes no true false no-pq-kex",
 	} {
 		for _, name := range strings.Fields(names) {
 			table[name] = set.Of(strings.Fields(words)...)

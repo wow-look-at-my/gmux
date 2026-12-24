@@ -147,7 +147,7 @@ func settle(work func()) {
 
 // dial connects to a target on this side. ConnectTimeout is for the host alone, as in ssh.
 func (f *Forwards) dial(host string, port int) (net.Conn, error) {
-	return names.Dial(f.ctx, &net.Dialer{}, f.conf.Network(), host, strconv.Itoa(port))
+	return names.Dial(f.ctx, socketDialer(f.conf), f.conf.Network(), host, strconv.Itoa(port))
 }
 
 // origin is where a connection comes from. A socket with no address gets the
