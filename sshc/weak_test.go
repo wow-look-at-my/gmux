@@ -1,6 +1,8 @@
 package sshc
 
 import (
+	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,7 +11,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 )
 
-// notes keeps what the console shows. Nobody types on it.
+// notes keeps what a console shows. It has nobody to answer.
 type notes struct{ text []byte }
 
 func (n *notes) Write(b []byte) (int, error) {
@@ -17,7 +19,9 @@ func (n *notes) Write(b []byte) (int, error) {
 	return len(b), nil
 }
 
-func (n *notes) Read([]byte) (int, error) { select {} }
+func (n *notes) Ask(context.Context, string, bool) (string, error) {
+	return "", errors.New("nobody is here")
+}
 
 func TestAKeyExchangeThatIsWeakIsToldOnlyWhereTheConfigWantsIt(t *testing.T) {
 	sshd := sshtest.Start(t, "KexAlgorithms curve25519-sha256")
