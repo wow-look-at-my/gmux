@@ -40,8 +40,9 @@ type Host struct {
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
-	// proxied is set for a host the user's ssh config reaches through another host. The manager sets it.
+	// proxied is what ssh said last of a host its config reaches through another host. probe asks ssh again.
 	proxied bool
+	probe   func() bool
 	// unasked is set for a look nobody asked for. Such a look signs in with no key that waits for a touch.
 	unasked bool
 	// gate is the gate of the host's ssh destination, for a one-shot command. The manager sets it.
@@ -60,7 +61,7 @@ func (h Host) Transport() link.Transport {
 	if dest == "" {
 		dest = h.Name
 	}
-	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Proxied: h.proxied}
+	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Proxied: h.proxied, Probe: h.probe}
 	if h.Gmux {
 		// The gmux there compresses the stream itself, so ssh must not compress it a second time.
 		t.Options = []string{"-o", "Compression=no"}

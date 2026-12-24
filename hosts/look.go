@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"os/exec"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -39,19 +40,18 @@ func (m *Manager) mastered(cfg Host) Host {
 		return cfg
 	}
 	key := cfg.masterKey()
+	plain := cfg.Transport()
 	m.gateMu.Lock()
-	proxied, known := m.owned[key]
-	m.gateMu.Unlock()
-	if known {
-		cfg.proxied = proxied
-		return cfg
+	last, known := m.owned[key]
+	if !known {
+		m.owned[key] = proxyAnswer{}
 	}
-	cfg.proxied = sshProxied(cfg.Transport())
-	m.gateMu.Lock()
-	m.owned[key] = cfg.proxied
 	m.gateMu.Unlock()
-	if cfg.proxied {
-		m.o.Logf("%s: ssh reaches it through another host, so gmux sets no limit on the time a connect takes", cfg.Name)
+	// The caller can hold the locks of the multiplexer, so ssh is asked later, by the try that connects.
+	cfg.proxied = last.proxied
+	cfg.probe = func() bool { return m.proxiedNow(cfg.Name, key, plain) }
+	if known {
+		return cfg
 	}
 	if err := checkMasterSocket(m.o.ControlDir, key); err != nil {
 		m.o.Logf("%s: gmux keeps no control master, and each connection signs in for itself: %v", cfg.Name, err)
@@ -59,12 +59,44 @@ func (m *Manager) mastered(cfg Host) Host {
 	return cfg
 }
 
-// proxyWait bounds the question to ssh of how it reaches a host.
-const proxyWait = 5 * time.Second
+// proxyAnswer is what ssh said last of how it reaches a host, and when. The zero value is no answer yet.
+type proxyAnswer struct {
+	proxied bool
+	at      time.Time
+}
+
+const (
+	// proxyWait bounds the question to ssh of how it reaches a host.
+	proxyWait = 5 * time.Second
+	// proxyFresh is how long an answer stands. An ssh config can pick a jump host by the network of the moment.
+	proxyFresh = 10 * time.Second
+)
+
+// proxiedNow reports whether ssh reaches a host through another host now. It asks ssh when the last answer is
+// old, and keeps the last answer when ssh gives none. It runs a program, so its caller holds no lock.
+func (m *Manager) proxiedNow(name, key string, t link.Transport) bool {
+	m.gateMu.Lock()
+	last := m.owned[key]
+	m.gateMu.Unlock()
+	if !last.at.IsZero() && time.Since(last.at) < proxyFresh {
+		return last.proxied
+	}
+	proxied, ok := sshProxied(t)
+	if !ok {
+		return last.proxied
+	}
+	m.gateMu.Lock()
+	m.owned[key] = proxyAnswer{proxied: proxied, at: time.Now()}
+	m.gateMu.Unlock()
+	if proxied && !last.proxied {
+		m.o.Logf("%s: ssh reaches it through another host, so a connect gets %d seconds", name, link.ProxyWait)
+	}
+	return proxied
+}
 
 // sshProxied reports whether the user's ssh config reaches a host through a jump host or a proxy command. ssh
-// answers from its config and connects nowhere. An ssh that gives no answer says no.
-func sshProxied(t link.Transport) bool {
+// answers from its config and connects nowhere. ok is false for an ssh that gives no answer.
+func sshProxied(t link.Transport) (proxied, ok bool) {
 	argv := []string{"ssh"}
 	if len(t.SSH) > 0 {
 		argv = append([]string(nil), t.SSH...)
@@ -75,18 +107,18 @@ func sshProxied(t link.Transport) bool {
 	cmd.WaitDelay = time.Second
 	out, err := pty.Output(cmd)
 	if err != nil {
-		return false
+		return false, false
 	}
 	for _, line := range strings.Split(string(out), "\n") {
 		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
 		switch strings.ToLower(name) {
 		case "proxyjump", "proxycommand":
 			if value = strings.TrimSpace(value); value != "" && !strings.EqualFold(value, "none") {
-				return true
+				return true, true
 			}
 		}
 	}
-	return false
+	return false, true
 }
 
 // look runs one command on a host, and waits at most wait for it.
@@ -260,7 +292,8 @@ func (m *Manager) heldElsewhere(h *host, key string) bool {
 	m.mu.Unlock()
 	for _, other := range others {
 		other.mu.Lock()
-		held := false
+		// A program that is to end under the other name is that keeper's too.
+		held := slices.Contains(other.kills, key)
 		for _, r := range other.remotes {
 			held = held || r.key == key
 		}
@@ -355,17 +388,20 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	}
 	var out string
 	var failed *link.OnceError
+	// A keeper for a tmux the user named takes back only what is in the session with the mark of this server.
+	marked := ""
 	if cfg.auto() {
 		out, failed = once(cfg, sessionsWait, autoWindows(m.o.Owner))
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+tagOption+"}")
+		marked = m.o.Owner + " "
+		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+keeperMark+"} #{"+tagOption+"}")
 	}
 	// A tmux with no server holds no window. The line still listed the rest.
 	if failed != nil && !noServer(failed.Stderr) {
 		return false, lookError(cfg.Name, failed)
 	}
 	for _, tag := range strings.Split(out, "\n") {
-		if strings.HasPrefix(tag, m.o.Owner+"/") {
+		if strings.HasPrefix(tag, marked+m.o.Owner+"/") {
 			return true, nil
 		}
 	}

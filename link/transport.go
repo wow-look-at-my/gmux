@@ -28,6 +28,16 @@ type Transport struct {
 	Persist time.Duration
 	// Proxied says the user's ssh config reaches the host through a jump host or a proxy command.
 	Proxied bool
+	// Probe asks ssh how it reaches the host now. It can take seconds: only a try that holds no lock calls it.
+	Probe func() bool
+}
+
+// resolved is the transport with what Probe says now. A transport with no Probe is as it was.
+func (t Transport) resolved() Transport {
+	if t.Kind == "ssh" && t.Probe != nil {
+		t.Proxied = t.Probe()
+	}
+	return t
 }
 
 // Ready makes the directory of the master's socket. A cleaner of temporary files can take it while the server runs.
@@ -40,6 +50,8 @@ func (t Transport) Ready() {
 const (
 	// ConnectWait is how long ssh may take to reach a host, in seconds.
 	ConnectWait = 5
+	// ProxyWait is how long ssh may take to reach a host behind a jump host, in seconds.
+	ProxyWait = 120
 	// AliveEvery and AliveMisses make ssh end a connection whose host stopped answering. ssh asks the host every. AliveEvery seconds.
 	AliveEvery, AliveMisses = 1, 2
 )
@@ -87,12 +99,12 @@ func (t Transport) Riding() Transport {
 }
 
 // private keeps a connection of gmux apart from the user's own, and bounds how long it takes to reach the host.
-// ssh counts the sign-in at a jump host as part of that, so a host behind one gets no bound.
 func (t Transport) private() []string {
+	wait := ConnectWait
 	if t.Proxied {
-		return []string{"-o", "ClearAllForwardings=yes"}
+		wait = ProxyWait
 	}
-	return []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(ConnectWait)}
+	return []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(wait)}
 }
 
 // alive makes ssh end a connection whose host stopped answering.

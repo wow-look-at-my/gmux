@@ -71,7 +71,9 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - A connection whose host sends nothing for `beatLimit` ends. Its link starts again after `link.DefaultRetry`. ssh ends a connection of gmux whose host stops answering (`link.AliveEvery`). A host gets one sign-in that fails in each interval, however many links wait (`link.Paced`).
 - The time of a connection is the time since the process started (`sinceStart`), which a sleep or a new wall clock does not move. A mirror on a channel hears with the connection that carries it (`host.lastHeard`).
 - A program with a connection of its own ends only with that connection. A keeper that goes silent ends none (`raw.lost`).
-- A host that the user's ssh config reaches through a jump host or a proxy command gets no `ConnectTimeout` of gmux's (`sshProxied`, `link.Transport.Proxied`). Ssh counts the sign-in at the jump host as part of the connect.
+- A host that the user's ssh config reaches through a jump host or a proxy command gets the longer `link.ProxyWait`. For its connect (`sshProxied`, `link.Transport.Proxied`). ssh counts the sign-in at the jump host as part of the connect.
+- Only a try that connects asks ssh how it reaches a host (`link.Transport.Probe`, `Manager.proxiedNow`). `Manager.mastered` runs no program: its caller can hold the locks of the multiplexer. An answer stands for `proxyFresh`.
+- The keeper looks for the session of each program a pane holds, and of each one that is to end (`host.startedKeys`).
 - Each try makes the directory of the master's socket (`link.Transport.Ready`).
 - `gmux server control` brings a server of an older release up to its own, with every session kept (`renew` in `cli/server_control.go`). The line of a host runs the newest gmux that the host has (`gmuxBin`). gmux copies no program to a host.
 - The bars never give a click to a pane's program. The menu of the group row (`Client.mainMenu`) has the pane's menu under its "Pane" line, for a program that takes the pointer.

@@ -79,7 +79,7 @@ type Manager struct {
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
 	// owned holds the master key of each ssh host that was looked at, with whether the user's ssh config reaches it through a proxy.
-	owned map[string]bool
+	owned map[string]proxyAnswer
 
 	// follow is the hosts whose sessions show with nobody asking.
 	follow follower
@@ -105,7 +105,7 @@ func New(o Options) *Manager {
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
-	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]bool{}}
+	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]proxyAnswer{}}
 }
 
 // gate is the gate the links to one ssh destination share, so that one of them signs in at a time. A keeper and a

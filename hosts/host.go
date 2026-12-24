@@ -198,8 +198,9 @@ func (m *Manager) lone(h *host) bool {
 func (h *host) startedKeys() []string {
 	h.mu.Lock()
 	remotes := append([]*remote(nil), h.remotes...)
+	// A program that is to end is found where it runs, as one a pane holds is.
+	keys := append([]string(nil), h.kills...)
 	h.mu.Unlock()
-	var keys []string
 	for _, r := range remotes {
 		r.mu.Lock()
 		if r.started && r.key != "" {

@@ -14,6 +14,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/link"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/pty"
+	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
 func TestAKeeperThatGoesSilentEndsNoProgramWithAConnectionOfItsOwn(t *testing.T) {
@@ -47,23 +48,43 @@ func TestAHostBehindAJumpHostIsKnownFromTheUsersConfig(t *testing.T) {
 			"Host piped\n  HostName 127.0.0.1\n  ProxyCommand cat\nHost plain\n  HostName 127.0.0.1\n  ProxyJump none\n"), 0o600))
 	ssh := []string{"ssh", "-F", config}
 	for name, want := range map[string]bool{"near": false, "far": true, "piped": true, "plain": false} {
-		assert.Equal(t, want, sshProxied(link.Transport{Kind: "ssh", Dest: name, SSH: ssh}), name)
+		proxied, ok := sshProxied(link.Transport{Kind: "ssh", Dest: name, SSH: ssh})
+		assert.True(t, ok, name)
+		assert.Equal(t, want, proxied, name)
 	}
-	assert.False(t, sshProxied(link.Transport{Kind: "ssh", Dest: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}}),
-		"an ssh that gives no answer says nothing of a proxy")
+	_, ok := sshProxied(link.Transport{Kind: "ssh", Dest: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}})
+	assert.False(t, ok, "an ssh that gives no answer says nothing of a proxy")
 
 	// A socket path has a small limit, so the directory is short.
 	control, err := os.MkdirTemp("", "gm")
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(control) })
 	m := New(Options{ControlDir: control})
-	far := strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
-	assert.NotContains(t, far, "ConnectTimeout", "the sign-in at the jump host can wait for a person")
-	assert.Contains(t, far, "ControlMaster=auto")
-	near := strings.Join(m.mastered(Host{Name: "near", SSH: ssh}).Transport().Command([]string{"true"}), " ")
-	assert.Contains(t, near, "ConnectTimeout=5")
-	again := strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
-	assert.Equal(t, far, again, "the second look at a host knows what the first learned")
+	// The host of a link is made under the locks of the multiplexer, so nothing asks ssh then.
+	first := m.mastered(Host{Name: "far", SSH: ssh}).Transport()
+	assert.False(t, first.Proxied, "ssh was asked while the host was made")
+	require.NotNil(t, first.Probe)
+	assert.Contains(t, strings.Join(first.Command([]string{"true"}), " "), "ControlMaster=auto")
+	// The try that connects asks.
+	assert.True(t, first.Probe(), "the sign-in at the jump host can wait for a person")
+	assert.True(t, m.mastered(Host{Name: "far", SSH: ssh}).Transport().Proxied, "the next host of that name starts from the last answer")
+	near := m.mastered(Host{Name: "near", SSH: ssh}).Transport()
+	assert.False(t, near.Probe())
+
+	// The answer is not for good: the config can change, or pick a jump host by the network of the moment.
+	require.NoError(t, os.WriteFile(config, []byte("Host far\n  HostName 127.0.0.1\n"), 0o600))
+	assert.True(t, first.Probe(), "an answer stands for a short time, so a link that tries every second does not ask every second")
+	m.gateMu.Lock()
+	for key, answer := range m.owned {
+		answer.at = answer.at.Add(-2 * proxyFresh)
+		m.owned[key] = answer
+	}
+	m.gateMu.Unlock()
+	assert.False(t, first.Probe(), "ssh is asked again once the answer is old")
+
+	// An ssh that gives no answer leaves the last one.
+	broken := m.mastered(Host{Name: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}}).Transport()
+	assert.False(t, broken.Probe())
 }
 
 func TestTwoNamesOfOneMachineDoNotTakeEachOtherOffTheirSession(t *testing.T) {
@@ -230,6 +251,51 @@ func TestAViewWhoseClientAnotherProgramMovedShowsItsOwnSessionAgain(t *testing.T
 		assert.Equal(t, []string{"work"}, mirrorsOf(m, "t"), "the view is still the one of its session, and no other")
 		shows(t, m.View(s).Panes[0].Pane, "left-pane")
 		assert.Equal(t, before, standing(srv))
+	})
+}
+
+func TestAProgramThatIsToEndIsFoundWhereItRuns(t *testing.T) {
+	h := &host{kills: []string{"gone1"}}
+	h.remotes = []*remote{{key: "held1", started: true}, {key: "new1"}}
+	assert.ElementsMatch(t, []string{"gone1", "held1"}, h.startedKeys(),
+		"the keeper looks for the session of a program a pane holds, and of one that is to end there")
+
+	// Under another name of the machine, that program is no orphan either.
+	m := &Manager{hosts: map[string]*host{"a": h}}
+	assert.True(t, m.heldElsewhere(&host{}, "gone1"))
+	assert.True(t, m.heldElsewhere(&host{}, "held1"))
+	assert.False(t, m.heldElsewhere(h, "held1"), "its own keeper holds it here, and not elsewhere")
+	assert.False(t, m.heldElsewhere(&host{}, "other"))
+}
+
+func TestAConnectionThatEndedSaysNothingOfASession(t *testing.T) {
+	assert.True(t, unanswered(tmuxctl.Result{Lines: []string{tmuxctl.ErrClosed.Error()}, Err: true}),
+		"no word of tmux's came, so the view of the session stays and its link tries again")
+	assert.False(t, unanswered(tmuxctl.Result{Lines: []string{"can't find session: $3"}, Err: true}))
+	assert.False(t, unanswered(tmuxctl.Result{}))
+}
+
+func TestAConnectStartsAKeeperOnlyForWhatAKeeperTakesBack(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		// A window of this server that no pane holds is in a session of the user's. A view shows it there.
+		srv.Must("new-session", "-d", "-s", "work", "-n", "ours", "sh -c 'exec cat'")
+		srv.Must("set-option", "-w", "-t", "work:ours", "@gmux", "one/abcdef012345")
+		manager := newManager(t, srv, "one", 0)
+		cfg := Host{Name: "t", Kind: "local", Tmux: srv.Tmux()}
+		holds, err := manager.holdsOurs(cfg)
+		require.NoError(t, err)
+		assert.False(t, holds, "a keeper would find nothing to take back there, and make a session for nothing")
+
+		// The same window in the session with the mark of this server is one its keeper takes back.
+		srv.Must("set-option", "-t", "work", "@gmux_keeper", "one")
+		holds, err = manager.holdsOurs(cfg)
+		require.NoError(t, err)
+		assert.True(t, holds)
+		srv.Must("set-option", "-t", "work", "@gmux_keeper", "two")
+		holds, err = manager.holdsOurs(cfg)
+		require.NoError(t, err)
+		assert.False(t, holds, "the session of another server is not this server's")
 	})
 }
 

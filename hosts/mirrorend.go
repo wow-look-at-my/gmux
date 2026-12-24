@@ -71,7 +71,7 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 		return
 	}
 	_ = c.Send(func(r []tmuxctl.Result) {
-		if !r[0].Err {
+		if !r[0].Err || unanswered(r[0]) {
 			return
 		}
 		h.mu.Lock()
@@ -80,6 +80,9 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 		h.fail(c, errMirrorDone)
 	}, tmuxctl.Cmd{"has-session", "-t", session})
 }
+
+// unanswered reports an answer that is no word of tmux's: the connection ended before tmux gave one.
+func unanswered(r tmuxctl.Result) bool { return r.Err && r.Error() == tmuxctl.ErrClosed.Error() }
 
 // errMoved ends the connection of a mirror whose client shows another session. The link attaches to its own again.
 var errMoved = errors.New("tmux moved the client to another session")
@@ -91,6 +94,9 @@ func (h *host) movedAway(c *tmuxctl.Client) {
 	_ = c.Send(func(r []tmuxctl.Result) {
 		if !r[0].Err {
 			h.fail(c, errMoved)
+			return
+		}
+		if unanswered(r[0]) {
 			return
 		}
 		h.mu.Lock()

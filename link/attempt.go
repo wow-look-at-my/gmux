@@ -95,6 +95,8 @@ func (a *attempt) connect() (Failure, string) {
 	}
 	// A ride that does not come up is followed by a try with a turn and a sign-in of its own.
 	l.walks.Store(rides)
+	// This goroutine holds no lock, so it can ask ssh how it reaches the host.
+	transport = transport.resolved()
 	transport.Ready()
 	argv := transport.Command(l.o.Driver.Command())
 	if len(argv) == 0 {
