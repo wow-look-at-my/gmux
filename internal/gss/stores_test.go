@@ -24,7 +24,11 @@ type fakeKCM struct {
 
 // listen serves on a socket and gives the krb5.conf line that names it.
 func (k *fakeKCM) listen(t *testing.T) string {
-	path := filepath.Join(t.TempDir(), "kcm")
+	// The path of a socket has a small limit, so the directory is short.
+	dir, err := os.MkdirTemp("", "kcm")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(dir) })
+	path := filepath.Join(dir, "s")
 	listener, err := net.Listen("unix", path)
 	require.NoError(t, err)
 	t.Cleanup(func() { listener.Close() })

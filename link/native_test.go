@@ -93,6 +93,36 @@ func TestOneConnectionHoldsThePortsOfTheConfig(t *testing.T) {
 	require.Eventually(t, func() bool { return !n.Live() }, wait, tick)
 }
 
+func TestAResizeWaitsForNoHost(t *testing.T) {
+	sshd := sshtest.Start(t)
+	up, start := filepath.Join(sshd.Dir, "up"), filepath.Join(sshd.Dir, "start")
+	// The host falls silent between the sign-in and the start of the program.
+	hold := "LocalCommand touch " + up + "; while [ ! -e " + start + " ]; do sleep 0.02; done"
+	n := ownSSH(t, sshd.Config("PermitLocalCommand yes", hold), time.Minute).Native
+	p, ctx := NewProgram("xterm-color", 70, 20, func([]byte) {})
+	over := make(chan error, 1)
+	go func() {
+		_, err := p.Run(ctx, n, []string{"cat"})
+		over <- err
+	}()
+	require.Eventually(t, func() bool { _, err := os.Stat(up); return err == nil }, wait, tick)
+	sshd.Freeze()
+	require.NoError(t, os.WriteFile(start, nil, 0o600))
+	require.Eventually(t, func() bool { p.mu.Lock(); defer p.mu.Unlock(); return p.runs }, wait, tick)
+	done := make(chan struct{})
+	go func() {
+		_ = p.Resize(91, 33)
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(wait):
+		t.Fatal("a silent host holds a resize, and the locks of its caller")
+	}
+	p.Close()
+	assert.Error(t, <-over)
+}
+
 func TestCtrlCEndsASignInOfGmuxsOwnSSH(t *testing.T) {
 	sshd := sshtest.Start(t)
 	t.Setenv("SSH_AUTH_SOCK", "")
@@ -184,7 +214,7 @@ func TestAProgramOnAConnectionOfItsOwnAsksInItsPane(t *testing.T) {
 	}
 	over := make(chan result, 1)
 	go func() {
-		status, err := p.Run(ctx, n, []string{"sh", "-c", `stty -echo; read a; echo "$TERM got-$a"; read b; stty size; exit 7`})
+		status, err := p.Run(ctx, n, []string{"sh", "-c", `stty -echo; read a; echo "$TERM got-$a"; read b; while [ "$(stty size)" = "20 70" ]; do sleep 0.02; done; stty size; exit 7`})
 		over <- result{status, err}
 	}()
 	s.has(t, "Enter passphrase")

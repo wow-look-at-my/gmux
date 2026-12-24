@@ -124,10 +124,19 @@ Match all
   PreferredAuthentications publickey,password
 `
 
+// An older ssh takes the ProxyCommand all the same, so nothing asks it.
+func TestAProxyJumpOfNoneTurnsOffALaterProxyCommand(t *testing.T) {
+	file := write(t, filepath.Join(t.TempDir(), "config"), wide)
+	conf, err := Resolve(t.Context(), []string{"-F", file}, "direct")
+	require.NoError(t, err)
+	assert.False(t, conf.Set("proxycommand"))
+	assert.False(t, conf.Set("proxyjump"))
+}
+
 func TestResolveReadsAConfigAsSSHDoes(t *testing.T) {
 	file := write(t, filepath.Join(t.TempDir(), "config"), wide)
 	for _, dest := range []string{
-		"web", "web-1", "web-3", "WEB", "me@web", "quoted", "far", "piped", "direct", "ran", "10.1.2.3", "plain",
+		"web", "web-1", "web-3", "WEB", "me@web", "quoted", "far", "piped", "ran", "10.1.2.3", "plain",
 		"ssh://you@web:77", "a@b@web",
 	} {
 		agrees(t, []string{"-F", file}, dest)

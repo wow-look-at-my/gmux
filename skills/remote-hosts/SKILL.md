@@ -68,7 +68,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - `internal/forward` opens X11, the ports and the tunnel of the config. Ports and the tunnel open only for a host with `Forwards`, on one connection of the host. A tunnel on a Mac fails: the Go fork refuses the calls that make one.
 - `sshc/keywords_test.go` fails for a setting that is read and not used. A setting with no use here has its reason in that file.
 - The rules of `check_host_key` in OpenSSH check the key of a host (`sshc/hostkey.go`). `internal/hostfile` reads and changes the `known_hosts` files, `internal/krl` reads the file of `RevokedHostKeys`, and `internal/names` asks the DNS for `VerifyHostKeyDNS`. A host key that is not the known one, which `StrictHostKeyChecking no` takes all the same, turns off passwords, the agent and the forwards.
-- A connection on which nothing arrives for `aliveLimit` ends. One with no session closes after `masterPersist`.
+- A connection on which nothing arrives for `aliveLimit` ends. The same limit holds for each answer of the host in the sign-in. The time of a question to the user does not count. One with no session closes after `masterPersist`.
 
 ## The ssh program
 

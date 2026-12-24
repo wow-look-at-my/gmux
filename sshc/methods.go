@@ -88,12 +88,12 @@ func (s *signIn) method(way string, tries int) wire.AuthMethod {
 		}
 		return wire.PublicKeysCallback(s.signers)
 	case "keyboard-interactive":
-		if s.asks() && !s.unsafe && s.conf.Yes("kbdinteractiveauthentication") {
+		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("kbdinteractiveauthentication") {
 			devices := s.conf.Value("kbdinteractivedevices")
 			return wire.RetryableAuthMethod(wire.KeyboardInteractiveDevices(s.challenge, devices), tries)
 		}
 	case "password":
-		if s.asks() && !s.unsafe && s.conf.Yes("passwordauthentication") {
+		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("passwordauthentication") {
 			return wire.RetryableAuthMethod(wire.PasswordCallback(s.password), tries)
 		}
 	}
