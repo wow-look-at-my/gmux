@@ -36,6 +36,10 @@ func (m *Mux) Detach(s *Session, client int) {
 	defer m.mu.Unlock()
 	delete(s.sizes, client)
 	s.watched.Store(len(s.sizes) > 0)
+	if s.mirror != nil && len(s.sizes) == 0 {
+		// The host may give the session another size, or the link another client, while nobody looks here.
+		s.mirror.sized = false
+	}
 	m.fit(s)
 }
 

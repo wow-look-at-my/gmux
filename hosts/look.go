@@ -7,7 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
+	"os/exec"
 	"regexp"
 	"strings"
 	"time"
@@ -39,20 +39,53 @@ func (m *Manager) mastered(cfg Host) Host {
 	}
 	key := cfg.masterKey()
 	m.gateMu.Lock()
-	known := m.owned[key]
-	m.owned[key] = true
+	proxied, known := m.owned[key]
 	m.gateMu.Unlock()
 	if known {
+		cfg.proxied = proxied
 		return cfg
+	}
+	cfg.proxied = sshProxied(cfg.Transport())
+	m.gateMu.Lock()
+	m.owned[key] = cfg.proxied
+	m.gateMu.Unlock()
+	if cfg.proxied {
+		m.o.Logf("%s: ssh reaches it through another host, so gmux sets no limit on the time a connect takes", cfg.Name)
 	}
 	if err := checkMasterSocket(m.o.ControlDir, key); err != nil {
 		m.o.Logf("%s: gmux keeps no control master, and each connection signs in for itself: %v", cfg.Name, err)
-		return cfg
-	}
-	if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
-		m.o.Logf("%s: gmux keeps no control master: %v", cfg.Name, err)
 	}
 	return cfg
+}
+
+// proxyWait bounds the question to ssh of how it reaches a host.
+const proxyWait = 5 * time.Second
+
+// sshProxied reports whether the user's ssh config reaches a host through a jump host or a proxy command. ssh
+// answers from its config and connects nowhere. An ssh that gives no answer says no.
+func sshProxied(t link.Transport) bool {
+	argv := []string{"ssh"}
+	if len(t.SSH) > 0 {
+		argv = append([]string(nil), t.SSH...)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), proxyWait)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, argv[0], append(argv[1:], "-G", t.Dest)...)
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
+	if err != nil {
+		return false
+	}
+	for _, line := range strings.Split(string(out), "\n") {
+		name, value, _ := strings.Cut(strings.TrimSpace(line), " ")
+		switch strings.ToLower(name) {
+		case "proxyjump", "proxycommand":
+			if value = strings.TrimSpace(value); value != "" && !strings.EqualFold(value, "none") {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // look runs one command on a host, and waits at most wait for it.

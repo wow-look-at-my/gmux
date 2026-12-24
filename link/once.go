@@ -65,6 +65,7 @@ func (t Transport) Once(ctx context.Context, remote []string, input string) (str
 	if t.Kind == "ssh" {
 		once.Options = append(append([]string(nil), t.Options...), "-o", "BatchMode=yes")
 	}
+	once.Ready()
 	argv := once.Command(remote)
 	if len(argv) == 0 {
 		return "", &OnceError{Failure: Unknown, Status: -1, Message: fmt.Sprintf("no command for the transport %q", t.Kind)}

@@ -115,9 +115,6 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 	h.mu.Unlock()
 	// A client with no size takes no part in how tmux sizes the windows.
 	cmds := h.clientFlags(h.m.o.pauseFlag())
-	if info, ok := t.mx.Info(t.session); ok && info.Attached > 0 {
-		cmds = append(cmds, tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(info.Cols) + "x" + strconv.Itoa(info.Rows)})
-	}
 	_ = c.Send(func(r []tmuxctl.Result) {
 		for _, result := range r {
 			if result.Err {
@@ -129,6 +126,10 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		h.ready = h.client == c
 		h.mu.Unlock()
 		h.poke()
+		// The connection takes a size from now on. A client that showed the session before this missed it.
+		if info, ok := t.mx.Info(t.session); ok && info.Attached > 0 {
+			_ = c.Send(nil, tmuxctl.Cmd{"refresh-client", "-C", strconv.Itoa(info.Cols) + "x" + strconv.Itoa(info.Rows)})
+		}
 		h.refreshStructure(c)
 		go h.beat(c, h.sessionID())
 	}, append(cmds, tmuxctl.Cmd{"display-message", "-p", "gmux"})...)
@@ -312,14 +313,11 @@ func (h *host) mirrorNote(name, rest string) bool {
 		h.renamed(rest)
 		return true
 	case "session-changed":
-		// tmux moved this client to another session: the one it showed ended. A client that attaches hears of
-		// its own session first, before it knows the id.
+		// tmux moved this client to another session. A client that attaches hears of its own session first,
+		// before it knows the id.
 		if id, _, _ := strings.Cut(rest, " "); h.movedFrom(id) {
-			h.mu.Lock()
-			h.mirror.exited = true
-			h.mu.Unlock()
 			if c := h.current(); c != nil {
-				h.fail(c, errMirrorDone)
+				h.movedAway(c)
 			}
 		}
 		return true

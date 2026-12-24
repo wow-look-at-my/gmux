@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -168,7 +169,9 @@ func (m *Mux) RenameMirror(s *Session, target string) {
 	}
 	old := s.mirror.Target
 	s.mirror.Target = target
-	if s.Name == old || strings.HasPrefix(s.Name, old+"-") {
+	// The name is the host's when it is the one, with or without the number that keeps sessions apart.
+	number, numbered := strings.CutPrefix(s.Name, old+"-")
+	if _, err := strconv.Atoi(number); s.Name == old || numbered && err == nil {
 		s.Name = ""
 		s.Name = m.freeName(target)
 	}
@@ -239,6 +242,8 @@ func (m *Mux) SetStructure(s *Session, st Structure) error {
 		p.backend.Release()
 	}
 	if ended {
+		// The host may still have the session, with no window that shows here. Its link goes with the session.
+		go s.mirror.Authority.Detach()
 		m.emit(Event{Kind: Ended, Session: s})
 	} else {
 		m.emit(Event{Kind: Changed, Session: s})

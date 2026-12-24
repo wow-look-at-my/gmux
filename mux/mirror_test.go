@@ -2,6 +2,8 @@ package mux
 
 import (
 	"fmt"
+	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -100,6 +102,54 @@ func twoPanes(key string, cols, rows int) MirrorWindow {
 			{X: left + 1, W: cols - left - 1, H: rows, ID: 7},
 		}},
 	}
+}
+
+// sizesSaid counts the sizes a mirror said to its host.
+func sizesSaid(a *tmuxSide) int {
+	n := 0
+	for _, said := range a.heard() {
+		if strings.HasPrefix(said, "size ") {
+			n++
+		}
+	}
+	return n
+}
+
+func TestAMirrorSaysItsSizeAgainToAClientThatComesBack(t *testing.T) {
+	m, s, auth, _ := newMirror(t)
+	m.Attach(s, 1, 80, 24)
+	require.Equal(t, 1, sizesSaid(auth))
+	m.Attach(s, 1, 80, 24)
+	assert.Equal(t, 1, sizesSaid(auth), "a client that stays says a size one time")
+	// The host can size the session, and the link can take a new client, while nobody looks here.
+	m.Detach(s, 1)
+	m.Attach(s, 1, 80, 24)
+	assert.Equal(t, 2, sizesSaid(auth), "a client that comes back says its size, changed or not")
+}
+
+func TestAMirrorWithNoWindowLeftLetsItsLinkGo(t *testing.T) {
+	m, s, auth, _ := newMirror(t)
+	require.NoError(t, m.SetStructure(s, Structure{Windows: []MirrorWindow{twoPanes("@0", 101, 30)}}))
+	// The host still has the session, with no window that shows here.
+	require.NoError(t, m.SetStructure(s, Structure{}))
+	_, alive := m.Info(s)
+	assert.False(t, alive)
+	require.Eventually(t, func() bool { return slices.Contains(auth.heard(), "detach") }, time.Second, 10*time.Millisecond,
+		"the session went and its link stayed: %q", auth.heard())
+}
+
+func TestAMirrorKeepsTheNameItsUserGaveThroughARenameOnTheHost(t *testing.T) {
+	m, s, _, _ := newMirror(t)
+	m.RenameMirror(s, "jobs")
+	info, _ := m.Info(s)
+	assert.Equal(t, "jobs", info.Name, "a name that is the host's follows the host")
+	assert.Equal(t, "jobs", info.Target)
+
+	require.NoError(t, m.RenameSession(s, "jobs-of-mine"))
+	m.RenameMirror(s, "later")
+	info, _ = m.Info(s)
+	assert.Equal(t, "jobs-of-mine", info.Name, "a name of the user's that starts like the host's is still the user's")
+	assert.Equal(t, "later", info.Target)
 }
 
 func TestAMirrorsInfoNamesItsHostAndItsSessionThere(t *testing.T) {

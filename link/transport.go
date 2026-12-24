@@ -3,6 +3,8 @@
 package link
 
 import (
+	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
@@ -24,6 +26,15 @@ type Transport struct {
 	Master string
 	// Persist is how long that master outlives its last connection.
 	Persist time.Duration
+	// Proxied says the user's ssh config reaches the host through a jump host or a proxy command.
+	Proxied bool
+}
+
+// Ready makes the directory of the master's socket. A cleaner of temporary files can take it while the server runs.
+func (t Transport) Ready() {
+	if t.Kind == "ssh" && t.Master != "" {
+		_ = os.MkdirAll(filepath.Dir(t.Master), 0o700)
+	}
 }
 
 const (
@@ -56,7 +67,7 @@ func (t Transport) Terminal(remote []string) []string {
 	if t.Kind != "ssh" {
 		return t.Command(remote)
 	}
-	argv := append(append(t.base(), private...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
+	argv := append(append(t.base(), t.private()...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
 	for _, word := range remote {
 		argv = append(argv, quote(word))
 	}
@@ -75,8 +86,14 @@ func (t Transport) Riding() Transport {
 	return t
 }
 
-// private keeps a connection of gmux apart from the user's own.
-var private = []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(ConnectWait)}
+// private keeps a connection of gmux apart from the user's own, and bounds how long it takes to reach the host.
+// ssh counts the sign-in at a jump host as part of that, so a host behind one gets no bound.
+func (t Transport) private() []string {
+	if t.Proxied {
+		return []string{"-o", "ClearAllForwardings=yes"}
+	}
+	return []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(ConnectWait)}
+}
 
 // alive makes ssh end a connection whose host stopped answering.
 var alive = []string{"-o", "ServerAliveInterval=" + strconv.Itoa(AliveEvery), "-o", "ServerAliveCountMax=" + strconv.Itoa(AliveMisses)}
@@ -93,7 +110,7 @@ func (t Transport) base() []string {
 // ssh is the ssh command with the options gmux adds. Every connection is gmux's own: it rides the master gmux
 // owns, or none. The control master of the user's ssh config carries nothing of gmux, and gmux sends it no command.
 func (t Transport) ssh() []string {
-	argv := append(append(t.base(), private...), alive...)
+	argv := append(append(t.base(), t.private()...), alive...)
 	if t.Master == "" {
 		return append(argv, "-o", "ControlPath=none")
 	}

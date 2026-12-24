@@ -219,6 +219,27 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 	}
 }
 
+func TestAHostBehindAJumpHostHasNoLimitOnItsConnect(t *testing.T) {
+	far := Transport{Kind: "ssh", Dest: "box", Proxied: true}
+	for _, argv := range [][]string{far.Command([]string{"true"}), far.Terminal([]string{"true"})} {
+		assert.NotContains(t, argv, "ConnectTimeout=5", "the sign-in at the jump host is part of the connect, and it can wait for a person")
+		assert.Contains(t, argv, "ClearAllForwardings=yes")
+	}
+	assert.Contains(t, far.Command([]string{"true"}), "ServerAliveInterval=1", "a connection that is up still ends when its host stops answering")
+	assert.Contains(t, Transport{Kind: "ssh", Dest: "box"}.Command([]string{"true"}), "ConnectTimeout=5")
+}
+
+func TestTheDirectoryOfTheMasterIsMadeAgainWhenItIsGone(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "gmux", "ssh")
+	own := Transport{Kind: "ssh", Dest: "box", Master: filepath.Join(dir, "1")}
+	own.Ready()
+	require.DirExists(t, dir)
+	require.NoError(t, os.RemoveAll(dir))
+	own.Ready()
+	assert.DirExists(t, dir, "a cleaner of temporary files took the directory while the server ran")
+	Transport{Kind: "local"}.Ready()
+}
+
 func TestALinkComesUpAndCarriesTheProtocol(t *testing.T) {
 	r := newRig(t, script(t, "up.sh"), Options{})
 	assert.Equal(t, Idle, r.link.State().Phase)

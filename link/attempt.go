@@ -95,6 +95,7 @@ func (a *attempt) connect() (Failure, string) {
 	}
 	// A ride that does not come up is followed by a try with a turn and a sign-in of its own.
 	l.walks.Store(rides)
+	transport.Ready()
 	argv := transport.Command(l.o.Driver.Command())
 	if len(argv) == 0 {
 		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)

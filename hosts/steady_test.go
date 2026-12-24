@@ -1,0 +1,234 @@
+package hosts
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/internal/tmuxtest"
+	"github.com/wow-look-at-my/go-tmux/link"
+	"github.com/wow-look-at-my/go-tmux/mux"
+	"github.com/wow-look-at-my/go-tmux/pty"
+)
+
+func TestAKeeperThatGoesSilentEndsNoProgramWithAConnectionOfItsOwn(t *testing.T) {
+	term, err := pty.Start(pty.Command{Path: "/bin/sh", Args: []string{"-c", "exec cat"}, Cols: 80, Rows: 24})
+	require.NoError(t, err)
+	w := &raw{pty: term}
+	t.Cleanup(w.end)
+	w.lost()
+	select {
+	case <-term.Done():
+		t.Fatal("a keeper that stopped answering ended a program whose own connection stands")
+	case <-time.After(300 * time.Millisecond):
+	}
+}
+
+func TestAMirrorOnAChannelHearsWithTheConnectionThatCarriesIt(t *testing.T) {
+	keeper, rider := &host{}, &host{}
+	keeper.heard.Store(int64(5 * time.Second))
+	rider.heard.Store(int64(2 * time.Second))
+	assert.Equal(t, 2*time.Second, rider.lastHeard(), "a mirror with a link of its own hears for itself")
+	rider.carrier, rider.riding = keeper, &ride{}
+	assert.Equal(t, 5*time.Second, rider.lastHeard(), "the output of another pane on the connection proves the connection")
+	assert.Equal(t, 5*time.Second, keeper.lastHeard())
+	assert.Less(t, sinceStart(), time.Hour, "the clock of a connection starts with the process, so a step of the wall clock moves nothing")
+}
+
+func TestAHostBehindAJumpHostIsKnownFromTheUsersConfig(t *testing.T) {
+	config := filepath.Join(t.TempDir(), "config")
+	require.NoError(t, os.WriteFile(config, []byte(
+		"Host near\n  HostName 127.0.0.1\nHost far\n  HostName 127.0.0.1\n  ProxyJump near\n"+
+			"Host piped\n  HostName 127.0.0.1\n  ProxyCommand cat\nHost plain\n  HostName 127.0.0.1\n  ProxyJump none\n"), 0o600))
+	ssh := []string{"ssh", "-F", config}
+	for name, want := range map[string]bool{"near": false, "far": true, "piped": true, "plain": false} {
+		assert.Equal(t, want, sshProxied(link.Transport{Kind: "ssh", Dest: name, SSH: ssh}), name)
+	}
+	assert.False(t, sshProxied(link.Transport{Kind: "ssh", Dest: "far", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}}),
+		"an ssh that gives no answer says nothing of a proxy")
+
+	// A socket path has a small limit, so the directory is short.
+	control, err := os.MkdirTemp("", "gm")
+	require.NoError(t, err)
+	t.Cleanup(func() { os.RemoveAll(control) })
+	m := New(Options{ControlDir: control})
+	far :=strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
+	assert.NotContains(t, far, "ConnectTimeout", "the sign-in at the jump host can wait for a person")
+	assert.Contains(t, far, "ControlMaster=auto")
+	near := strings.Join(m.mastered(Host{Name: "near", SSH: ssh}).Transport().Command([]string{"true"}), " ")
+	assert.Contains(t, near, "ConnectTimeout=5")
+	again := strings.Join(m.mastered(Host{Name: "far", SSH: ssh}).Transport().Command([]string{"true"}), " ")
+	assert.Equal(t, far, again, "the second look at a host knows what the first learned")
+}
+
+func TestTwoNamesOfOneMachineDoNotTakeEachOtherOffTheirSession(t *testing.T) {
+	m := &Manager{hosts: map[string]*host{}}
+	box, alias, other := &host{m: m, seat: "box\x001\x00/tmp/s\x00$0"}, &host{m: m, seat: "box\x001\x00/tmp/s\x00$0"}, &host{m: m, seat: "db\x007\x00/tmp/s\x00$0"}
+	m.hosts["box"], m.hosts["alias"], m.hosts["db"] = box, alias, other
+	assert.False(t, m.lone(box), "another keeper of this server sits in the same session")
+	assert.False(t, m.lone(alias))
+	assert.True(t, m.lone(other))
+	assert.True(t, m.lone(&host{m: m}), "a keeper that was nowhere yet is alone")
+
+	alone := strings.Join(autoKeeper("gmux", "one", 0, nil, true), " ")
+	both := strings.Join(autoKeeper("gmux", "one", 0, nil, false), " ")
+	assert.Contains(t, alone, `attach-session -d -t "$ts"`, "a keeper alone in its session takes off a client a lost connection left")
+	assert.NotContains(t, both, "attach-session -d")
+	named := strings.Join(tmuxKeeper([]string{"tmux"}, "gmux", "one", nil, false), " ")
+	assert.NotContains(t, named, "attach-session -d")
+	assert.Contains(t, strings.Join(tmuxKeeper([]string{"tmux"}, "gmux", "one", nil, true), " "), "attach-session -d")
+}
+
+// A tmux.conf of the user's can end a session that has no client, and the server with it. The keeper makes its
+// session before any client is in it.
+func TestAKeeperStartsWhereTheUsersConfEndsWhatHasNoClient(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		// A socket path has a small limit, so the directory is short.
+		dir, err := os.MkdirTemp("", "tm")
+		require.NoError(t, err)
+		home := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(home, ".tmux.conf"),
+			[]byte("set -g destroy-unattached on\nset -s exit-unattached on\n"), 0o600))
+		path, _ := farPath(t, map[string]string{"tmux": `exec ` + shQuote(bin) + ` "$@"`})
+		outsideBinDirs(t)
+		env := []string{"PATH=" + path, "HOME=" + home, "TMUX_TMPDIR=" + dir, "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+		tmux := func(args ...string) (string, error) {
+			cmd := exec.Command(bin, append([]string{"-L", ownSocket}, args...)...)
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			return strings.TrimSpace(string(out)), err
+		}
+		t.Cleanup(func() {
+			_, _ = tmux("kill-server")
+			os.RemoveAll(dir)
+		})
+
+		keeper := autoKeeper("gmux", "one", 0, nil, true)
+		run := func() string {
+			cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
+			cmd.Env = env
+			out, err := cmd.CombinedOutput()
+			require.NoError(t, err, "the keeper never started: %s", out)
+			return string(out)
+		}
+		assert.Contains(t, run(), "%begin", "the keeper speaks control mode in its session")
+		// The keeper's client had nothing to read and left. Its session and its server stay.
+		marks, err := tmux("list-windows", "-a", "-F", "#{session_id} #{@gmux_keeper} #{@gmux_internal}")
+		require.NoError(t, err, "the server of the keeper went with its client: %s", marks)
+		id, said, _ := strings.Cut(marks, " ")
+		assert.Equal(t, "one 1", said, "the session has its mark from the moment it is there")
+
+		run()
+		again, err := tmux("list-sessions", "-F", "#{session_id}")
+		require.NoError(t, err, "%s", again)
+		assert.Equal(t, id, again, "the next keeper finds that session, and makes no other")
+	})
+}
+
+// A tmux newer than its server says so and ends with no failure. That is no empty listing.
+func TestAServerTooOldForTheTmuxOfAHostIsNoHostWithoutPrograms(t *testing.T) {
+	tooOld := `case "$*" in -V) echo tmux 3.8;; *list-windows*) echo "server version is too old for client" >&2; exit 0;; *) exit 1;; esac`
+	path, said := farPath(t, map[string]string{"tmux": tooOld, "gmux": farGmux})
+	outsideBinDirs(t)
+	keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true)
+	cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
+	cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+	out, err := cmd.CombinedOutput()
+	require.Error(t, err, "a tmux that cannot read its server was taken for one with no program: %s", out)
+	calls, _ := os.ReadFile(said)
+	assert.NotContains(t, string(calls), "gmux server control", "the program this server runs there is still in that tmux")
+	assert.NotContains(t, string(calls), "new-session", "no second session is made beside the one that cannot be read")
+}
+
+// The user's own server is asked only for a program a pane holds. Its failure is not the failure of this server's.
+func TestTheUsersServerThatFailsDoesNotCostAHostItsTmux(t *testing.T) {
+	// This tmux serves the socket of this server, and not the user's.
+	fussy := `case "$*" in -V) echo tmux 3.4;; *"-L gmux-one new-session"*) echo '$3';; *"-L gmux-one "*list-windows*) echo "no server running on /tmp/x" >&2; exit 1;; ` +
+		`*"-L gmux-one "*) exit 0;; *list-windows*) echo "server exited unexpectedly" >&2; exit 1;; *) exit 1;; esac`
+	path, said := farPath(t, map[string]string{"tmux": fussy})
+	outsideBinDirs(t)
+	keeper := autoKeeper("gmux", "one", 0, nil, true)
+	cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
+	cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+	out, err := cmd.CombinedOutput()
+	require.NoError(t, err, "%s", out)
+	calls, _ := os.ReadFile(said)
+	assert.Contains(t, string(calls), "tmux -L gmux-one new-session -d", "the keeper makes its session in the tmux that serves it: %s", out)
+	assert.NotContains(t, string(calls), "tmux -L default list-windows", "with no program to find, the user's server is not asked")
+	assert.NotContains(t, string(out), bareMark, "the host has a tmux, so nothing keeps its programs with script")
+}
+
+func TestAViewTheUserClosedStaysClosedThroughADrop(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		manager := newManager(t, srv, "one", 100*time.Millisecond)
+		m := newMux(t, manager)
+		// The host is connected, and one view closes before any look at the host.
+		made, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, made, 2)
+		for _, s := range made {
+			if info, _ := m.Info(s); info.Target == "logs" {
+				m.KillSession(s)
+			}
+		}
+		require.Eventually(t, func() bool { return manager.Status()[0].Mirrors == 1 && manager.Status()[0].MirrorUp }, wait, tick)
+		again, err := manager.Follow(m, "t")
+		require.NoError(t, err)
+		assert.Empty(t, again, "a view closed before the first look came back")
+
+		// The connection drops. The server still follows the host while its link tries again.
+		require.Positive(t, srv.KillControlClients())
+		assert.Contains(t, manager.Linked(), "t", "a host whose link tries again is still one this server has a link to")
+		manager.Followed(manager.Linked())
+		require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+		again, err = manager.Follow(m, "t")
+		require.NoError(t, err)
+		assert.Empty(t, again, "the closed view came back after a drop")
+		assert.Equal(t, []string{"work"}, mirrorsOf(m, "t"))
+
+		// A host the user disconnects is forgotten, and a connect shows all it has.
+		require.NoError(t, manager.Disconnect("t"))
+		require.Eventually(t, func() bool { return len(manager.Linked()) == 0 }, wait, tick)
+	})
+}
+
+func TestAViewWhoseClientAnotherProgramMovedShowsItsOwnSessionAgain(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		manager := newManager(t, srv, "one", 100*time.Millisecond)
+		m := newMux(t, manager)
+		s, err := manager.Mirror(m, "t", "work")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return len(m.View(s).Panes) == 2 && m.View(s).Panes[0].Pane.Info().Link == mux.LinkUp }, wait, tick)
+		before := standing(srv)
+
+		// A switch-client on the host moves the client of the view to another session. Its own session is there.
+		client, err := srv.Run("list-clients", "-t", "=work", "-F", "#{client_name}")
+		require.NoError(t, err)
+		client, _, _ = strings.Cut(strings.TrimSpace(client), "\n")
+		require.NotEmpty(t, client)
+		since := m.View(s).Panes[0].Pane.Info().Since
+		srv.Must("switch-client", "-c", client, "-t", "=logs")
+		require.Eventually(t, func() bool {
+			info, alive := m.Info(s)
+			if !alive || info.Target != "work" {
+				return false
+			}
+			panes := m.View(s).Panes
+			return len(panes) == 2 && panes[0].Pane.Info().Link == mux.LinkUp && panes[0].Pane.Info().Since.After(since)
+		}, wait, tick, "the view never showed its own session again: %q", mirrorsOf(m, "t"))
+		assert.Equal(t, []string{"work"}, mirrorsOf(m, "t"), "the view is still the one of its session, and no other")
+		shows(t, m.View(s).Panes[0].Pane, "left-pane")
+		assert.Equal(t, before, standing(srv))
+	})
+}

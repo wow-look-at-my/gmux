@@ -3,6 +3,7 @@
 package hosts
 
 import (
+	"errors"
 	"strings"
 
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -71,6 +72,25 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 	}
 	_ = c.Send(func(r []tmuxctl.Result) {
 		if !r[0].Err {
+			return
+		}
+		h.mu.Lock()
+		h.mirror.exited = true
+		h.mu.Unlock()
+		h.fail(c, errMirrorDone)
+	}, tmuxctl.Cmd{"has-session", "-t", session})
+}
+
+// errMoved ends the connection of a mirror whose client shows another session. The link attaches to its own again.
+var errMoved = errors.New("tmux moved the client to another session")
+
+// movedAway takes a client that tmux moved to another session. The mirror ends when its own session ended.
+// A switch-client on the host moves a client too: the session is there, and the next connection shows it again.
+func (h *host) movedAway(c *tmuxctl.Client) {
+	session := h.sessionID()
+	_ = c.Send(func(r []tmuxctl.Result) {
+		if !r[0].Err {
+			h.fail(c, errMoved)
 			return
 		}
 		h.mu.Lock()

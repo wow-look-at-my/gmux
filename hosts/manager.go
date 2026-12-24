@@ -78,7 +78,7 @@ type Manager struct {
 	// gateMu guards gates: the gate of each ssh destination, by its ssh command and destination. It is a leaf lock.
 	gateMu sync.Mutex
 	gates  map[string]*link.Gate
-	// owned holds the master key of each ssh host whose control directory was made. gateMu guards it.
+	// owned holds the master key of each ssh host that was looked at, with whether the user's ssh config reaches it through a proxy.
 	owned map[string]bool
 
 	// follow is the hosts whose sessions show with nobody asking.

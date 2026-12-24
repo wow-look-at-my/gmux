@@ -114,9 +114,15 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 func (m *Manager) showed(name, target string) {
 	m.follow.mu.Lock()
 	defer m.follow.mu.Unlock()
-	if had, ok := m.follow.had[name]; ok {
-		had.Add(target)
+	if m.follow.had == nil {
+		m.follow.had = map[string]set.Set[string]{}
 	}
+	had, ok := m.follow.had[name]
+	if !ok {
+		had = set.New[string]()
+	}
+	had.Add(target)
+	m.follow.had[name] = had
 }
 
 // forgot takes a session out of what a host had at the last look, so that the next look shows it when it is there.
