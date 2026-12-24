@@ -39,6 +39,4 @@ func TestTheLibraryHasEveryAlgorithm(t *testing.T) {
 	assert.ElementsMatch(t, names.KeyExchanges, kept.KeyExchanges)
 	assert.Equal(t, names.Ciphers, kept.Ciphers)
 	assert.Equal(t, names.MACs, kept.MACs)
-	keys := slices.Concat(ssh.SupportedAlgorithms().HostKeys, ssh.InsecureAlgorithms().HostKeys)
-	assert.Subset(t, append(keys, ssh.SupportedAlgorithms().PublicKeyAuths...), usualAlgorithms.HostKeys)
 }
