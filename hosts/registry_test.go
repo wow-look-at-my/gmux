@@ -75,7 +75,7 @@ func TestTheCommandOfANamedTmuxFindsItsSessionByItsMark(t *testing.T) {
 	assert.Equal(t, []string{"gmux", "one", ""}, argv[3:], "the server, and the programs it runs there already")
 	assert.Contains(t, argv[2], `exec '/opt/tmux' '-L' 'x' -u -C attach-session -t "$ts"`)
 	assert.Contains(t, argv[2], `ts=$(place "$1" keys "$2")`, "a session with no mark is the user's, and holds the keeper only for a program a pane holds")
-	assert.NotContains(t, argv[2], "exit-unattached", "a tmux the user named can be the user's own server")
+	assert.NotContains(t, argv[2], "set-option -s exit-unattached", "a tmux the user named can be the user's own server")
 	assert.Contains(t, argv[2], `fresh "$1" work '/opt/tmux'`, "a session it makes has a name no user picks, and its anchor")
 	assert.NotContains(t, argv[2], "new-session -A", "the keeper attaches to no session for its name")
 }

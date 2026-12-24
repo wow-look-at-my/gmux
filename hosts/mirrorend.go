@@ -41,13 +41,14 @@ func (h *host) renamed(rest string) {
 // goneMarks are the texts of a server that runs and no longer has the session a mirror shows.
 var goneMarks = []string{"can't find session", "has no session named"}
 
-// serverGone are the texts of a tmux with no server.
+// serverGone are the texts of a tmux with no server: its sessions went with it.
 var serverGone = []string{"no sessions", "no server running", "error connecting to"}
 
 // vanished ends a mirror whose host says that the session is gone. A session that comes back shows again.
 func (h *host) vanished(message string) bool {
 	h.mu.Lock()
-	unsure := h.mirror.unsure
+	// A mirror that was in a session of a tmux ends with that tmux server. A gmux comes back with its sessions.
+	unsure := h.mirror.unsure || h.version != "" && !h.gmux
 	h.mu.Unlock()
 	found := false
 	for _, mark := range goneMarks {

@@ -272,7 +272,12 @@ func TestAConnectionThatEndedSaysNothingOfASession(t *testing.T) {
 	h := &host{mirror: &mirrorTarget{exited: true}}
 	assert.False(t, h.unanswered(tmuxctl.Result{Lines: []string{"can't find session: $3"}, Err: true}))
 	assert.False(t, h.unanswered(tmuxctl.Result{}))
-	assert.False(t, h.vanished("no server running on /tmp/tmux-1/default"), "a tmux with no server is no word about one session")
+	assert.False(t, h.vanished("no server running on /tmp/tmux-1/default"), "a view that was in no session yet waits for its host")
+	// A view that was in a session of a tmux ends with that tmux server. A gmux comes back with its sessions.
+	was := &host{mirror: &mirrorTarget{exited: true}, version: "3.4"}
+	assert.True(t, was.vanished("no server running on /tmp/tmux-1/default"))
+	far := &host{mirror: &mirrorTarget{exited: true}, version: "gmux", gmux: true}
+	assert.False(t, far.vanished("no server running on /tmp/tmux-1/default"))
 	assert.True(t, h.unanswered(tmuxctl.Result{Lines: []string{tmuxctl.ErrClosed.Error()}, Err: true}),
 		"no word of tmux's came, so the view of the session stays and its link tries again")
 	// An old tmux ends the connection with no word when the last session ends. The next try finds no server.
@@ -365,12 +370,10 @@ func TestANamedTmuxWhoseServerEndsWithNoClientSaysSo(t *testing.T) {
 		cmd := exec.Command("/bin/sh", keeper[1:]...)
 		cmd.Env = env
 		out, err := cmd.CombinedOutput()
-		// The server can end before or after the keeper is in its session. Neither way is silent.
-		if err != nil {
-			assert.Contains(t, string(out), "gmux can keep no program in such a server", "the console of the link never said why: %s", out)
-		} else {
-			assert.Contains(t, string(out), "%begin", "%s", out)
-		}
+		// A program there would end at the first connection that drops. The keeper says so and keeps none.
+		require.Error(t, err, "%s", out)
+		assert.Contains(t, string(out), "gmux can keep no program in such a server", "the console of the link never said why: %s", out)
+		assert.NotContains(t, string(out), "%begin", "the keeper went into a session whose server ends with its client")
 	})
 }
 

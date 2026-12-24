@@ -186,8 +186,8 @@ func tmuxKeeper(tmux []string, session, owner string, keys []string, alone bool)
 		// A session with no mark is found only for a program a pane holds, as on a host that picks its tmux.
 		`ts=$(place "$1" keys "$2"); `+stop+
 		// This tmux can be the user's own, so its server keeps the options of the user's tmux.conf.
-		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; if tm has-session -t "$ts" 2>/dev/null; then :; else `+
-		`echo "tmux: its server ended as soon as it had no client (exit-unattached in the tmux.conf). gmux can keep no program in such a server" >&2; `+
+		`if [ -z "$ts" ]; then fresh "$1" `+session+` `+words[0]+`; if [ "$(tm show-options -s -v exit-unattached 2>/dev/null)" = off ]; then :; else `+
+		`echo "tmux: its server ends as soon as it has no client (exit-unattached in the tmux.conf). gmux can keep no program in such a server" >&2; `+
 		`exit 1; fi; fi; exec `+argv+` -u -C attach-session -t "$ts"`),
 		"gmux", owner, strings.Join(keys, " "))
 }
