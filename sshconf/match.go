@@ -114,7 +114,7 @@ func (r *reader) criterion(name, arg string, holds bool) (bool, error) {
 }
 
 // Version is the release of OpenSSH this package reads a config as. A Match version line sees it.
-const Version = "OpenSSH_10.2p1"
+const Version = "OpenSSH_10.6p2"
 
 // matchWord matches a word that can be missing. Only an empty pattern stands for a missing one.
 func matchWord(word, list string) bool {
