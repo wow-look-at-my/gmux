@@ -182,5 +182,5 @@ func (w *raw) connect() {}
 
 func (w *raw) disconnect() {}
 
-// lost ends the connection of a host that stopped answering. The program ends with it.
-func (w *raw) lost() { w.end() }
+// lost does nothing. The program has a connection of its own, and only that connection says when it is over.
+func (w *raw) lost() {}
