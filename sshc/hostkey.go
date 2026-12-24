@@ -215,11 +215,7 @@ func (h *hostKeys) vouches(cert *ssh.Certificate) error {
 	case len(cert.CriticalOptions) > 0:
 		return errors.New("Certificate contains unsupported critical options")
 	}
-	usual := []string{
-		ssh.KeyAlgoED25519, ssh.KeyAlgoECDSA256, ssh.KeyAlgoECDSA384, ssh.KeyAlgoECDSA521, ssh.KeyAlgoSKED25519,
-		ssh.KeyAlgoSKECDSA256, ssh.KeyAlgoRSASHA512, ssh.KeyAlgoRSASHA256,
-	}
-	names, err := assemble(h.s.conf.Value("casignaturealgorithms"), usual, append(slices.Clone(usual), ssh.KeyAlgoRSA))
+	names, err := assemble(h.s.conf.Value("casignaturealgorithms"), usualAuthorities, append(slices.Clone(usualAuthorities), ssh.KeyAlgoRSA))
 	if err != nil || !slices.Contains(names, cert.Signature.Format) {
 		return errors.New("Certificate signed with disallowed algorithm")
 	}

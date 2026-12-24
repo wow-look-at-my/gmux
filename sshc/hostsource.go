@@ -56,25 +56,11 @@ func (h *hostKeys) entries(name, why string, key ssh.PublicKey) ([]hostfile.Entr
 	return append(entries, hostfile.Read(string(text), commandSource+why, name)...), nil
 }
 
-const certSuffix = "-cert-v01@openssh.com"
-
-// kindOf is the kind of plain key an algorithm signs with.
-func kindOf(algorithm string) string {
-	if plain, ok := strings.CutSuffix(algorithm, certSuffix); ok {
-		if algorithm = plain; strings.HasPrefix(plain, "sk-") {
-			algorithm += "@openssh.com"
-		}
-	}
-	if strings.HasPrefix(algorithm, "rsa-sha2-") {
-		return ssh.KeyAlgoRSA
-	}
-	return algorithm
-}
 
 // takes reports whether the config accepts a plain key of a host.
 func (h *hostKeys) takes(key ssh.PublicKey) bool {
 	return slices.ContainsFunc(h.accepted, func(name string) bool {
-		return !strings.HasSuffix(name, certSuffix) && kindOf(name) == key.Type()
+		return fits(name, key)
 	})
 }
 
@@ -103,7 +89,7 @@ func (h *hostKeys) algorithms() ([]string, error) {
 	}
 	var first, last []string
 	for _, name := range list {
-		if strings.HasSuffix(name, certSuffix) && has(hostfile.Authority, "") || has(hostfile.Plain, kindOf(name)) {
+		if _, certified := signature(name); certified && has(hostfile.Authority, "") || has(hostfile.Plain, kindOf(name)) {
 			first = append(first, name)
 		} else {
 			last = append(last, name)
@@ -157,6 +143,10 @@ func matches(records []names.Fingerprint, key ssh.PublicKey) bool {
 		kind = 3
 	case name == ssh.KeyAlgoED25519:
 		kind = 4
+	case name == ssh.KeyAlgoMLDSA44Ed25519:
+		kind = 7
+	case name == ssh.KeyAlgoMLDSA87P384:
+		kind = 8
 	}
 	blob, found := key.Marshal(), false
 	for _, record := range records {

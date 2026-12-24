@@ -23,6 +23,8 @@ func Type(key ssh.PublicKey) string {
 		name, suffix = cert.Key.Type(), "-CERT"
 	}
 	switch {
+	case name == ssh.KeyAlgoSKECDSA384:
+		return "ECDSA384-SK" + suffix
 	case strings.HasPrefix(name, "sk-ecdsa-"):
 		return "ECDSA-SK" + suffix
 	case strings.HasPrefix(name, "sk-ssh-"):
@@ -39,6 +41,12 @@ func Type(key ssh.PublicKey) string {
 func Bits(key ssh.PublicKey) int {
 	if cert, ok := key.(*ssh.Certificate); ok {
 		key = cert.Key
+	}
+	switch key.Type() {
+	case ssh.KeyAlgoMLDSA44Ed25519:
+		return 512
+	case ssh.KeyAlgoMLDSA87P384:
+		return 640
 	}
 	if with, ok := key.(ssh.CryptoPublicKey); ok {
 		switch plain := with.CryptoPublicKey().(type) {

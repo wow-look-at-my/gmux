@@ -25,7 +25,10 @@ var formats = map[string]string{
 	ssh.CertAlgoRSASHA256v01: ssh.CertAlgoRSAv01,
 	ssh.CertAlgoRSASHA512v01: ssh.CertAlgoRSAv01,
 
-	"webauthn-" + ssh.KeyAlgoSKECDSA256: ssh.KeyAlgoSKECDSA256,
+	ssh.KeyAlgoWebAuthnSKECDSA256:     ssh.KeyAlgoSKECDSA256,
+	ssh.KeyAlgoWebAuthnSKECDSA384:     ssh.KeyAlgoSKECDSA384,
+	ssh.CertAlgoWebAuthnSKECDSA256v01: ssh.CertAlgoSKECDSA256v01,
+	ssh.CertAlgoWebAuthnSKECDSA384v01: ssh.CertAlgoSKECDSA384v01,
 }
 
 // parseText reads one public key from each line.

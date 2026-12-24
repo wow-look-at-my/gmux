@@ -313,14 +313,6 @@ func (s *signIn) openClosed() ssh.AuthMethod {
 	return nil
 }
 
-// signature is the way a public key algorithm signs. A certificate signs as its plain key does.
-func signature(algorithm string) string {
-	plain, ok := strings.CutSuffix(algorithm, certSuffix)
-	if ok && strings.HasPrefix(plain, "sk-") {
-		return plain + "@openssh.com"
-	}
-	return plain
-}
 
 // accepted holds the keys to the algorithms of the config.
 func (s *signIn) accepted(keys []ssh.Signer) ([]ssh.Signer, error) {
@@ -337,8 +329,9 @@ func (s *signIn) accepted(keys []ssh.Signer) ([]ssh.Signer, error) {
 		}
 		var fit []string
 		for _, name := range names {
-			if strings.HasSuffix(name, certSuffix) == signed && kindOf(name) == plain.Type() {
-				fit = append(fit, signature(name))
+			if fits(name, key.PublicKey()) {
+				plain, _ := signature(name)
+				fit = append(fit, plain)
 			}
 		}
 		if with, ok := key.(ssh.MultiAlgorithmSigner); ok {

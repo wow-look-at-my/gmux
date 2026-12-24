@@ -84,7 +84,9 @@ func (c *Config) Yes(keyword string) bool {
 func (c *Config) List(keyword string) []string { return c.lists[keyword] }
 
 // defaultIdentities are the keys ssh tries when the config names none.
-var defaultIdentities = []string{"id_rsa", "id_ecdsa", "id_ecdsa_sk", "id_ed25519", "id_ed25519_sk"}
+var defaultIdentities = []string{
+	"id_mldsa44_ed25519", "id_mldsa87_p384", "id_ecdsa384_sk", "id_ecdsa_sk", "id_ecdsa", "id_ed25519_sk", "id_ed25519", "id_rsa",
+}
 
 // Identities are the files of the user's keys. named is false when they are the ones ssh tries by itself.
 func (c *Config) Identities() (files []string, named bool, err error) {

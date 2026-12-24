@@ -182,7 +182,7 @@ func (s *signIn) hostbased() ([]ssh.HostbasedKey, error) {
 			if signed {
 				plain = cert.Key
 			}
-			if strings.HasSuffix(name, certSuffix) != signed || kindOf(name) != plain.Type() {
+			if !fits(name, key) {
 				continue
 			}
 			out = append(out, ssh.HostbasedKey{

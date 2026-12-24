@@ -105,7 +105,7 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 
 func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 	if c.agent != "" {
-		if _, err := channel.SendRequest("auth-agent-req@openssh.com", false, nil); err != nil {
+		if _, err := channel.SendRequest(c.client.AgentForwardRequest(), false, nil); err != nil {
 			return err
 		}
 	}

@@ -28,10 +28,12 @@ var hostKeyFiles = []string{
 	"ssh_host_ed25519_key-cert.pub",
 	"ssh_host_rsa_key-cert.pub",
 	"ssh_host_mldsa44_ed25519_key-cert.pub",
+	"ssh_host_mldsa87_p384_key-cert.pub",
 	"ssh_host_ecdsa_key.pub",
 	"ssh_host_ed25519_key.pub",
 	"ssh_host_rsa_key.pub",
 	"ssh_host_mldsa44_ed25519_key.pub",
+	"ssh_host_mldsa87_p384_key.pub",
 }
 
 // HostKeys lists the public host keys of this machine, certificates first. An empty dir is /etc/ssh. A file that

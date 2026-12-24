@@ -134,7 +134,9 @@ func (k *securityKey) touch(data []byte, pin string) (*ssh.Signature, error) {
 }
 
 // skNames are the names ssh shows the types by.
-var skNames = map[string]string{ssh.KeyAlgoSKED25519: "ED25519-SK", ssh.KeyAlgoSKECDSA256: "ECDSA-SK"}
+var skNames = map[string]string{
+	ssh.KeyAlgoSKED25519: "ED25519-SK", ssh.KeyAlgoSKECDSA256: "ECDSA-SK", ssh.KeyAlgoSKECDSA384: "ECDSA384-SK",
+}
 
 // request runs the helper for one signature.
 func (k *securityKey) request(data []byte, pin string) (*ssh.Signature, error) {
