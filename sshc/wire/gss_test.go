@@ -119,7 +119,6 @@ func TestAHostCanRefuseGSSAPI(t *testing.T) {
 	}{
 		{[]any{&userAuthFailureMsg{Methods: []string{"none"}}}, "unable to authenticate"},
 		{[]any{&serviceAcceptMsg{"x"}}, "unexpected message type"},
-		{[]any{oid, &gssapiErrorMsg{Major: 1, Minor: 2, Message: "no ticket"}}, "no ticket"},
 		{[]any{oid, &gssapiTokenMsg{[]byte("nonsense")}}, "no such token"},
 		{[]any{oid, &userAuthFailureMsg{Methods: []string{"none"}}}, "unable to authenticate"},
 		{[]any{oid, &serviceAcceptMsg{"x"}}, "unexpected message type"},

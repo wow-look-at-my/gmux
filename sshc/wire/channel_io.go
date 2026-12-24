@@ -51,6 +51,10 @@ func (ch *channel) WriteExtended(data []byte, extendedCode uint32) (n int, err e
 		}
 		binary.BigEndian.PutUint32(packet[headerLength-4:], uint32(len(todo)))
 		copy(packet[headerLength:], todo)
+		// This waits with no lock of the channel, which the read loop can need.
+		if conn, ok := ch.mux.conn.(interface{ waitForRoom() }); ok {
+			conn.waitForRoom()
+		}
 		if err = ch.writePacket(packet); err != nil {
 			return n, err
 		}
@@ -85,9 +89,6 @@ func (ch *channel) handleData(packet []byte) error {
 	if length == 0 {
 		return nil
 	}
-	if length > channelMaxPacket {
-		return errors.New("ssh: incoming packet exceeds maximum payload size")
-	}
 
 	data := packet[headerLen:]
 	if length != uint32(len(data)) {
@@ -95,12 +96,18 @@ func (ch *channel) handleData(packet []byte) error {
 	}
 
 	ch.windowMu.Lock()
-	if ch.myWindow < length {
-		ch.windowMu.Unlock()
+	if ch.myWindow >= length {
+		ch.myWindow -= length
+		ch.exceeded = 0
+	} else {
+		ch.exceeded += length - ch.myWindow
+		ch.myWindow = 0
+	}
+	tooMuch := ch.exceeded > channelWindowSize/10
+	ch.windowMu.Unlock()
+	if tooMuch {
 		return errors.New("ssh: remote side wrote too much")
 	}
-	ch.myWindow -= length
-	ch.windowMu.Unlock()
 
 	switch extended {
 	case 0:
@@ -121,7 +128,7 @@ func (ch *channel) adjustWindow(adj uint32) error {
 	ch.windowMu.Lock()
 	ch.myConsumed += adj
 	var sendAdj uint32
-	if (channelWindowSize-ch.myWindow > 3*channelMaxPacket) ||
+	if (int64(channelWindowSize)-int64(ch.myWindow) > 3*channelMaxPacket) ||
 		(ch.myWindow < channelWindowSize/2) {
 		sendAdj = ch.myConsumed
 		ch.myConsumed = 0

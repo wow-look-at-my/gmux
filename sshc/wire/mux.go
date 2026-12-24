@@ -328,10 +328,14 @@ func (m *mux) handleUnknownChannelPacket(id uint32, packet []byte) error {
 		return err
 	}
 
-	if msg, ok := msg.(*channelRequestMsg); ok {
+	switch msg := msg.(type) {
+	case *channelRequestMsg:
 		if msg.WantReply {
 			return m.sendMessage(channelRequestFailureMsg{PeersID: msg.PeersID})
 		}
+		return nil
+	case *windowAdjustMsg:
+		// The channel can be closed since the host sent this.
 		return nil
 	}
 	return fmt.Errorf("ssh: invalid channel %d", id)

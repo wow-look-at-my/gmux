@@ -14,6 +14,7 @@ const (
 	msgIgnore        = 2
 	msgUnimplemented = 3
 	msgDebug         = 4
+	msgServiceAccept = 6
 	msgExtInfo       = 7
 	msgKexInit       = 20
 	msgNewKeys       = 21
@@ -45,7 +46,8 @@ const (
 	msgUserAuthInfoRequest = 60
 	msgUserAuthGSSAPIReply = 60
 	msgUserAuthGSSAPIToken = 61
-	msgUserAuthGSSAPIError = 65
+	msgUserAuthGSSAPIError = 64
+	msgUserAuthGSSAPIErrorToken = 65
 )
 
 // The message numbers of the connection protocol, RFC 4254.

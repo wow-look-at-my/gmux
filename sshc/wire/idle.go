@@ -3,6 +3,7 @@
 package wire
 
 import (
+	"errors"
 	"io"
 	"sync/atomic"
 	"time"
@@ -103,7 +104,8 @@ func (t *timedChannel) Read(b []byte) (int, error) {
 	if n > 0 {
 		t.used()
 	}
-	if err != nil {
+	// The host can end its half and leave the channel open, so only another error ends the time.
+	if err != nil && !errors.Is(err, io.EOF) {
 		t.end()
 	}
 	return n, err

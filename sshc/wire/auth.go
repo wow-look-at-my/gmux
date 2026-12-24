@@ -62,9 +62,12 @@ func (c *connection) clientAuthenticate(config *ClientConfig) error {
 	if err != nil {
 		return err
 	}
-	var serviceAccept serviceAcceptMsg
-	if err := ssh.Unmarshal(packet, &serviceAccept); err != nil {
-		return err
+	// Some old hosts leave out the name of the service, and OpenSSH takes that.
+	if len(packet) != 1 || packet[0] != msgServiceAccept {
+		var serviceAccept serviceAcceptMsg
+		if err := ssh.Unmarshal(packet, &serviceAccept); err != nil {
+			return err
+		}
 	}
 
 	// The method none comes first. Its answer names the ways the host takes.
@@ -298,7 +301,7 @@ type retryableAuthMethod struct {
 func (r *retryableAuthMethod) auth(x *authExchange) (ok authResult, methods []string, err error) {
 	for i := 0; r.maxTries <= 0 || i < r.maxTries; i++ {
 		ok, methods, err = r.AuthMethod.auth(x)
-		if ok != authFailure || err != nil {
+		if ok != authFailure || err != nil || methods != nil && !slices.Contains(methods, r.method()) {
 			return ok, methods, err
 		}
 	}

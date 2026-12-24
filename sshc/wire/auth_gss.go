@@ -33,10 +33,56 @@ type gssapiMICMsg struct {
 }
 
 type gssapiErrorMsg struct {
-	Major    uint32 `sshtype:"65"`
+	Major    uint32 `sshtype:"64"`
 	Minor    uint32
 	Message  string
 	Language string
+}
+
+// gssapiErrorTokenMsg is an error for the library of the other side.
+type gssapiErrorTokenMsg struct {
+	Token []byte `sshtype:"65"`
+}
+
+// gssRead reads the answers of the host, and keeps what it says of an error. The end of the try comes after that.
+type gssRead struct {
+	x    *authExchange
+	said string
+}
+
+func (g *gssRead) next() ([]byte, error) {
+	for {
+		packet, err := g.x.readPacket()
+		if err != nil {
+			return nil, err
+		}
+		switch packet[0] {
+		case msgUserAuthGSSAPIError:
+			var msg gssapiErrorMsg
+			if err := ssh.Unmarshal(packet, &msg); err != nil {
+				return nil, err
+			}
+			g.said = msg.Message
+		case msgUserAuthGSSAPIErrorToken:
+			if g.said == "" {
+				g.said = "it refuses the ticket"
+			}
+		default:
+			return packet, nil
+		}
+	}
+}
+
+// ended is the end of the try, for a packet that is no token.
+func (g *gssRead) ended(packet []byte) (authResult, []string, error) {
+	result, methods, ok, err := outcome(packet)
+	if !ok {
+		return result, methods, unexpectedMessageError(msgUserAuthGSSAPIToken, packet[0])
+	}
+	if err == nil && result == authFailure && g.said != "" {
+		err = fmt.Errorf("ssh: GSSAPI error of the host: %s", g.said)
+	}
+	return result, methods, err
 }
 
 func (g *gssAPIWithMICCallback) auth(x *authExchange) (authResult, []string, error) {
@@ -47,16 +93,13 @@ func (g *gssAPIWithMICCallback) auth(x *authExchange) (authResult, []string, err
 	if err := x.request(g.method(), mechanisms); err != nil {
 		return authFailure, nil, err
 	}
-	packet, err := x.readPacket()
+	host := gssRead{x: x}
+	packet, err := host.next()
 	if err != nil {
 		return authFailure, nil, err
 	}
 	if packet[0] != msgUserAuthGSSAPIReply {
-		result, methods, ok, err := outcome(packet)
-		if !ok {
-			err = unexpectedMessageError(msgUserAuthGSSAPIReply, packet[0])
-		}
-		return result, methods, err
+		return host.ended(packet)
 	}
 
 	// Both sides trade tokens until the context is done.
@@ -75,29 +118,17 @@ func (g *gssAPIWithMICCallback) auth(x *authExchange) (authResult, []string, err
 		if !needContinue {
 			break
 		}
-		if packet, err = x.readPacket(); err != nil {
+		if packet, err = host.next(); err != nil {
 			return authFailure, nil, err
 		}
-		switch packet[0] {
-		case msgUserAuthGSSAPIError:
-			var msg gssapiErrorMsg
-			if err := ssh.Unmarshal(packet, &msg); err != nil {
-				return authFailure, nil, err
-			}
-			return authFailure, nil, fmt.Errorf("ssh: GSSAPI error %d.%d of the host: %q", msg.Major, msg.Minor, msg.Message)
-		case msgUserAuthGSSAPIToken:
-			var msg gssapiTokenMsg
-			if err := ssh.Unmarshal(packet, &msg); err != nil {
-				return authFailure, nil, err
-			}
-			token = msg.Token
-		default:
-			result, methods, ok, err := outcome(packet)
-			if !ok {
-				err = unexpectedMessageError(msgUserAuthGSSAPIToken, packet[0])
-			}
-			return result, methods, err
+		if packet[0] != msgUserAuthGSSAPIToken {
+			return host.ended(packet)
 		}
+		var msg gssapiTokenMsg
+		if err := ssh.Unmarshal(packet, &msg); err != nil {
+			return authFailure, nil, err
+		}
+		token = msg.Token
 	}
 	mic, err := g.gssAPIClient.GetMIC(x.signedData(g.method(), nil))
 	if err != nil {
@@ -106,7 +137,10 @@ func (g *gssAPIWithMICCallback) auth(x *authExchange) (authResult, []string, err
 	if err := x.writePacket(ssh.Marshal(&gssapiMICMsg{mic})); err != nil {
 		return authFailure, nil, err
 	}
-	return x.finish()
+	if packet, err = host.next(); err != nil {
+		return authFailure, nil, err
+	}
+	return host.ended(packet)
 }
 
 type gssapiKeyexAuth struct{}

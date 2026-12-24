@@ -104,6 +104,8 @@ type channel struct {
 	windowMu   sync.Mutex
 	myWindow   uint32
 	myConsumed uint32
+	// exceeded is how far the host went over the window. OpenSSH bears with a tenth of the window.
+	exceeded uint32
 
 	// writeMu guards sentClose and packetPool, and the order of packets. A key exchange can hold it for long.
 	writeMu   sync.Mutex

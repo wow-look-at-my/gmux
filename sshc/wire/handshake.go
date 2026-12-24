@@ -8,6 +8,8 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+
+	"golang.org/x/crypto/ssh"
 )
 
 const (
@@ -158,8 +160,15 @@ func (t *handshakeTransport) readPacket() ([]byte, error) {
 func (t *handshakeTransport) readLoop() {
 	first := true
 	for {
+		signedIn := t.signedIn.Load()
 		p, err := t.readOnePacket(first)
 		first = false
+		if err == nil && signedIn && !knownAfterSignIn(p[0]) {
+			// OpenSSH says that it does not know a message, and goes on.
+			if err = t.writePacket(ssh.Marshal(&unimplementedMsg{t.conn.reader.seqNum - 1})); err == nil {
+				continue
+			}
+		}
 		if err != nil {
 			t.readError = err
 			close(t.incoming)
@@ -177,6 +186,19 @@ func (t *handshakeTransport) readLoop() {
 
 	// The write side can wait for this.
 	close(t.startKex)
+}
+
+type unimplementedMsg struct {
+	Sequence uint32 `sshtype:"3"`
+}
+
+// knownAfterSignIn reports whether a message has a place once the sign-in is over.
+func knownAfterSignIn(kind byte) bool {
+	switch kind {
+	case msgIgnore, msgUnimplemented, msgDebug, msgGlobalRequest, msgRequestSuccess, msgRequestFailure, msgPing, msgPong:
+		return true
+	}
+	return kind >= msgChannelOpen && kind <= msgChannelFailure
 }
 
 func (t *handshakeTransport) getWriteError() error {
@@ -208,13 +230,14 @@ func (t *handshakeTransport) requestKeyExchange() {
 
 // rekeyBytes is how many bytes go one way with one key.
 func (t *handshakeTransport) rekeyBytes(way func(*NegotiatedAlgorithms) *DirectionAlgorithms) int64 {
-	if t.config.RekeyThreshold > 0 {
-		return int64(t.config.RekeyThreshold)
-	}
+	limit := int64(1 << 30)
 	if algs := t.algorithms.Load(); algs != nil {
-		return way(algs).rekeyBytes()
+		limit = way(algs).rekeyBytes()
 	}
-	return 1 << 30
+	if asked := t.config.RekeyThreshold; asked > 0 && asked < uint64(limit) {
+		return int64(asked)
+	}
+	return limit
 }
 
 func (t *handshakeTransport) resetWriteThresholds() {
@@ -281,6 +304,16 @@ func (t *handshakeTransport) readOnePacket(first bool) ([]byte, error) {
 	return []byte{msgIgnore}, nil
 }
 
+// waitForRoom holds up a writer of data while a key exchange has its fill of packets that wait. Only data comes here:
+// the read loop answers the host, and the key exchange ends only while that loop runs.
+func (t *handshakeTransport) waitForRoom() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for t.sentInitMsg != nil && t.writeError == nil && len(t.pendingPackets) >= maxPendingPackets {
+		t.writeCond.Wait()
+	}
+}
+
 func (t *handshakeTransport) writePacket(p []byte) error {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -297,17 +330,9 @@ func (t *handshakeTransport) writePacket(p []byte) error {
 	}
 
 	if t.sentInitMsg != nil {
-		if len(t.pendingPackets) < maxPendingPackets {
-			// The caller can use its buffer again.
-			t.pendingPackets = append(t.pendingPackets, append([]byte(nil), p...))
-			return nil
-		}
-		for t.sentInitMsg != nil {
-			t.writeCond.Wait()
-			if t.writeError != nil {
-				return t.writeError
-			}
-		}
+		// The caller can use its buffer again.
+		t.pendingPackets = append(t.pendingPackets, append([]byte(nil), p...))
+		return nil
 	}
 
 	if t.writeBytesLeft > 0 {

@@ -24,7 +24,8 @@ func exchangeVersions(rw io.ReadWriter, versionLine []byte) ([]byte, error) {
 	return readVersion(rw)
 }
 
-const maxVersionStringBytes = 255
+// maxVersionStringBytes is the most of one line, as in OpenSSH. A line before the version can be long.
+const maxVersionStringBytes = 8192
 
 // maxPreVersionLines is how many other lines a host can send first.
 const maxPreVersionLines = 1024

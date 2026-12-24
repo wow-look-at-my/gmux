@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"slices"
+	"strings"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -98,6 +99,30 @@ func (t *handshakeTransport) endKeyExchange(request *pendingKex, err error) {
 	t.writeCond.Broadcast()
 }
 
+// software is the name and the release in a version line.
+func software(version []byte) string {
+	_, rest, _ := strings.Cut(string(version), "-")
+	_, name, _ := strings.Cut(rest, "-")
+	return name
+}
+
+// keyExchanges are the methods to offer.
+func (t *handshakeTransport) keyExchanges() []string {
+	names, host := slices.Clone(t.config.KeyExchanges), software(t.serverVersion)
+	if strings.HasPrefix(host, "OpenSSH_6.5") || strings.HasPrefix(host, "OpenSSH_6.6") && !strings.HasPrefix(host, "OpenSSH_6.6.1") {
+		names = slices.DeleteFunc(names, func(name string) bool { return name == KeyExchangeCurve25519LibSSH })
+	}
+	return names
+}
+
+// groupBits is the size of group to ask for. Cisco's server refuses a larger one than this.
+func (t *handshakeTransport) groupBits(algs *NegotiatedAlgorithms) uint32 {
+	if strings.HasPrefix(software(t.serverVersion), "Cisco-1.") {
+		return min(algs.groupBits(), 4096)
+	}
+	return algs.groupBits()
+}
+
 // sendKexInit starts a key exchange, or answers one. It sends nothing when it did already.
 func (t *handshakeTransport) sendKexInit() error {
 	t.mu.Lock()
@@ -107,7 +132,7 @@ func (t *handshakeTransport) sendKexInit() error {
 	}
 
 	msg := &kexInitMsg{
-		KexAlgos:                slices.Clone(t.config.KeyExchanges),
+		KexAlgos:                t.keyExchanges(),
 		ServerHostKeyAlgos:      t.hostKeyAlgorithms,
 		CiphersClientServer:     t.config.Ciphers,
 		CiphersServerClient:     t.config.Ciphers,
@@ -176,7 +201,7 @@ func (t *handshakeTransport) enterKeyExchange(otherInitPacket []byte) error {
 	}
 
 	result, hostKey, err := t.exchange(kex, algs, &kexRun{
-		conn: t.conn, rand: t.config.Rand, groupBits: algs.groupBits(),
+		conn: t.conn, rand: t.config.Rand, groupBits: t.groupBits(algs),
 		magics: &handshakeMagics{
 			clientVersion: t.clientVersion,
 			serverVersion: t.serverVersion,

@@ -276,26 +276,27 @@ func TestWritesWaitForASlowKeyExchange(t *testing.T) {
 	_, _, err := client.SendRequest("rekey", true, nil)
 	require.NoError(t, err)
 	<-started
-	done := make(chan error, 1)
+	// The read loop can have to send any of these, so none of them waits.
+	for range 2 * maxPendingPackets {
+		_, _, err := client.SendRequest("note", false, []byte("x"))
+		require.NoError(t, err)
+	}
+	raw := client.Conn.(*connection).transport
+	done := make(chan struct{})
 	go func() {
-		var err error
-		for range 2 * maxPendingPackets {
-			_, _, one := client.SendRequest("note", false, []byte("x"))
-			err = errors.Join(err, one)
-		}
-		done <- err
+		raw.waitForRoom()
+		close(done)
 	}()
 	select {
 	case <-done:
-		assert.Fail(t, "more packets waited than there is room for")
+		assert.Fail(t, "data went on with no room for it")
 	case <-time.After(100 * time.Millisecond):
 	}
 	close(gate)
-	require.NoError(t, <-done)
+	<-done
 	ask(t, client, 1000)
 
 	// Only the package itself starts a key exchange.
-	raw := client.Conn.(*connection).transport
 	assert.Error(t, raw.writePacket([]byte{msgKexInit}))
 	assert.Error(t, raw.writePacket([]byte{msgNewKeys}))
 }
