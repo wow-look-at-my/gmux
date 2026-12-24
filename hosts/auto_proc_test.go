@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -194,6 +195,30 @@ func TestASessionOfTheUsersIsNeverTheKeepers(t *testing.T) {
 		still, err := tmux("list-windows", "-a", "-F", "#{session_name} #{window_id} #{window_name} #{pane_pid}")
 		require.NoError(t, err)
 		assert.Equal(t, before, still)
+	})
+}
+
+// A socket file that no server listens on is no server. A line asks the tmux of the socket, and goes on.
+func TestASocketFileWithNoServerHoldsNothing(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		dir, tmux := defaultServer(t, bin)
+		stale := filepath.Join(dir, "tmux-"+strconv.Itoa(os.Getuid()), ownSocket)
+		ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: stale, Net: "unix"})
+		require.NoError(t, err)
+		ln.SetUnlinkOnClose(false)
+		require.NoError(t, ln.Close())
+		require.FileExists(t, stale)
+		path, _ := farPath(t, nil)
+		require.NoError(t, os.Symlink(bin, filepath.Join(path, "tmux")))
+
+		assert.Empty(t, strings.TrimSpace(line(t, path, dir, autoWindows("one"))), "a socket nobody listens on holds no window")
+		line(t, path, dir, (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far", Kind: "local"}}).Command())
+		marked, err := tmux("-L", ownSocket, "list-sessions", "-F", "#{@gmux_keeper}")
+		require.NoError(t, err, "the keeper started its tmux where the socket file was: %s", marked)
+		assert.Equal(t, "one", marked)
+		sessions, err := tmux("list-sessions", "-F", "#{session_name}")
+		require.NoError(t, err)
+		assert.Equal(t, "work", sessions, "the tmux of the user has the sessions it had")
 	})
 }
 
