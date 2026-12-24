@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -20,15 +21,26 @@ func record(kind uint16, data []byte) []byte {
 	return append(binary.BigEndian.AppendUint16(out, uint16(len(data))), data...)
 }
 
+// bothPorts listens on one port with tcp and with udp. Another program can hold a port for one of them.
+func bothPorts(t *testing.T) (tcp net.Listener, udp net.PacketConn) {
+	require.Eventually(t, func() bool {
+		var err error
+		if tcp, err = net.Listen("tcp", "127.0.0.1:0"); err != nil {
+			return false
+		}
+		if udp, err = net.ListenPacket("udp", tcp.Addr().String()); err != nil {
+			tcp.Close()
+		}
+		return err == nil
+	}, 10*time.Second, time.Millisecond)
+	return tcp, udp
+}
+
 // serveDNS answers each question with the flags and the records given. The answer over udp is cut when cut is set.
 func serveDNS(t *testing.T, flags uint16, cut bool, records ...[]byte) {
 	t.Serial("the test puts its own server in place of the ones of resolv.conf")
-	udp, err := net.ListenPacket("udp", "127.0.0.1:0")
-	require.NoError(t, err)
-	t.Cleanup(func() { udp.Close() })
-	tcp, err := net.Listen("tcp", udp.LocalAddr().String())
-	require.NoError(t, err)
-	t.Cleanup(func() { tcp.Close() })
+	tcp, udp := bothPorts(t)
+	t.Cleanup(func() { tcp.Close(); udp.Close() })
 	file := filepath.Join(t.TempDir(), "resolv.conf")
 	require.NoError(t, os.WriteFile(file, []byte("search x\noptions edns0 trust-ad\nnameserver "+udp.LocalAddr().String()+"\n"), 0o600))
 	real := resolvConf

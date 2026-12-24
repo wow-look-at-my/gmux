@@ -56,7 +56,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 ## gmux's own ssh
 
 - gmux reaches an ssh host with a client of its own, in its own process. `sshconf/` reads the user's config, `sshc/` connects and signs in, and `link/native.go` shares the connections. Each keeper, mirror and one-shot command is a session on one connection to the host.
-- Its tests compare it with `ssh -G`. It gives an error for anything it does not follow to the letter, and never a guess.
+- Its tests compare it with `ssh -G`. It gives an error for anything it does not follow to the letter, and never a guess. The settings, their values and the rules for keys are those of OpenSSH 10.6.
 - An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This is a config that this client does not read to the end, such as one with a setting of a newer release. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
 - A host whose `ssh` field names another program than `ssh` always goes to that program. A test uses that to drive the program.
 - The questions of a sign-in show on the console of the link (`link/asker.go`). A program with a connection of its own asks in its pane (`link/program.go`).
