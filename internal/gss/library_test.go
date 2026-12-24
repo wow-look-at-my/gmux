@@ -173,7 +173,7 @@ func TestTheLibraryOfTheMachineSaysWhyItFails(t *testing.T) {
 func TestTheKerberosOfTheMachineAnswers(t *testing.T) {
 	lib := openLibrary()
 	if lib == nil {
-		assert.False(t, onDarwin() && canLoad, "macOS has the library")
+		assert.False(t, canLoad(), "macOS has the library")
 		return
 	}
 	err := newNative(lib, "").check("none-such.invalid")
