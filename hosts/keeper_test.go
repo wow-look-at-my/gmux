@@ -217,7 +217,9 @@ func TestAKeeperSessionThatHoldsAnotherServersProgramStays(t *testing.T) {
 
 		ma.KillSession(sa)
 		require.Eventually(t, func() bool { return owned(srv, "aaa") == 0 && len(ha.Status()) == 0 }, wait, tick)
-		assert.Equal(t, []string{"keeper-bbb"}, sessionsOn(srv), "each server has a session of its own, and the other one stays")
+		// The session goes a moment after the host does.
+		require.Eventually(t, func() bool { return assert.ObjectsAreEqual([]string{"keeper-bbb"}, sessionsOn(srv)) }, wait, tick,
+			"each server has a session of its own, and the other one stays: %q", sessionsOn(srv))
 		b.Input([]byte("still-b\r"))
 		shows(t, b, "still-b")
 
