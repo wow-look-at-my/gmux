@@ -96,6 +96,10 @@ func (s *service) readChecksum(sum types.Checksum, key types.EncryptionKey) erro
 	if err := s.forwarded.Unmarshal(b[28:]); err != nil {
 		return err
 	}
+	// Heimdal can leave it in the clear, since the message around it is encrypted.
+	if s.forwarded.EncPart.EType == 0 {
+		return s.forwarded.DecryptedEncPart.Unmarshal(s.forwarded.EncPart.Cipher)
+	}
 	return s.forwarded.DecryptEncPart(key)
 }
 
