@@ -93,6 +93,9 @@ func reachedBy(cfg Host) string {
 		}
 		return "tmux on this machine"
 	default:
+		if cfg.Forwards {
+			return "ssh " + t.Dest + " with its ports"
+		}
 		return "ssh " + t.Dest
 	}
 }

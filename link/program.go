@@ -43,7 +43,7 @@ func NewProgram(term string, cols, rows int, output func([]byte)) (*Program, con
 // why the program never ran, and ErrProgram when the ssh program has to run it.
 func (p *Program) Run(ctx context.Context, n *Native, command []string) (status int, err error) {
 	defer p.Close()
-	conn, err := n.open(ctx, p.console, false, 0)
+	conn, err := n.open(ctx, p.console, false, false, 0)
 	if err != nil {
 		if ctx.Err() != nil {
 			err = errors.New("the sign-in was stopped")

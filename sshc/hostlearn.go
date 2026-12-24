@@ -9,6 +9,8 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 const (
@@ -40,12 +42,12 @@ func (h *hostKeys) updates() string {
 }
 
 // learn passes the requests of a host on, except the one with its keys. settled closes once that one is dealt with.
-func (c *Conn) learn(h *hostKeys, on ssh.Conn, requests <-chan *ssh.Request) (rest <-chan *ssh.Request, settled <-chan struct{}) {
+func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) (rest <-chan *wire.Request, settled <-chan struct{}) {
 	how := ""
 	if h.learns && len(h.own) > 0 {
 		how = h.updates()
 	}
-	out, done := make(chan *ssh.Request), make(chan struct{})
+	out, done := make(chan *wire.Request), make(chan struct{})
 	go func() {
 		defer close(out)
 		seen := false
@@ -73,7 +75,7 @@ func (c *Conn) learn(h *hostKeys, on ssh.Conn, requests <-chan *ssh.Request) (re
 }
 
 // update compares the keys of a host with the files, has the host prove each new one, and writes them.
-func (c *Conn) update(h *hostKeys, on ssh.Conn, payload []byte, ask bool) error {
+func (c *Conn) update(h *hostKeys, on wire.Conn, payload []byte, ask bool) error {
 	keys, err := h.offered(payload)
 	if err != nil || len(keys) == 0 {
 		return err
@@ -130,7 +132,7 @@ func (h *hostKeys) offered(payload []byte) ([]ssh.PublicKey, error) {
 }
 
 // prove has the host sign with each new key. A key with a weak signature goes out of the plan.
-func prove(on ssh.Conn, plan *hostfile.Update) error {
+func prove(on wire.Conn, plan *hostfile.Update) error {
 	var request []byte
 	for _, key := range plan.New {
 		request = append(request, ssh.Marshal(struct{ Blob []byte }{key.Marshal()})...)
@@ -143,7 +145,7 @@ func prove(on ssh.Conn, plan *hostfile.Update) error {
 		return errors.New("the host does not prove that its keys are its own")
 	}
 	shown := ""
-	if with, ok := on.(ssh.AlgorithmsConnMetadata); ok {
+	if with, ok := on.(wire.AlgorithmsConnMetadata); ok {
 		shown = with.Algorithms().HostKey
 	}
 	for _, key := range plan.New {

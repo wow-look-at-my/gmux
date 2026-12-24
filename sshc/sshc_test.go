@@ -386,8 +386,6 @@ func TestAKeyWithAPassphraseIsOpenedWhenTheHostTakesIt(t *testing.T) {
 	_, err = dial(t, sshd.Config("IdentityFile "+locked, "BatchMode yes"), "t", Options{Console: console})
 	kindIs(t, err, Auth)
 	assert.Zero(t, console.asked)
-	_, err = dial(t, sshd.Config("IdentityFile "+locked, "IgnoreUnknown UseKeychain", "UseKeychain yes"), "t", Options{Console: console})
-	kindIs(t, err, Program)
 }
 
 func TestCertificatesSignInAndNameHosts(t *testing.T) {
@@ -424,8 +422,8 @@ func TestCertificatesSignInAndNameHosts(t *testing.T) {
 func TestWhatOnlyTheSSHProgramHasIsLeftToIt(t *testing.T) {
 	sshd := sshtest.Start(t)
 	for _, line := range []string{
-		"PKCS11Provider /lib/p11.so", "HostbasedAuthentication yes",
-		"Ciphers 3des-ctr", "KexAlgorithms none-such", "RekeyLimit 1G",
+
+		"Ciphers 3des-ctr", "KexAlgorithms none-such", "RekeyLimit lots",
 	} {
 		_, err := dial(t, sshd.Config(line), "t", Options{})
 		var why *Error

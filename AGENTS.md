@@ -21,7 +21,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `vt/` — the terminal emulator: parser, grid, scrollback, modes, pictures. Not goroutine-safe: the pane locks.
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
 - `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
-- `sshconf/` — reads the ssh config of the user as ssh itself does. `sshc/` — the ssh client: connect, host keys, sign-in, sessions.
+- `sshconf/` — reads the ssh config of the user as ssh itself does. `sshc/` — the ssh client: connect, host keys, sign-in, sessions. `sshc/wire/` — the ssh protocol under it.
 - `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
 - `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use. `hosts/sh/` holds the shell scripts of a host with no gmux and no tmux.
 - `layout/` — the split tree of one window and its geometry. Pure.
@@ -35,6 +35,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/hostfile/` — `known_hosts` files, and the fingerprint and the picture of a key. `internal/krl/` — lists of revoked keys. `internal/names/` — the addresses of a host, and its key fingerprints in the DNS.
+- `internal/forward/` — the ports, X11 and the tunnel of an ssh config. `internal/sshhelper/` — security keys, PKCS#11 tokens and `ssh-keysign`. `internal/gss/` — Kerberos.
 - `internal/umac/`, `internal/sntrup761/` — two algorithms of OpenSSH that Go's library does not have.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
@@ -70,7 +71,7 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - No client of gmux stays on a host behind a lost connection. A keeper attaches to its own session with `-d`. Keepers of this server in one session, such as multiple names of one machine, leave `-d` out (`Manager.lone`). A gmux server ends a control client that sends nothing (`controlIdle`).
 - The keeper makes and marks its session in one tmux command (`fresh` in `hosts/sh/tmux.sh`). A `tmux.conf` that ends what has no client ends neither that session nor a tmux server of this server alone.
 - A session with no mark of this server is the user's (`host.shared`). gmux sets no option on it and adopts nothing from it. The keeper is in one only for a program a pane holds.
-- gmux reaches a host with an ssh client of its own (`sshc/`, `link/native.go`). The ssh program stands in only where the config needs it (`sshc.Program`). The log says why. The program then rides a control master gmux owns, or none (`link.Transport`). gmux sends no command to a master of the user's ssh config. It opens no port forward of that config.
+- gmux reaches a host with an ssh client of its own (`sshc/`, `link/native.go`). The ssh program stands in only where the config needs it (`sshc.Program`). The log says why. The program then rides a control master gmux owns, or none (`link.Transport`). gmux sends no command to a master of the user's ssh config. It opens the port forwards of that config only for a host with `Forwards`.
 - A question that comes every few seconds starts no program: a start can cost far more than the answer. The kernel answers about a process inside this one (`pty/describe.go`). A command on a connected host is a session on the connection there is (`link/native.go`, `link/ride.go`). A host with no link that refuses a look is left alone for `missedLooks` intervals (`server/follow.go`).
 - A connection whose host sends nothing for `beatLimit` ends. ssh ends one too, by its keepalive (`link.AliveEvery`, `link.AliveMisses`). Both limits are several seconds, and so is `link.ConnectWait`: a busy host answers late. The shortest limit is the one that drops it. Its link starts again after `link.DefaultRetry`. A host gets one sign-in that fails in each interval, however many links wait (`link.Paced`).
 - The time of a connection is the time since the process started (`sinceStart`), which a sleep or a new wall clock does not move. A mirror on a channel hears with the connection that carries it (`host.lastHeard`).

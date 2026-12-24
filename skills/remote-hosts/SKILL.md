@@ -57,13 +57,17 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 
 - gmux reaches an ssh host with a client of its own, in its own process. `sshconf/` reads the user's config, `sshc/` connects and signs in, and `link/native.go` shares the connections. Each keeper, mirror and one-shot command is a session on one connection to the host.
 - Its tests compare it with `ssh -G`. It gives an error for anything it does not follow to the letter, and never a guess.
-- An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This covers Kerberos, a PKCS#11 provider and a security key that no agent has. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
+- An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This is a config that this client does not read to the end, such as one with a setting of a newer release. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
 - A host whose `ssh` field names another program than `ssh` always goes to that program. A test uses that to drive the program.
 - The questions of a sign-in show on the console of the link (`link/asker.go`). A program with a connection of its own asks in its pane (`link/program.go`).
 - An extra start of a program is left only where the config names one, such as a `ProxyCommand`.
 - On a Mac the names of a VPN and of the local network are not in `resolv.conf`. `internal/names` asks mDNSResponder over its socket.
-- Go's library has no compression. A `Compression` of the config is left out. The log says so.
-- The key of a host is checked by the rules of `check_host_key` in OpenSSH (`sshc/hostkey.go`). `internal/hostfile` reads and changes the `known_hosts` files, `internal/krl` reads the file of `RevokedHostKeys`, and `internal/names` asks the DNS for `VerifyHostKeyDNS`. A host key that is not the known one, which `StrictHostKeyChecking no` takes all the same, turns off passwords, the agent and the forwards.
+- `sshc/wire/` is the protocol: the client half of `golang.org/x/crypto/ssh`, with each algorithm and extension of the client of OpenSSH. OpenSSH's own source is what its behaviour follows.
+- `internal/sshhelper` runs the helpers of OpenSSH for a security key, a PKCS#11 token and a host key of this machine. They are the programs that ssh itself starts. `internal/gss` signs in with Kerberos tickets in plain Go. macOS keeps tickets in a store that only its own library reads. A host that takes those goes to the ssh program.
+- `UseKeychain` runs Apple's `ssh-add`, which is the only program the keychain opens for (`sshc/keychain.go`).
+- `internal/forward` opens X11, the ports and the tunnel of the config. Ports and the tunnel open only for a host with `Forwards`, on one connection of the host. A tunnel on a Mac fails: the Go fork refuses the calls that make one.
+- `sshc/keywords_test.go` fails for a setting that is read and not used. A setting with no use here has its reason in that file.
+- The rules of `check_host_key` in OpenSSH check the key of a host (`sshc/hostkey.go`). `internal/hostfile` reads and changes the `known_hosts` files, `internal/krl` reads the file of `RevokedHostKeys`, and `internal/names` asks the DNS for `VerifyHostKeyDNS`. A host key that is not the known one, which `StrictHostKeyChecking no` takes all the same, turns off passwords, the agent and the forwards.
 - A connection on which nothing arrives for `aliveLimit` ends. One with no session closes after `masterPersist`.
 
 ## The ssh program
@@ -72,7 +76,7 @@ This section is for a host that gmux's own ssh hands to the ssh program.
 
 - gmux runs `ssh -T DEST --` with options of its own (`link.Transport`). To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
 - Every connection of gmux rides a control master gmux owns, or none. The control master of the user's ssh config carries nothing of gmux. gmux sends that master no command, and never `-O stop` or `-O exit`.
-- `ClearAllForwardings=yes` keeps a connection of gmux from opening the port forwards of the user's config. The user's connection holds those ports.
+- `ClearAllForwardings=yes` keeps a connection of gmux from opening the port forwards of the user's config. The user's connection holds those ports. A host with `Forwards` leaves it out.
 - ssh ends a connection of gmux whose host stops answering: `ServerAliveInterval` and `ServerAliveCountMax` (`link.AliveEvery`, `link.AliveMisses`). `ConnectTimeout` bounds a try to a host out of reach (`link.ConnectWait`). A host behind a jump host or a proxy command gets `link.ProxyWait`: ssh counts the sign-in there as part of the connect. The proxy command also gets that sign-in can wait for a person. A connect that hangs there still ends. `sshConfig` asks `ssh -G`. Only the try that connects asks (`link.Transport.Probe`), with no lock held, and an answer stands for `configFresh`. An ssh config can pick a jump host by the network of the moment. A `ConnectTimeout` of the config takes the place of gmux's. gmux turns a `RemoteCommand` of the config off. This is because ssh runs no other command beside one. The master of gmux ends the same way, so a try never rides a dead master for long.
 - A connection that stopped answering ends at once, and the link starts the next try. Nothing waits for a master in between.
 - A program on a plain shell ends with its connection. That connection has no master and no such limit of gmux's (`link.Transport.Terminal`).

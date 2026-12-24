@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -207,12 +208,24 @@ func TestTheDNSVouchesOnlyForTheKeyItHas(t *testing.T) {
 
 func TestTheSocketTakesTheSettingsOfTheConfig(t *testing.T) {
 	sshd := sshtest.Start(t)
-	c, err := dial(t, sshd.Config("BindInterface lo", "IPQoS af21 cs1", "TCPKeepAlive no", "ConnectionAttempts 2"), "t", Options{})
+	interfaces, err := net.Interfaces()
+	require.NoError(t, err)
+	at := slices.IndexFunc(interfaces, func(one net.Interface) bool { return one.Flags&net.FlagLoopback != 0 })
+	require.GreaterOrEqual(t, at, 0)
+	c, err := dial(t, sshd.Config("BindInterface "+interfaces[at].Name, "IPQoS af21 cs1", "TCPKeepAlive no", "ConnectionAttempts 2"), "t", Options{})
 	require.NoError(t, err)
 	out, _, _ := run(t, c, `echo "${SSH_CONNECTION%% *}"`, "")
 	assert.Equal(t, "127.0.0.1\n", out)
-	_, err = dial(t, sshd.Config("BindAddress 127.0.0.7"), "t", Options{})
-	assert.NoError(t, err)
+	local := "127.0.0.7"
+	if ln, err := net.Listen("tcp", local+":0"); err == nil {
+		ln.Close()
+	} else {
+		local = "127.0.0.1"
+	}
+	c, err = dial(t, sshd.Config("BindAddress "+local), "t", Options{})
+	require.NoError(t, err)
+	out, _, _ = run(t, c, `echo "${SSH_CONNECTION%% *}"`, "")
+	assert.Equal(t, local+"\n", out)
 	_, err = dial(t, sshd.Config("BindInterface none-such"), "t", Options{})
 	kindIs(t, err, Network)
 	for word, want := range map[string]int{"none": -1, "ef": 0xb8, "le": 4, "cs1": 0x20, "af43": 0x98, "0x10": 16, "8": 8} {

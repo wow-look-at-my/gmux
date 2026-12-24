@@ -46,7 +46,7 @@ var defaults = map[string]string{
 	"pubkeyauthentication": "yes", "passwordauthentication": "yes", "kbdinteractiveauthentication": "yes",
 	"serveralivecountmax": "3", "requiredrsasize": "1024", "canonicalizehostname": "no", "canonicalizemaxdots": "1",
 	"canonicalizefallbacklocal": "yes", "fingerprinthash": "sha256", "forwardx11timeout": "1200", "tcpkeepalive": "yes",
-	"forwardx11trusted": trustedX11(), "xauthlocation": "xauth", "streamlocalbindmask": "0177", "enableescapecommandline": "no",
+	"forwardx11trusted": trustedX11(), "xauthlocation": "xauth", "streamlocalbindmask": "0177", "warnweakcrypto": "yes", "enableescapecommandline": "no",
 }
 
 // Debian's ssh has it on, and every other has it off.

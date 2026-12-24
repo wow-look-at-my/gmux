@@ -65,6 +65,18 @@ var keywords = func() map[string]kind {
 	return table
 }()
 
+// Keywords are the settings that say something to an ssh client of today, by their newest names.
+func Keywords() []string {
+	var names []string
+	for name, k := range keywords {
+		if k != ignored {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
+}
+
 // aliases are the older names of settings.
 var aliases = map[string]string{
 	"challengeresponseauthentication": "kbdinteractiveauthentication", "dsaauthentication": "pubkeyauthentication",

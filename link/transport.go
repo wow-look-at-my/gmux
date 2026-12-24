@@ -24,6 +24,8 @@ type Transport struct {
 	Options []string
 	// Native is gmux's own ssh to the host.
 	Native *Native
+	// Forwards has the connection open the ports of the ssh config.
+	Forwards bool
 	// noTouch leaves out each key that waits for a touch.
 	noTouch bool
 	// Master is the socket of the control master gmux owns for the host.
@@ -85,6 +87,8 @@ func (t Transport) Command(remote []string) []string {
 // Terminal is the argv that runs a remote command on a terminal. An "ssh" transport asks the host for one, on a
 // connection of its own: the program ends with it. Any other transport uses the caller's terminal.
 func (t Transport) Terminal(remote []string) []string {
+	// The master of the host holds the ports, and not each program.
+	t.Forwards = false
 	if t.Kind != "ssh" {
 		return t.Command(remote)
 	}
@@ -105,7 +109,10 @@ func quoted(remote []string) []string {
 
 // private keeps a connection of gmux apart from the user's own, and bounds how long it takes to reach the host.
 func (t Transport) private() []string {
-	argv := []string{"-o", "ClearAllForwardings=yes"}
+	var argv []string
+	if !t.Forwards {
+		argv = append(argv, "-o", "ClearAllForwardings=yes")
+	}
 	if t.Config.Command {
 		argv = append(argv, "-o", "RemoteCommand=none")
 	}

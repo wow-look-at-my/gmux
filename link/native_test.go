@@ -2,6 +2,9 @@ package link
 
 import (
 	"context"
+	"fmt"
+	"io"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,7 +20,7 @@ import (
 
 // ownSSH is the transport of gmux's own ssh to the host of an sshd. No ssh program stands behind it.
 func ownSSH(t *testing.T, config string, persist time.Duration) Transport {
-	n := NewNative("t", []string{"ssh", "-F", config}, "t", persist, t.Logf)
+	n := NewNative("t", []string{"ssh", "-F", config}, "t", false, persist, t.Logf)
 	return Transport{Kind: "ssh", Dest: "t", SSH: []string{filepath.Join(t.TempDir(), "no-ssh")}, Native: n}
 }
 
@@ -55,6 +58,39 @@ func TestALinkOfGmuxsOwnSSHAsksOnItsConsole(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "fed", out)
 	assert.Equal(t, 1, sshd.Logins())
+}
+
+func TestOneConnectionHoldsThePortsOfTheConfig(t *testing.T) {
+	sshd := sshtest.Start(t)
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	address := ln.Addr().String()
+	ln.Close()
+	_, port, err := net.SplitHostPort(address)
+	require.NoError(t, err)
+	open := func() bool {
+		conn, err := net.Dial("tcp", address)
+		if err == nil {
+			conn.Close()
+		}
+		return err == nil
+	}
+	config := sshd.Config(fmt.Sprintf("LocalForward %s 127.0.0.1:%d", port, sshd.Port))
+	n := NewNative("t", []string{"ssh", "-F", config}, "t", true, 50*time.Millisecond, t.Logf)
+	require.NoError(t, n.dial(t.Context(), nil, false))
+	assert.True(t, open())
+	require.NoError(t, n.dial(t.Context(), nil, false), "a second connection leaves the ports to the first")
+
+	// The newest connection takes the session, and the ports stay for as long as it runs.
+	in, feed := io.Pipe()
+	s, err := n.session("exec cat", in, io.Discard, io.Discard)
+	require.NoError(t, err)
+	time.Sleep(1200 * time.Millisecond)
+	assert.True(t, open(), "the ports closed while the host was in use")
+	feed.Close()
+	s.wait()
+	require.Eventually(t, func() bool { return !open() }, wait, tick, "the ports outlive every use of the host")
+	require.Eventually(t, func() bool { return !n.Live() }, wait, tick)
 }
 
 func TestCtrlCEndsASignInOfGmuxsOwnSSH(t *testing.T) {

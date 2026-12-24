@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"io"
 	"net"
-	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -18,8 +17,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // Kind says what kind of thing kept a connection from coming up.
@@ -64,6 +66,8 @@ type Options struct {
 	Wait, ProxyWait time.Duration
 	// Alive is how long a connection lasts on which nothing comes from the host. Zero leaves that to the config.
 	Alive time.Duration
+	// Forwards opens the ports and the tunnel of the config. A second connection to a host leaves them to the first.
+	Forwards bool
 	// Logf writes a line for the log.
 	Logf func(format string, args ...any)
 }
@@ -76,7 +80,7 @@ func (o Options) logf(format string, args ...any) {
 
 // Conn is a connection to a host that is signed in.
 type Conn struct {
-	client *ssh.Client
+	client *wire.Client
 	conf   *sshconf.Config
 	// wire is the connection under it, and heard when the host last sent something on it.
 	wire  net.Conn
@@ -85,25 +89,23 @@ type Conn struct {
 	// through is the jump host that carries the connection. It ends with it.
 	through *Conn
 	agent   string
+	// x11, forwards and tunnel are nil for a connection with none.
+	x11      *forward.X11
+	forwards *forward.Forwards
+	tunnel   *forward.Tunnel
 }
 
 // Dial connects to the host of a config and signs in. The end of ctx ends a try, and no connection that is up.
 func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
-	if err := follows(conf); err != nil {
-		return nil, err
-	}
-	for _, keyword := range []string{"compression", "channeltimeout"} {
-		if conf.Yes(keyword) || len(conf.List(keyword)) > 0 {
-			o.logf("%s: gmux's own ssh does without the %s of the ssh config", conf.Name, keyword)
-		}
-	}
 	jump, err := conf.Jump(ctx)
 	if err != nil {
 		return nil, failed(Program, "%w", err)
 	}
 	var through *Conn
 	if jump != nil {
-		if through, err = Dial(ctx, jump, o); err != nil {
+		over := o
+		over.Forwards = false
+		if through, err = Dial(ctx, jump, over); err != nil {
 			var why *Error
 			if errors.As(err, &why) {
 				return nil, failed(why.Kind, "the jump host %s: %w", jump.Name, why.Err)
@@ -116,29 +118,6 @@ func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
 		through.Close()
 	}
 	return c, err
-}
-
-// follows refuses a config with a setting this client does not have.
-func follows(conf *sshconf.Config) *Error {
-	for _, keyword := range []string{
-		"pkcs11provider", "rekeylimit",
-	} {
-		if conf.Set(keyword) {
-			return failed(Program, "the ssh config sets %s", keyword)
-		}
-	}
-	for _, keyword := range []string{"hostbasedauthentication"} {
-		if conf.Yes(keyword) {
-			return failed(Program, "the ssh config sets %s", keyword)
-		}
-	}
-	if how := strings.ToLower(conf.Value("tunnel")); how != "" && how != "no" && how != "false" {
-		return failed(Program, "the ssh config sets Tunnel")
-	}
-	if conf.Yes("forwardx11") && os.Getenv("DISPLAY") != "" {
-		return failed(Program, "the ssh config forwards X11")
-	}
-	return nil
 }
 
 func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn) (*Conn, error) {
@@ -183,14 +162,14 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 	}
 	heard := &atomic.Int64{}
 	heard.Store(int64(sinceStart()))
-	wire := &counted{Conn: raw, heard: heard}
-	stop := context.AfterFunc(ctx, func() { wire.Close() })
+	under := &counted{Conn: raw, heard: heard}
+	stop := context.AfterFunc(ctx, func() { under.Close() })
 
-	s := &signIn{ctx: ctx, conf: conf, o: o}
+	s := &signIn{ctx: ctx, conf: conf, o: o, wire: raw}
 	defer s.close()
 	config, err := s.config()
 	if err != nil {
-		wire.Close()
+		under.Close()
 		return nil, err
 	}
 	check := config.HostKeyCallback
@@ -201,9 +180,9 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		}
 		return check(name, remote, key)
 	}
-	inner, channels, requests, err := ssh.NewClientConn(wire, s.address, config)
+	inner, channels, requests, err := wire.NewClientConn(under, s.address, config)
 	if err != nil {
-		wire.Close()
+		under.Close()
 		if s.why != nil {
 			return nil, s.why
 		}
@@ -213,27 +192,22 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		return nil, timedOut(err)
 	}
 	if !stop() {
-		wire.Close()
+		under.Close()
 		return nil, timedOut(context.Cause(ctx))
 	}
-	c := &Conn{conf: conf, wire: wire, heard: heard, done: make(chan struct{}), through: through}
+	s.warnWeak(inner.Algorithms().KeyExchange)
+	c := &Conn{conf: conf, wire: under, heard: heard, done: make(chan struct{}), through: through}
 	rest, learned := c.learn(s.keys, inner, requests)
-	c.client = ssh.NewClient(inner, channels, rest)
+	c.client = wire.NewClient(inner, channels, rest)
 	if s.keys.learns && s.keys.updates() == "ask" {
 		select {
 		case <-learned:
 		case <-time.After(learnWait):
 		}
 	}
-	if !s.unsafe {
-		if c.agent, err = forwardedAgent(conf); err != nil {
-			c.client.Close()
-			return nil, failed(Program, "ForwardAgent: %w", err)
-		}
-		c.forwardAgent()
-	}
-	if err := localCommand(ctx, conf, o, "NONE"); err != nil {
+	if err := c.share(ctx, s); err != nil {
 		c.client.Close()
+		c.unshare()
 		return nil, err
 	}
 	if o.Alive == 0 {
@@ -282,6 +256,7 @@ func (c *Conn) watch(limit time.Duration) {
 	}()
 	defer close(c.done)
 	defer func() {
+		c.unshare()
 		if c.through != nil {
 			c.through.Close()
 		}

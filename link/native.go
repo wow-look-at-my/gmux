@@ -9,6 +9,7 @@ import (
 	"errors"
 	"io"
 	"os"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -28,7 +29,9 @@ type Native struct {
 	name, dest string
 	args       []string
 	persist    time.Duration
-	logf       func(format string, args ...any)
+	// forwards has one connection open the ports and the tunnel of the config.
+	forwards bool
+	logf     func(format string, args ...any)
 
 	mu    sync.Mutex
 	conns []*shared
@@ -41,13 +44,15 @@ type Native struct {
 type shared struct {
 	*sshc.Conn
 	users int
+	// ports is set for the connection that holds the ports of the config.
+	ports bool
 	idle  *time.Timer
 }
 
 // NewNative makes the client of a host. command is the user's ssh command for it, and persist how long a
 // connection outlives its last session. It is nil when the user named another program than ssh.
-func NewNative(name string, command []string, dest string, persist time.Duration, logf func(string, ...any)) *Native {
-	n := &Native{name: name, dest: dest, persist: persist, logf: logf}
+func NewNative(name string, command []string, dest string, forwards bool, persist time.Duration, logf func(string, ...any)) *Native {
+	n := &Native{name: name, dest: dest, forwards: forwards, persist: persist, logf: logf}
 	if len(command) > 0 {
 		if command[0] != "ssh" {
 			return nil
@@ -137,14 +142,19 @@ func (n *Native) release(c *shared) {
 	c.idle = time.AfterFunc(n.persist, func() {
 		n.mu.Lock()
 		defer n.mu.Unlock()
-		if c.users == 0 {
+		switch {
+		case c.users > 0:
+		case c.ports && slices.ContainsFunc(n.live(), func(other *shared) bool { return other.users > 0 }):
+			// The ports stay open while anything of gmux uses the host.
+			c.idle.Reset(n.persist)
+		default:
 			c.Close()
 		}
 	})
 }
 
 // open makes a connection to the host and signs in. errProgram is for a host that needs the ssh program.
-func (n *Native) open(ctx context.Context, console sshc.Console, noTouch bool, alive time.Duration) (*sshc.Conn, error) {
+func (n *Native) open(ctx context.Context, console sshc.Console, noTouch, ports bool, alive time.Duration) (*sshc.Conn, error) {
 	n.mu.Lock()
 	program := n.program != "" && time.Now().Before(n.until)
 	n.mu.Unlock()
@@ -156,7 +166,7 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch bool, a
 	if err == nil {
 		conn, err = sshc.Dial(ctx, conf, sshc.Options{
 			Console: console, NoTouch: noTouch, Wait: ConnectWait * time.Second, ProxyWait: ProxyWait * time.Second,
-			Alive: alive, Logf: n.logf,
+			Alive: alive, Forwards: ports, Logf: n.logf,
 		})
 		var why *sshc.Error
 		if err != nil && (!errors.As(err, &why) || why.Kind != sshc.Program) {
@@ -179,13 +189,16 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch bool, a
 
 // dial adds a connection to the ones that are shared.
 func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) error {
-	conn, err := n.open(ctx, console, noTouch, aliveLimit)
+	n.mu.Lock()
+	ports := n.forwards && !slices.ContainsFunc(n.live(), func(c *shared) bool { return c.ports })
+	n.mu.Unlock()
+	conn, err := n.open(ctx, console, noTouch, ports, aliveLimit)
 	if err != nil {
 		return err
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	c := &shared{Conn: conn, users: 1}
+	c := &shared{Conn: conn, users: 1, ports: ports}
 	n.conns = append(n.live(), c)
 	// The caller opens its session at once, and until then nothing uses the connection.
 	time.AfterFunc(time.Second, func() { n.release(c) })

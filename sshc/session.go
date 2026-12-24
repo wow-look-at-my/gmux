@@ -12,7 +12,6 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
-	"golang.org/x/crypto/ssh/agent"
 )
 
 // lost is the status of a command that ended with its connection, as ssh reports it.
@@ -36,14 +35,6 @@ type Session struct {
 type Terminal struct {
 	Name       string
 	Cols, Rows int
-}
-
-func (c *Conn) forwardAgent() {
-	if c.agent != "" {
-		if err := agent.ForwardToRemote(c.client, c.agent); err != nil {
-			c.agent = ""
-		}
-	}
 }
 
 // Start runs a line of the host's shell. The session reads stdin until it ends, and writes to stdout and stderr.
@@ -78,7 +69,11 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 		return nil, err
 	}
 	go func() {
-		_, _ = io.Copy(channel, stdin)
+		if every := pace(c.conf); on != nil && every > 0 && c.client.Ping(nil) == nil {
+			paced(channel, stdin, every, func() error { return c.client.Ping([]byte("PING!")) })
+		} else {
+			_, _ = io.Copy(channel, stdin)
+		}
 		_ = channel.CloseWrite()
 	}()
 	var copies sync.WaitGroup
@@ -96,6 +91,11 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 	if c.agent != "" {
 		if _, err := channel.SendRequest("auth-agent-req@openssh.com", false, nil); err != nil {
+			return err
+		}
+	}
+	if c.x11 != nil {
+		if err := c.x11.Request(channel); err != nil {
 			return err
 		}
 	}

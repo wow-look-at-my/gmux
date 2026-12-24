@@ -17,6 +17,8 @@ import (
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
+
+	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // commandSource is how an entry of KnownHostsCommand names its file.
@@ -80,8 +82,8 @@ func (h *hostKeys) takes(key ssh.PublicKey) bool {
 
 // algorithms are the kinds of key to ask the host for. A kind that is known comes first: a host shows one key.
 func (h *hostKeys) algorithms() ([]string, error) {
-	usual := ssh.SupportedAlgorithms().HostKeys
-	list, err := assemble(h.s.conf.Value("hostkeyalgorithms"), usual, append(slices.Clone(usual), ssh.InsecureAlgorithms().HostKeys...))
+	usual := wire.SupportedAlgorithms().HostKeys
+	list, err := assemble(h.s.conf.Value("hostkeyalgorithms"), usual, append(slices.Clone(usual), wire.InsecureAlgorithms().HostKeys...))
 	if err != nil {
 		return nil, failed(Program, "HostKeyAlgorithms: %w", err)
 	}

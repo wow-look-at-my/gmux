@@ -271,8 +271,14 @@ func TestGmuxReachesAHostWithNoSSHProgram(t *testing.T) {
 
 func TestAHostOnlyTheSSHProgramCanReachIsReachedByIt(t *testing.T) {
 	sshd := sshtest.Start(t)
-	// This client does not know the setting, and the program does.
-	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config("RekeyLimit 1G"), nil)
+	real, err := exec.LookPath("ssh")
+	require.NoError(t, err)
+	// The ssh on the PATH is a later release: it knows a setting that this client does not.
+	dir := t.TempDir()
+	later := "#!/bin/sh\nexec '" + real + "' -o IgnoreUnknown=LaterSetting \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ssh"), []byte(later), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config("LaterSetting yes"), nil)
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")
