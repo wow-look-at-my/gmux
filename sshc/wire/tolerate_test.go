@@ -15,6 +15,7 @@ import (
 )
 
 func TestAMessageNobodyKnowsIsAnsweredAndTheConnectionStays(t *testing.T) {
+	told := make(chan struct{})
 	address := newPeer(t, nil, func(p *peer) error {
 		if err := p.welcome(); err != nil {
 			return err
@@ -33,9 +34,16 @@ func TestAMessageNobodyKnowsIsAnsweredAndTheConnectionStays(t *testing.T) {
 		if err := p.send(&windowAdjustMsg{PeersID: 99, AdditionalBytes: 5}); err != nil {
 			return err
 		}
+		close(told)
 		return p.serve()
 	})
-	ask(t, dialPeer(t, address, peerConfig()), 1000)
+	client := dialPeer(t, address, peerConfig())
+	select {
+	case <-told:
+	case <-time.After(10 * time.Second):
+		require.Fail(t, "the host got no answer")
+	}
+	ask(t, client, 1000)
 }
 
 func TestAHostCanGoALittleOverTheWindow(t *testing.T) {
@@ -56,7 +64,10 @@ func TestAHostCanGoALittleOverTheWindow(t *testing.T) {
 			}
 			for left := int(open.PeersWindow) + over; left > 0; {
 				size := min(left, channelMaxPacket+1)
-				if err := p.send(data(size)); err != nil {
+				if err := p.send(data(size)); err != nil && over > channelWindowSize/10 {
+					// The client ends the connection.
+					return nil
+				} else if err != nil {
 					return err
 				}
 				left -= size
