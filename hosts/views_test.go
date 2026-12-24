@@ -38,7 +38,7 @@ func usersGmux(t *testing.T, srv *tmuxtest.Server) {
 	for i := 0; i < 3; i++ {
 		srv.Must("new-window", "-d", "-t", "=gmux:", "-n", "bash", "sh -c 'exec cat'")
 	}
-	srv.Must("new-window", "-d", "-t", "=gmux:", "-n", "crew", "sh -c 'stty -echo; echo crew-runs; exec cat'")
+	srv.Must("new-window", "-d", "-t", "=gmux:", "-n", "job", "sh -c 'stty -echo; echo job-runs; exec cat'")
 }
 
 // windowsOf names the windows a session of the multiplexer shows.
@@ -67,7 +67,7 @@ func TestASessionOfTheUsersNamedGmuxShowsWholeWithoutItsAnchor(t *testing.T) {
 		require.Len(t, made, 1, "the host shows as one session, with nobody naming it")
 		require.Eventually(t, func() bool { return len(windowsOf(m, made[0])) == 4 }, wait, tick,
 			"the windows shown are %q", windowsOf(m, made[0]))
-		assert.Equal(t, []string{"bash", "bash", "bash", "crew"}, windowsOf(m, made[0]),
+		assert.Equal(t, []string{"bash", "bash", "bash", "job"}, windowsOf(m, made[0]),
 			"each window of the user shows one time, and the anchor is no tab")
 		assert.Len(t, m.List(), 1, "nothing shows a second time in a session of its own")
 		assert.Equal(t, before, standing(srv), "showing the session changed nothing of it")
@@ -260,7 +260,7 @@ func TestADropAndAReconnectLeaveEveryProgramAndEveryTabAsItWas(t *testing.T) {
 			}, wait, tick, "round %d: the links never came back, or a client was left over", round)
 			assert.Equal(t, before, standing(srv), "round %d: a process or a window changed", round)
 			assert.Equal(t, sessions, sessionsOn(srv), "round %d", round)
-			assert.Equal(t, []string{"bash", "bash", "bash", "crew"}, windowsOf(m, view), "round %d", round)
+			assert.Equal(t, []string{"bash", "bash", "bash", "job"}, windowsOf(m, view), "round %d", round)
 			assert.Len(t, m.List(), 2, "round %d: a view showed a second time", round)
 		}
 		shows(t, pane, "half a line")

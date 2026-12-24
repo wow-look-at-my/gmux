@@ -471,11 +471,11 @@ tests:
 			- "proj\nproj\nsessions proj \n"
 
 	- desc: a session of the user's named gmux shows as any other, without the window that only keeps it open
-	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s gmux -n gmux tmux wait-for gmux-anchor && tmux -S "$work/t.tmux" new-window -d -t "=gmux:" -n crew "echo crew-runs; exec cat" && gmux session list --host t && name=$(gmux session mirror --host t -t gmux) && shows "$name" crew-runs >/dev/null && echo "panes $(gmux pane list -t "$name" | grep -c .)" && echo "there $(tmux -S "$work/t.tmux" list-windows -a -F "#{session_name}:#{window_name}" | tr "\n" " ")"'
+	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s gmux -n gmux tmux wait-for gmux-anchor && tmux -S "$work/t.tmux" new-window -d -t "=gmux:" -n job "echo job-runs; exec cat" && gmux session list --host t && name=$(gmux session mirror --host t -t gmux) && shows "$name" job-runs >/dev/null && echo "panes $(gmux pane list -t "$name" | grep -c .)" && echo "there $(tmux -S "$work/t.tmux" list-windows -a -F "#{session_name}:#{window_name}" | tr "\n" " ")"'
 	  exit: 0
 	  outputs:
 		stdout:
-			- "gmux\npanes 1\nthere gmux:gmux gmux:crew \n"
+			- "gmux\npanes 1\nthere gmux:gmux gmux:job \n"
 
 	- desc: the tmux of the user has the same sessions, windows and programs before, while and after gmux shows them
 	  cmd: dats/with-socket.sh 'tmuxhost t && tmux -S "$work/t.tmux" new-session -d -s mine "echo mine-runs; exec cat" && mine() { tmux -S "$work/t.tmux" list-windows -a -F "#{session_name}:#{window_id}:#{pane_pid}" | grep "^mine:"; } && before=$(mine) && gmux session new -d -s r --host t -- sh -c "echo on-the-host; exec cat" && shows r on-the-host >/dev/null && gmux host mirror t >/dev/null && shows mine mine-runs >/dev/null && echo "while $(tmux -S "$work/t.tmux" list-sessions -F "#{?#{@gmux_keeper},,#{session_name}}" | grep . | tr "\n" " ")" && gmux host disconnect t && gmux host connect t && gmux host mirror t >/dev/null && shows mine mine-runs >/dev/null && shows r on-the-host >/dev/null && [ "$before" = "$(mine)" ] && echo "the same windows and programs" && gmux server kill && i=0 && while tmux -S "$work/t.tmux" list-sessions -F "#{@gmux_keeper}" | grep -q . && [ "$i" -lt 100 ]; do i=$((i + 1)); sleep 0.1; done && echo "after $(tmux -S "$work/t.tmux" list-sessions -F "#{session_name}" | tr "\n" " ")"'
