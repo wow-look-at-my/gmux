@@ -35,6 +35,8 @@ func newManager(t *testing.T, srv *tmuxtest.Server, owner string, retry time.Dur
 }
 
 func TestATmuxThatExitsBeforeItAnswersShowsItsReason(t *testing.T) {
+	// The tmux finds the session of the server, and fails once it speaks control mode.
+	finds := `case "$*" in *-C*) ;; *list-windows*) echo '$1 kone w'; exit 0 ;; *) exit 0 ;; esac; `
 	for name, c := range map[string]struct{ script, want string }{
 		"exit":    {"echo '%exit server exited unexpectedly'; exit 1", "tmux exited: server exited unexpectedly"},
 		"refused": {"printf '%s\\n' '%begin 1 1 0' 'no space left' '%error 1 1 0' '%exit'; exit 1", "tmux refused to start: no space left"},
@@ -43,7 +45,7 @@ func TestATmuxThatExitsBeforeItAnswersShowsItsReason(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			manager := New(Options{
 				Registry: func() (Registry, error) {
-					return Registry{Hosts: []Host{{Name: "t", Kind: "local", Tmux: []string{"sh", "-c", c.script}}}}, nil
+					return Registry{Hosts: []Host{{Name: "t", Kind: "local", Tmux: []string{"sh", "-c", finds + c.script, "sh"}}}}, nil
 				},
 				Owner: "one", Scrollback: 2000, Logf: t.Logf,
 			})

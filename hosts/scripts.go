@@ -28,6 +28,8 @@ var (
 	trampSh string
 	//go:embed sh/raw.sh
 	rawSh string
+	//go:embed sh/tmux.sh
+	tmuxShFile string
 )
 
 // oneLine joins a shell script into one line, without its comments. A login shell that is csh ends a command at a

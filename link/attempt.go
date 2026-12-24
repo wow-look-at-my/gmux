@@ -86,7 +86,12 @@ func (a *attempt) connect() (Failure, string) {
 		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
 			return None, ""
 		}
-		defer leave()
+		defer func() {
+			if !l.isUp(a) && a.ctx.Err() == nil {
+				l.o.Gate.missed()
+			}
+			leave()
+		}()
 	}
 	// A ride that does not come up is followed by a try with a turn and a sign-in of its own.
 	l.walks.Store(rides)

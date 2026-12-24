@@ -19,8 +19,9 @@ import (
 
 const (
 	// mirrorWindowFormat and mirrorPaneFormat describe a mirrored session's structure, one line for each window or pane.
-	mirrorWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{window_name}"
-	mirrorPaneFormat   = "#{pane_id}\t#{pane_active}\t#{window_id}"
+	mirrorWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t" + innerFormat +
+		"\t#{" + tagOption + "}\t#{window_name}"
+	mirrorPaneFormat = "#{pane_id}\t#{pane_active}\t#{window_id}"
 	// gmuxWindowFormat adds what only a gmux host has, before the name: the floating panes, the gutter, the tabs of
 	// each place. The rows the tabs take.
 	gmuxWindowFormat = "#{window_id}\t#{window_active}\t#{window_zoomed_flag}\t#{window_layout}\t#{" +
@@ -54,10 +55,6 @@ func (m *Manager) Mirror(mx *mux.Mux, name, target string) (*mux.Session, error)
 	if err := cfg.Check(); err != nil {
 		return nil, err
 	}
-	if target == cfg.session() {
-		return nil, fmt.Errorf("%s is the session gmux keeps its own programs in", target)
-	}
-	cfg.controlDir = m.o.ControlDir
 	cfg = m.mastered(cfg)
 	m.mu.Lock()
 	if m.closed {
@@ -168,7 +165,7 @@ func (h *host) refreshStructure(c *tmuxctl.Client) {
 		format = gmuxWindowFormat
 	}
 	err := c.Send(func(r []tmuxctl.Result) {
-		st, numbers, err := structure(r, gmux)
+		st, numbers, err := structure(r, gmux, h.m.holder(h.cfg.Name))
 		if err == nil {
 			h.rebindMirror(c, numbers)
 			err = t.mx.SetStructure(t.session, st)
@@ -219,8 +216,8 @@ func (h *host) rebindMirror(c *tmuxctl.Client, numbers []int) {
 }
 
 // structure reads what tmux said of a session's windows and panes. A gmux host also says where its floating panes
-// are.
-func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
+// are. A window of a tmux that is gmux's own is left out, and so is one that held reports: a pane shows it already.
+func structure(r []tmuxctl.Result, gmux bool, held func(tag string) bool) (mux.Structure, []int, error) {
 	if len(r) != 2 || r[0].Err || r[1].Err {
 		return mux.Structure{}, nil, fmt.Errorf("tmux did not list the session: %s %s", r[0].Error(), r[1].Error())
 	}
@@ -240,7 +237,7 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 			active[fields[2]] = n
 		}
 	}
-	n := 5
+	n := 7
 	if gmux {
 		n = 10
 	}
@@ -248,6 +245,9 @@ func structure(r []tmuxctl.Result, gmux bool) (mux.Structure, []int, error) {
 	for _, line := range r[0].Lines {
 		fields := strings.SplitN(line, "\t", n)
 		if len(fields) != n {
+			continue
+		}
+		if !gmux && (fields[4] == "1" || fields[5] != "" && held != nil && held(fields[5])) {
 			continue
 		}
 		cells, err := tmuxctl.ParseLayout(fields[3])

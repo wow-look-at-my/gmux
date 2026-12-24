@@ -13,9 +13,10 @@ import (
 	"github.com/wow-look-at-my/go-tmux/mux"
 )
 
-// sessionsOn names the sessions on the test's tmux server, sorted. A server that does not run has none.
+// sessionsOn names the sessions on the test's tmux server, sorted. A session a server marked as its own is named by
+// that server. A server that does not run has none.
 func sessionsOn(srv *tmuxtest.Server) []string {
-	out, err := srv.Run("list-sessions", "-F", "#{session_name}")
+	out, err := srv.Run("list-sessions", "-F", "#{?#{@gmux_keeper},keeper-#{@gmux_keeper},#{session_name}}")
 	if err != nil {
 		return nil
 	}
@@ -155,13 +156,13 @@ func TestTheKeeperSessionLastsWhileAProgramRuns(t *testing.T) {
 
 		first, p := remoteSession(t, m, "exec cat")
 		require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
-		holds(t, srv, []string{"gmux", "work"}, "a program on the host makes the keeper session")
+		holds(t, srv, []string{"keeper-one", "work"}, "a program on the host makes the keeper session")
 		second, q := remoteSession(t, m, "exec cat")
 		require.Eventually(t, func() bool { return q.Info().Link == mux.LinkUp && owned(srv, "one") == 2 }, wait, tick)
 
 		m.KillSession(first)
 		require.Eventually(t, func() bool { return owned(srv, "one") == 1 }, wait, tick)
-		assert.Never(t, func() bool { return !slices.Contains(sessionsOn(srv), "gmux") }, 500*time.Millisecond, tick,
+		assert.Never(t, func() bool { return !slices.Contains(sessionsOn(srv), "keeper-one") }, 500*time.Millisecond, tick,
 			"the keeper session stays while a second program runs")
 		assert.Equal(t, []string{"t"}, manager.Up())
 
@@ -174,7 +175,7 @@ func TestTheKeeperSessionLastsWhileAProgramRuns(t *testing.T) {
 		// A program that starts later makes the session again.
 		_, r := remoteSession(t, m, "stty -echo; echo again; exec cat")
 		shows(t, r, "again")
-		holds(t, srv, []string{"gmux", "work"}, "a new program makes the keeper session again")
+		holds(t, srv, []string{"keeper-one", "work"}, "a new program makes the keeper session again")
 	})
 }
 
@@ -204,7 +205,7 @@ func TestAKeeperSessionThatHoldsAnotherServersProgramStays(t *testing.T) {
 
 		ma.KillSession(sa)
 		require.Eventually(t, func() bool { return owned(srv, "aaa") == 0 && len(ha.Status()) == 0 }, wait, tick)
-		assert.Equal(t, []string{"gmux"}, sessionsOn(srv), "the session holds the other server's program")
+		assert.Equal(t, []string{"keeper-bbb"}, sessionsOn(srv), "each server has a session of its own, and the other one stays")
 		b.Input([]byte("still-b\r"))
 		shows(t, b, "still-b")
 
@@ -218,7 +219,7 @@ func TestAKeptProgramKeepsItsSessionForTheNextServer(t *testing.T) {
 		srv := tmuxtest.NewServer(t, bin)
 		userSession(t, srv)
 		state := leave(t, srv, "one")
-		assert.Equal(t, []string{"gmux", "work"}, sessionsOn(srv), "a released program keeps its session")
+		assert.Equal(t, []string{"keeper-one", "work"}, sessionsOn(srv), "a released program keeps its session")
 
 		second := newManager(t, srv, "one", 0)
 		m := newMux(t, second)
@@ -246,7 +247,7 @@ func TestShuttingDownTakesTheKeeperSessionAway(t *testing.T) {
 		m := mux.New(mux.Config{Shell: "/bin/sh", Scrollback: 2000, Hosts: manager})
 		_, p := remoteSession(t, m, "exec cat")
 		require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
-		holds(t, srv, []string{"gmux", "work"}, "the program has its session")
+		holds(t, srv, []string{"keeper-one", "work"}, "the program has its session")
 		m.Close()
 		manager.Shutdown(time.Second)
 		assert.Equal(t, []string{"work"}, sessionsOn(srv), "a server that ends its programs leaves no session of its own")

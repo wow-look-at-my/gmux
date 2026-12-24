@@ -110,6 +110,10 @@ func (h *host) settle(c *tmuxctl.Client, owned map[string]found) {
 			delete(owned, r.key)
 		}
 	}
+	if h.shared {
+		// A window in a session of the user's that no pane holds stays the user's: a mirror shows it there.
+		owned = map[string]found{}
+	}
 	h.orphans = owned
 	h.mu.Unlock()
 	for _, b := range binds {

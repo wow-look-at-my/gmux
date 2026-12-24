@@ -8,9 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"path"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/link"
@@ -22,8 +24,10 @@ const (
 	tagOption = "@gmux"
 	// beat is how often a connection reads its panes, which also proves tmux still answers.
 	beat = time.Second
-	// beatLimit is how long tmux may go without an answer before the connection counts as dead.
-	beatLimit = 10 * time.Second
+	// beatCheck is how often a connection looks at when it last heard from its host.
+	beatCheck = 250 * time.Millisecond
+	// beatLimit is how long a host may send nothing before the connection counts as dead.
+	beatLimit = 2500 * time.Millisecond
 	// promptGrace is how long the transport's terminal must stay unanswered before a pane shows it.
 	promptGrace  = time.Second
 	windowFormat = "#{window_id}\t#{pane_id}\t#{" + tagOption + "}\t#{window_width}\t#{window_height}"
@@ -78,6 +82,8 @@ type host struct {
 	missed bool
 	// anchor is the id of gmux's session on the host, once a connection learned it. It outlives the connection.
 	anchor string
+	// own is set when that session has this server's mark. shared is set when it is a session of the user's.
+	own, shared bool
 	// retired is set once the manager let go of a keeper that keeps nothing.
 	retired bool
 	// released is set once this server let a program go and left it running on the host.
@@ -98,6 +104,8 @@ type host struct {
 	solo, gone bool
 	// everUp is set once a channel of this mirror was up.
 	everUp bool
+	// heard is when the connection there is now last read a byte from the host, in nanoseconds.
+	heard atomic.Int64
 
 	wake chan struct{}
 	stop chan struct{}
@@ -121,10 +129,9 @@ func (h *host) logf(format string, args ...any) { h.m.o.Logf(format, args...) }
 // tag is the value of tagOption on a program's window.
 func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 
-// Command runs tmux on the host in control mode, in gmux's session. A session that does not exist yet starts with
-// an anchor window: a tmux client that only waits. The session outlives a program that ends while another starts.
-// A keeper runs only while this server keeps a program on the host, and its end takes the session away. A host
-// whose user named no command picks for itself: its gmux when it has one, else its tmux.
+// Command runs tmux on the host in control mode, in the session of this server. The session is known by its mark
+// and its windows by their tags, never by a name. A session that does not exist yet starts with an anchor window:
+// a tmux client that only waits. A host whose user named no command picks for itself: its gmux, else its tmux.
 func (h *host) Command() []string {
 	if h.cfg.auto() {
 		if h.mirror != nil {
@@ -139,7 +146,7 @@ func (h *host) Command() []string {
 		if carrying {
 			return autoCarrier()
 		}
-		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip)
+		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys())
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -154,8 +161,23 @@ func (h *host) Command() []string {
 		// A mirror attaches to the user's session as it is, by its exact name.
 		return append(append([]string(nil), tmux...), "-u", "-C", "attach-session", "-t", "="+h.mirror.target)
 	}
-	argv := append(append([]string(nil), tmux...), "-u", "-C", "new-session", "-A", "-s", h.cfg.session(), "-n", "gmux")
-	return append(argv, tmux[0], "wait-for", "gmux-anchor")
+	return tmuxKeeper(tmux, h.cfg.session(), h.m.o.Owner)
+}
+
+// startedKeys are the keys of the programs the host already runs for this server.
+func (h *host) startedKeys() []string {
+	h.mu.Lock()
+	remotes := append([]*remote(nil), h.remotes...)
+	h.mu.Unlock()
+	var keys []string
+	for _, r := range remotes {
+		r.mu.Lock()
+		if r.started && r.key != "" {
+			keys = append(keys, r.key)
+		}
+		r.mu.Unlock()
+	}
+	return keys
 }
 
 // errMirrorDone ends the link of a mirror whose tmux client is done, so that the link does not try again.
@@ -163,6 +185,7 @@ var errMirrorDone = errors.New("tmux ended the mirror: the session ended, or a c
 
 // Run speaks control mode over one connection.
 func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) error {
+	in = listening{r: in, at: &h.heard}
 	if h.cfg.auto() && h.mirror == nil {
 		// A host that picked for itself and has neither a gmux nor a tmux says so first.
 		first := bufio.NewReader(in)
@@ -217,11 +240,7 @@ func (h *host) Run(ctx context.Context, in io.Reader, out io.Writer, up func()) 
 	defer mu.Unlock()
 	switch {
 	case errors.Is(reason, errDrop):
-		// A connection that stopped answering is a network failure: no error, so
-		// the link starts it again.
-		if !riding {
-			h.stopMaster()
-		}
+		// A connection that stopped answering is a network failure: no error, so the link starts it again at once.
 		return nil
 	case reason != nil:
 		return reason
@@ -248,9 +267,12 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s did not say its version: %s", h.cfg.Name, r[0].Error()))
 			return
 		}
-		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "")
+		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "", "", "")
 		version, session, clipboard := fields[0], fields[1], fields[2] == "on"
 		h.stands(fields[3], fields[4])
+		// The session is this server's own when it has this server's mark.
+		own := fields[5] == h.m.o.Owner
+		shared := !own && h.cfg.auto() && path.Base(fields[6]) == "default"
 		gmux := strings.HasPrefix(version, "gmux")
 		if !gmux && !supported(version) {
 			h.fail(c, fmt.Errorf("%s runs tmux %s, and gmux needs tmux %s or later", h.cfg.Name, version, minimumTmux))
@@ -263,7 +285,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		h.mu.Lock()
 		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
 		if h.mirror == nil {
-			h.anchor = session
+			h.anchor, h.own, h.shared = session, own, shared
 		}
 		// The connection that carries a channel compresses it.
 		riding := h.riding != nil
@@ -293,7 +315,8 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			return
 		}
 		h.prepare(c, session)
-	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}\t" + standingFormat})
+	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}\t" + standingFormat +
+		"\t#{" + keeperMark + "}\t#{socket_path}"})
 }
 
 // prepare sets gmux's options on its own session, and lists the windows there. Every option is the session's: gmux
@@ -307,11 +330,23 @@ func (h *host) prepare(c *tmuxctl.Client, session string) {
 			}
 		}
 		h.claim(c, session, r[len(r)-1].Lines)
-	}, append(h.clientFlags("ignore-size,"+h.m.o.pauseFlag()),
-		tmuxctl.Cmd{"set-option", "-t", session, "history-limit", strconv.Itoa(h.m.o.Scrollback)},
-		tmuxctl.Cmd{"set-option", "-t", session, "destroy-unattached", "off"},
+	}, append(append(h.clientFlags("ignore-size,"+h.m.o.pauseFlag()), h.sessionOptions(session)...),
 		tmuxctl.Cmd{"list-windows", "-t", session, "-F", windowFormat},
 	)...)
+}
+
+// sessionOptions are the commands that set gmux's options on its session. A session of the user's gets none.
+func (h *host) sessionOptions(session string) []tmuxctl.Cmd {
+	h.mu.Lock()
+	shared := h.shared
+	h.mu.Unlock()
+	if shared {
+		return nil
+	}
+	return []tmuxctl.Cmd{
+		{"set-option", "-t", session, "history-limit", strconv.Itoa(h.m.o.Scrollback)},
+		{"set-option", "-t", session, "destroy-unattached", "off"},
+	}
 }
 
 // clientFlags is the command that sets flags on this connection's client.

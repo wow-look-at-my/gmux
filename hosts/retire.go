@@ -55,22 +55,22 @@ func (m *Manager) retire(h *host) {
 	h.retireKeeper(sessionsWait)
 }
 
-// retireKeeper drops a keeper's link. Then, on a tmux host the link reached, it takes gmux's session away when
-// that holds nothing but its anchor window. A host where this server let programs go keeps the session that holds
-// them.
+// retireKeeper drops a keeper's link. This covers then, on a tmux host the link reached. It takes the session
+// this server marked as its own away when that holds nothing but its anchor window. Any other session stays
+// as it is.
 func (h *host) retireKeeper(wait time.Duration) {
 	// The commands sent before, such as the end of a program, reach tmux before the link goes.
 	h.flush(wait)
 	h.mu.Lock()
 	reached := h.state.EverUp || h.state.Phase == link.Connecting || h.state.Phase == link.Up
-	id, released, gmux, bare := h.anchor, h.released, h.gmux || h.cfg.Gmux, h.kind != ""
+	id, released, gmux, bare, own := h.anchor, h.released, h.gmux || h.cfg.Gmux, h.kind != "", h.own
 	h.mu.Unlock()
 	h.close()
-	// Only tmux has a session of gmux's to take away.
-	if gmux || bare || !reached || released {
+	// Only tmux has a session of gmux's to take away, and only one this server marked as its own goes.
+	if gmux || bare || !reached || released || !own || id == "" {
 		return
 	}
-	if err := unanchor(h.cfg, id, wait); err != nil {
+	if err := unanchor(h.cfg, h.m.o.Owner, id, wait); err != nil {
 		h.logf("%s: cannot take gmux's session away: %v", h.cfg.Name, err)
 	}
 }

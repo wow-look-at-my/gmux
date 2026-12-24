@@ -25,17 +25,34 @@ func (m *Manager) lookHost(name string) (Host, error) {
 	if err := cfg.Check(); err != nil {
 		return Host{}, err
 	}
-	cfg.controlDir = m.o.ControlDir
-	if cfg.OwnMaster {
-		if err := checkMasterSocket(m.o.ControlDir, cfg.masterKey()); err != nil {
-			return Host{}, err
-		}
-		if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
-			return Host{}, err
-		}
-	}
+	cfg = m.mastered(cfg)
 	cfg.gate = m.gate(cfg)
-	return m.mastered(cfg), nil
+	return cfg, nil
+}
+
+// mastered gives an ssh host the place of the control master gmux owns for it. Every connection of gmux to the
+// host rides that master, so one sign-in serves them all. The master of the user's ssh config carries none.
+func (m *Manager) mastered(cfg Host) Host {
+	cfg.controlDir = m.o.ControlDir
+	if cfg.Transport().Kind != "ssh" {
+		return cfg
+	}
+	key := cfg.masterKey()
+	m.gateMu.Lock()
+	known := m.owned[key]
+	m.owned[key] = true
+	m.gateMu.Unlock()
+	if known {
+		return cfg
+	}
+	if err := checkMasterSocket(m.o.ControlDir, key); err != nil {
+		m.o.Logf("%s: gmux keeps no control master, and each connection signs in for itself: %v", cfg.Name, err)
+		return cfg
+	}
+	if err := os.MkdirAll(m.o.ControlDir, 0o700); err != nil {
+		m.o.Logf("%s: gmux keeps no control master: %v", cfg.Name, err)
+	}
+	return cfg
 }
 
 // look runs one command on a host, and waits at most wait for it.
@@ -140,7 +157,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		if failed != nil && !noServer(failed.Stderr) {
 			return nil, lookError(name, failed)
 		}
-		return autoNames(out, cfg.session()), nil
+		return autoNames(out, m.holder(name)), nil
 	}
 	var out string
 	var failed *link.OnceError
@@ -148,7 +165,7 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
 		out, failed = gmuxNames(cfg)
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-sessions", "-F", "#{session_name}")
+		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", listFormat)
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
@@ -159,13 +176,56 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	if failed != nil {
 		return nil, lookError(name, failed)
 	}
+	lines := strings.Split(out, "\n")
+	if !cfg.Gmux {
+		return tmuxNames(lines, m.holder(name)), nil
+	}
 	var names []string
-	for _, line := range strings.Split(out, "\n") {
-		if line != "" && (cfg.Gmux || line != cfg.session()) {
+	for _, line := range lines {
+		if line != "" {
 			names = append(names, line)
 		}
 	}
 	return names, nil
+}
+
+// holder reports, for a host, the tag of a window that a pane of this server shows as a program of its own.
+func (m *Manager) holder(name string) func(tag string) bool {
+	return func(tag string) bool {
+		key, ok := strings.CutPrefix(tag, m.o.Owner+"/")
+		if !ok {
+			return false
+		}
+		m.mu.Lock()
+		h := m.hosts[name]
+		m.mu.Unlock()
+		if h == nil {
+			return false
+		}
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		for _, r := range h.remotes {
+			if r.key == key {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// retag reads the windows of each tmux session this server shows of a host again. A window got its tag.
+func (m *Manager) retag(name string) {
+	m.mu.Lock()
+	mirrors := append([]*host(nil), m.mirrors...)
+	m.mu.Unlock()
+	for _, h := range mirrors {
+		if h.cfg.Name != name {
+			continue
+		}
+		if c := h.connection(); c != nil {
+			h.refreshStructure(c)
+		}
+	}
 }
 
 // listed is the line of a session in the plain listing of a gmux: its name, then how many windows it has.
@@ -206,7 +266,7 @@ func probe(cfg Host) error {
 	var out string
 	var failed *link.OnceError
 	if cfg.auto() {
-		out, failed = once(cfg, sessionsWait, autoProbe(cfg.session()))
+		out, failed = once(cfg, sessionsWait, autoProbe())
 	} else {
 		out, failed = look(cfg, sessionsWait, "-V")
 	}
@@ -237,12 +297,12 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	var out string
 	var failed *link.OnceError
 	if cfg.auto() {
-		out, failed = once(cfg, sessionsWait, autoWindows(cfg.session(), m.o.Owner))
+		out, failed = once(cfg, sessionsWait, autoWindows(m.o.Owner))
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-windows", "-t", "="+cfg.session(), "-F", "#{"+tagOption+"}")
+		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+tagOption+"}")
 	}
-	// A tmux with no server, or with no session of gmux's, holds no window. The line still listed the rest.
-	if failed != nil && !noServer(failed.Stderr) && !strings.Contains(failed.Stderr, "can't find session") {
+	// A tmux with no server holds no window. The line still listed the rest.
+	if failed != nil && !noServer(failed.Stderr) {
 		return false, lookError(cfg.Name, failed)
 	}
 	for _, tag := range strings.Split(out, "\n") {
@@ -253,29 +313,25 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 	return false, nil
 }
 
-// anchorGuard is true in a session that is gmux's keeper session and holds nothing but its anchor window: one
-// window, which no server tagged.
-func anchorGuard(session string) string {
-	return "#{?@" + tagOption[1:] + ",0,#{?#{==:#{session_windows},1},#{==:#{session_name}," + session + "},0}}"
+// anchorGuard is true in a session that a server marked as its own and that
+// holds nothing but its anchor: one window.
+func anchorGuard(owner string) string {
+	return "#{?#{==:#{" + keeperMark + "}," + owner + "},#{?#{==:#{session_windows},1},#{?" + innerMark + ",1,0},0},0}"
 }
 
-// unanchor takes gmux's session away from a tmux host when it holds nothing but its anchor window. One tmux
-// command checks and kills, so a window another client makes meanwhile keeps the session. id is the session's id
-// when a connection learned it. Empty names the session by its name.
-func unanchor(cfg Host, id string, wait time.Duration) error {
-	target := "=" + cfg.session()
-	if id != "" {
-		target = id
-	}
-	quoted, err := tmuxctl.Quote(target)
+// unanchor takes the session of a server away from a tmux host when it holds nothing but its anchor window. One
+// tmux command checks and kills, so a window another client makes meanwhile keeps the session. id is the id of the
+// session. A session without the mark of this server stays, whatever its name and its windows.
+func unanchor(cfg Host, owner, id string, wait time.Duration) error {
+	quoted, err := tmuxctl.Quote(id)
 	if err != nil {
 		return err
 	}
 	var failed *link.OnceError
 	if cfg.auto() {
-		_, failed = once(cfg, wait, autoUnanchor(cfg.session(), target, anchorGuard(cfg.session()), "kill-session -t "+quoted))
+		_, failed = once(cfg, wait, autoUnanchor(owner, id, anchorGuard(owner), "kill-session -t "+quoted))
 	} else {
-		_, failed = look(cfg, wait, "if-shell", "-F", "-t", target+":", anchorGuard(cfg.session()), "kill-session -t "+quoted)
+		_, failed = look(cfg, wait, "if-shell", "-F", "-t", id+":", anchorGuard(owner), "kill-session -t "+quoted)
 	}
 	if failed != nil && !noServer(failed.Stderr) {
 		return lookError(cfg.Name, failed)

@@ -13,7 +13,7 @@ import (
 func sshRig(t *testing.T, status, dir, life string) *rig {
 	r := &rig{t: t}
 	r.link = New(Options{
-		Transport: Transport{Kind: "ssh", SSH: script(t, "ssh.sh", status, dir, life), Dest: "t"},
+		Transport: Transport{Kind: "ssh", SSH: script(t, "ssh.sh", status, dir, life), Dest: "t", Master: dir + "/m", Persist: time.Minute},
 		Driver:    &lineDriver{argv: []string{"true"}},
 		Notify: func(s State) {
 			r.mu.Lock()

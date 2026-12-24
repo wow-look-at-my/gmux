@@ -31,17 +31,6 @@ type OnceError struct {
 
 func (e *OnceError) Error() string { return e.Message }
 
-// Knock opens one channel to the host of an "ssh" transport and signs in with
-// no key and no question. It asks the user for nothing. A control master that
-// works carries the channel, and Knock returns nil.
-func (t Transport) Knock(ctx context.Context) error {
-	knock := t
-	// ssh keeps the first value of an option, so these go before the options gmux adds.
-	knock.Options = append([]string{"-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no"}, t.Options...)
-	_, err := knock.Once(ctx, []string{"true"}, "")
-	return err
-}
-
 // noTouch takes the keys of a security key out of a sign-in. Each use of such a key waits for a touch.
 var noTouch = []string{"-o", "PubkeyAcceptedKeyTypes=-sk-*"}
 
@@ -54,19 +43,8 @@ func (t Transport) NoTouch() Transport {
 	return t
 }
 
-// Reaches reports whether the host of an "ssh" transport answers a connection of its own. The connection rides no
-// control master and signs in with no key, so it asks the user for nothing. A host that refuses that sign-in
-// answers.
-func (t Transport) Reaches(ctx context.Context) bool {
-	fresh := t
-	fresh.Options = append([]string{"-o", "ControlPath=none", "-o", "PubkeyAuthentication=no"}, t.Options...)
-	_, err := fresh.Once(ctx, []string{"true"}, "")
-	var failed *OnceError
-	return err == nil || errors.As(err, &failed) && failed.Failure == Auth
-}
-
-// MasterRuns reports whether a control master of an "ssh" transport runs. A master that gives no answer before
-// ctx is done runs.
+// MasterRuns reports whether the control master gmux owns for an "ssh" transport runs. A master that gives no
+// answer before ctx is done runs.
 func (t Transport) MasterRuns(ctx context.Context) bool {
 	argv := t.CheckMaster()
 	if argv == nil {

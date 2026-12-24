@@ -83,7 +83,7 @@ type Options struct {
 }
 
 // DefaultRetry is the time between starts when Options.Retry is zero.
-const DefaultRetry = 3 * time.Second
+const DefaultRetry = time.Second
 
 // DefaultPatience is how long a silent transport may run when Options.Patience is zero.
 const DefaultPatience = 20 * time.Second

@@ -2,7 +2,11 @@
 
 package link
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+	"time"
+)
 
 // Transport says how a command is run on a host.
 type Transport struct {
@@ -14,9 +18,20 @@ type Transport struct {
 	Argv []string
 	// SSH is the ssh command of an "ssh" transport, with any options the user gave it. Empty is ssh.
 	SSH []string
-	// Options are the options gmux adds to the ssh command: only those of a control master.
+	// Options are the options gmux adds to the ssh command for one use of it.
 	Options []string
+	// Master is the socket of the control master gmux owns for the host.
+	Master string
+	// Persist is how long that master outlives its last connection.
+	Persist time.Duration
 }
+
+const (
+	// ConnectWait is how long ssh may take to reach a host, in seconds.
+	ConnectWait = 5
+	// AliveEvery and AliveMisses make ssh end a connection whose host stopped answering. ssh asks the host every. AliveEvery seconds.
+	AliveEvery, AliveMisses = 1, 2
+)
 
 // Command is the argv that runs a remote command through the transport. An unknown kind has no argv.
 func (t Transport) Command(remote []string) []string {
@@ -35,13 +50,13 @@ func (t Transport) Command(remote []string) []string {
 	return nil
 }
 
-// Terminal is the argv that runs a remote command on a terminal. An "ssh" transport asks the host for one, and
-// leaves every byte the user types to the command. Any other transport runs the command on the caller's terminal.
+// Terminal is the argv that runs a remote command on a terminal. An "ssh" transport asks the host for one, on a
+// connection of its own: the program ends with it. Any other transport uses the caller's terminal.
 func (t Transport) Terminal(remote []string) []string {
 	if t.Kind != "ssh" {
 		return t.Command(remote)
 	}
-	argv := append(t.ssh(), "-tt", "-e", "none", t.Dest, "--")
+	argv := append(append(t.base(), private...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
 	for _, word := range remote {
 		argv = append(argv, quote(word))
 	}
@@ -60,8 +75,14 @@ func (t Transport) Riding() Transport {
 	return t
 }
 
-// ssh is the ssh command with the options gmux adds.
-func (t Transport) ssh() []string {
+// private keeps a connection of gmux apart from the user's own.
+var private = []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(ConnectWait)}
+
+// alive makes ssh end a connection whose host stopped answering.
+var alive = []string{"-o", "ServerAliveInterval=" + strconv.Itoa(AliveEvery), "-o", "ServerAliveCountMax=" + strconv.Itoa(AliveMisses)}
+
+// base is the ssh command with the options of one use.
+func (t Transport) base() []string {
 	argv := []string{"ssh"}
 	if len(t.SSH) > 0 {
 		argv = append([]string(nil), t.SSH...)
@@ -69,28 +90,21 @@ func (t Transport) ssh() []string {
 	return append(argv, t.Options...)
 }
 
-// StopMaster is the argv that tells the control master of an "ssh" transport
-// to take no new channel.
-func (t Transport) StopMaster() []string {
-	if t.Kind != "ssh" {
-		return nil
+// ssh is the ssh command with the options gmux adds. Every connection is gmux's own: it rides the master gmux
+// owns, or none. The control master of the user's ssh config carries nothing of gmux, and gmux sends it no command.
+func (t Transport) ssh() []string {
+	argv := append(append(t.base(), private...), alive...)
+	if t.Master == "" {
+		return append(argv, "-o", "ControlPath=none")
 	}
-	return append(t.ssh(), "-O", "stop", t.Dest)
+	return append(argv, "-o", "ControlMaster=auto", "-o", "ControlPath="+t.Master,
+		"-o", "ControlPersist="+strconv.Itoa(max(1, int(t.Persist/time.Second))))
 }
 
-// Config is the argv that prints what the ssh of an "ssh" transport reads in its config for the host. It reaches
-// no host.
-func (t Transport) Config() []string {
-	if t.Kind != "ssh" {
-		return nil
-	}
-	return append(t.ssh(), "-G", t.Dest)
-}
-
-// CheckMaster is the argv that asks the control master of an "ssh" transport
-// whether it runs.
+// CheckMaster is the argv that asks the control master gmux owns for an "ssh"
+// transport whether it runs.
 func (t Transport) CheckMaster() []string {
-	if t.Kind != "ssh" {
+	if t.Kind != "ssh" || t.Master == "" {
 		return nil
 	}
 	return append(t.ssh(), "-O", "check", t.Dest)

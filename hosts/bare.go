@@ -214,7 +214,6 @@ func (h *host) runBare(ctx context.Context, in *bufio.Reader, out io.Writer, up 
 			if time.Since(answered) > h.m.o.BeatLimit {
 				h.logf("%s: the keeper stopped answering", h.cfg.Name)
 				h.lostBare()
-				h.stopMaster()
 				return nil
 			}
 			b.list()

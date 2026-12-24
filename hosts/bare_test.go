@@ -487,15 +487,16 @@ func TestAHostGoesOnPastAGmuxAndATmuxThatDoNotStart(t *testing.T) {
 	neither := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"})
 	last := barePath(t, map[string]string{"gmux": noLoader, "tmux": "exit 1"}, "script")
 	out := line(t, path, t.TempDir(), keeper)
-	assert.Contains(t, out, "gmux: gmux does not start: APE: no apeld-linux-amd64", "the console of the link says why the gmux is passed by")
+	assert.Contains(t, out, "gmux: "+filepath.Join(path, "gmux")+" does not start: APE: no apeld-linux-amd64",
+		"the console of the link says why the gmux is passed by")
 	data, err := os.ReadFile(said)
 	require.NoError(t, err)
 	lines := strings.Split(strings.TrimSpace(string(data)), "\n")
-	assert.Equal(t, "tmux -L gmux -u -C new-session -A -s gmux -n gmux tmux wait-for gmux-anchor", lines[len(lines)-1],
+	assert.Equal(t, "tmux -L gmux-one -u -C attach-session -t $5", lines[len(lines)-1],
 		"the tmux of the host keeps the programs when its gmux does not start")
 	names, err := autoManager(t, path).Sessions("far")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"both", "logs"}, names, "the sessions of the tmux are listed all the same")
+	assert.Equal(t, []string{"both", "logs", "gmux"}, names, "the sessions of the tmux are listed all the same")
 
 	assert.Regexp(t, regexp.QuoteMeta(bareMark)+`(linux|bsd)\n`, line(t, neither, t.TempDir(), keeper), "script keeps the programs when no tmux starts")
 	assert.Contains(t, line(t, last, t.TempDir(), keeper), bareMark+"raw the host has no script\n", "a host with no script keeps nothing, and says why")
@@ -525,7 +526,7 @@ func TestAHostGoesOnPastAKeeperThatStartsAndDoesNotComeUp(t *testing.T) {
 
 func TestTheScriptsOfAHostAreOneLineThatAShellReads(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0), "windows": autoWindows("gmux", "one"), "kept": keptLine("one"),
+		"keeper": autoKeeper("gmux", "one", 0, nil), "windows": autoWindows("one"), "kept": keptLine("one"),
 		"raw": rawLine("/tmp", []string{"A=b"}, []string{"sh"}),
 	}
 	for name, argv := range lines {
