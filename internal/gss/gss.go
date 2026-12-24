@@ -35,6 +35,8 @@ type Client struct {
 	caches  []*cache
 	context *securityContext
 	refusal error
+	// native is set in place of caches when only the library of the machine reads the tickets.
+	native *native
 }
 
 // securityContext is one exchange with a server.
@@ -63,8 +65,12 @@ func newClient(o Options, m machine) (*Client, error) {
 		c.caches, err = usable(all, o.Client, c.conf.defaultRealm(), time.Now())
 	}
 	switch {
-	case err != nil && m.darwin && !set:
-		return nil, fmt.Errorf("gss: %w (the tickets that macOS keeps in its API: store cannot be read)", err)
+	case err != nil && m.darwin && (!set || errors.Is(err, ErrUnsupportedCache)):
+		// macOS keeps the tickets of its user in a store that only its own library reads.
+		if c.useLibrary() {
+			return c, nil
+		}
+		return nil, fmt.Errorf("gss: %w (this build cannot read the tickets that macOS keeps in its API: store)", err)
 	case err != nil:
 		return nil, fmt.Errorf("gss: %w", err)
 	}
@@ -100,6 +106,9 @@ func (c *Client) ticketFor(ctx context.Context, target string) (*cache, *credent
 // ContextFlags reports what the context has. The server proves itself in each
 // that is established.
 func (c *Client) ContextFlags() (mutual, integrity bool) {
+	if c.native != nil {
+		return c.native.up && c.native.flags&flagMutual != 0, c.native.up && c.native.flags&flagIntegrity != 0
+	}
 	up := c.context != nil && c.context.established
 	return up, up
 }
@@ -107,7 +116,13 @@ func (c *Client) ContextFlags() (mutual, integrity bool) {
 // Check tells whether the user has or can get a ticket for the target. The context then uses that ticket. ssh offers GSSAPI
 // to a server only after this check.
 func (c *Client) Check(target string) error {
-	if _, _, err := c.ticketFor(context.Background(), target); err != nil {
+	var err error
+	if c.native != nil {
+		err = c.checkNative(target)
+	} else {
+		_, _, err = c.ticketFor(context.Background(), target)
+	}
+	if err != nil {
 		return fmt.Errorf("gss: %w", err)
 	}
 	return nil
@@ -117,6 +132,8 @@ func (c *Client) Check(target string) error {
 // authentication and integrity.
 func (c *Client) InitSecContext(target string, token []byte, isGSSDelegCreds bool) (outputToken []byte, needContinue bool, err error) {
 	switch {
+	case c.native != nil:
+		outputToken, needContinue, err = c.stepNative(target, token, isGSSDelegCreds)
 	case c.context == nil && len(token) == 0:
 		outputToken, err = c.start(target, isGSSDelegCreds || c.options.Delegate)
 		needContinue = err == nil
@@ -184,6 +201,13 @@ var errNoContext = errors.New("gss: the context is not established")
 
 // GetMIC signs a message with the key of the context.
 func (c *Client) GetMIC(micFiled []byte) ([]byte, error) {
+	if c.native != nil && c.native.up {
+		mic, err := c.native.sign(micFiled)
+		if err != nil {
+			return nil, fmt.Errorf("gss: %w", err)
+		}
+		return mic, nil
+	}
 	if c.context == nil || !c.context.established {
 		return nil, errNoContext
 	}
@@ -197,6 +221,12 @@ func (c *Client) GetMIC(micFiled []byte) ([]byte, error) {
 
 // VerifyMIC checks a signature that the server made with the key of the context.
 func (c *Client) VerifyMIC(message, mic []byte) error {
+	if c.native != nil && c.native.up {
+		if err := c.native.verify(message, mic); err != nil {
+			return fmt.Errorf("gss: %w", err)
+		}
+		return nil
+	}
 	if c.context == nil || !c.context.established {
 		return errNoContext
 	}
@@ -208,6 +238,9 @@ func (c *Client) VerifyMIC(message, mic []byte) error {
 
 // DeleteSecContext forgets the context. The client can then start another.
 func (c *Client) DeleteSecContext() error {
+	if c.native != nil {
+		c.native.release()
+	}
 	c.context = nil
 	return nil
 }

@@ -34,6 +34,8 @@ type machine struct {
 	home     string
 	temp     string
 	keys     keyctl
+	// library opens the Kerberos library of the machine, and is nil where there is none to look for.
+	library func() library
 }
 
 func thisMachine() machine {
@@ -44,6 +46,7 @@ func thisMachine() machine {
 		uid:      os.Getuid(),
 		temp:     "/tmp",
 		keys:     kernelKeys{},
+		library:  openLibrary,
 	}
 	m.home, _ = os.UserHomeDir()
 	if who, err := user.Current(); err == nil {
