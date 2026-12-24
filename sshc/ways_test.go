@@ -17,8 +17,8 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
+	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 )
 
@@ -238,7 +238,7 @@ func TestTicketsOnlyAnotherLibraryReadsAreLeftToTheProgram(t *testing.T) {
 		require.NoError(t, os.Rename(filepath.Join(dir, "file"), filepath.Join(dir, "klist")))
 		t.Setenv("PATH", dir)
 		s := &signIn{ctx: t.Context(), conf: conf, o: Options{Console: &typed{}, Logf: t.Logf}}
-		_, err := s.next(&wire.ClientAuthContext{AllowedMethods: allowed})
+		_, err := s.next(&ssh.ClientAuthContext{AllowedMethods: allowed})
 		return err
 	}
 	kindIs(t, next("exit 0", "gssapi-with-mic", "password"), Program)

@@ -14,8 +14,6 @@ import (
 	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // identity is one key a sign-in can try.
@@ -253,7 +251,7 @@ func (s *signIn) signers() ([]ssh.Signer, error) {
 }
 
 // openClosed opens the next key file that does not say which key it has. It asks for the passphrase, as ssh does.
-func (s *signIn) openClosed() wire.AuthMethod {
+func (s *signIn) openClosed() ssh.AuthMethod {
 	for len(s.closed) > 0 {
 		id := s.closed[0]
 		s.closed = s.closed[1:]
@@ -270,7 +268,7 @@ func (s *signIn) openClosed() wire.AuthMethod {
 			continue
 		}
 		if keys, err := s.accepted([]ssh.Signer{file}); err == nil && len(keys) > 0 {
-			return wire.PublicKeys(keys...)
+			return ssh.PublicKeys(keys...)
 		}
 	}
 	return nil
@@ -287,9 +285,7 @@ func signature(algorithm string) string {
 
 // accepted holds the keys to the algorithms of the config.
 func (s *signIn) accepted(keys []ssh.Signer) ([]ssh.Signer, error) {
-	usual := wire.SupportedAlgorithms().PublicKeyAuths
-	names, err := assemble(s.conf.Value("pubkeyacceptedalgorithms"), usual,
-		append(slices.Clone(usual), wire.InsecureAlgorithms().PublicKeyAuths...))
+	names, err := s.algorithms("pubkeyacceptedalgorithms", hostKeyNames)
 	if err != nil {
 		return nil, s.refuse(Program, "PubkeyAcceptedAlgorithms: %w", err)
 	}

@@ -11,7 +11,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 )
@@ -47,15 +47,15 @@ type Tunnel struct {
 	logf     func(format string, args ...any)
 	ethernet bool
 	device   device
-	channel  wire.Channel
-	requests <-chan *wire.Request
+	channel  ssh.Channel
+	requests <-chan *ssh.Request
 	work     sync.WaitGroup
 	closing  sync.Once
 }
 
 // OpenTunnel opens the device the config asks for and joins it to one of the host. The tunnel is nil when the config
 // asks for none. name is the interface here.
-func OpenTunnel(client *wire.Client, conf *sshconf.Config, o Options) (t *Tunnel, name string, err error) {
+func OpenTunnel(client *ssh.Client, conf *sshconf.Config, o Options) (t *Tunnel, name string, err error) {
 	mode, here, there, err := tunnelOf(conf)
 	if mode == 0 || err != nil {
 		return nil, "", err
@@ -64,7 +64,7 @@ func OpenTunnel(client *wire.Client, conf *sshconf.Config, o Options) (t *Tunnel
 	if err != nil {
 		return nil, "", err
 	}
-	channel, requests, err := client.OpenChannel("tun@openssh.com", wire.Marshal(struct{ Mode, Unit uint32 }{mode, there}))
+	channel, requests, err := client.OpenChannel("tun@openssh.com", ssh.Marshal(struct{ Mode, Unit uint32 }{mode, there}))
 	if err != nil {
 		dev.Close()
 		return nil, "", fmt.Errorf("tunnel forwarding failed: %w", err)

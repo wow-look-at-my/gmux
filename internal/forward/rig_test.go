@@ -17,7 +17,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
@@ -56,26 +56,26 @@ func resolve(t *testing.T, lines ...string) *sshconf.Config {
 }
 
 // signIn connects to a real sshd.
-func signIn(t *testing.T, server *sshtest.Server) *wire.Client {
+func signIn(t *testing.T, server *sshtest.Server) *ssh.Client {
 	t.Helper()
 	pem, err := os.ReadFile(server.Key)
 	require.NoError(t, err)
-	key, err := wire.ParsePrivateKey(pem)
+	key, err := ssh.ParsePrivateKey(pem)
 	require.NoError(t, err)
 	me, err := user.Current()
 	require.NoError(t, err)
 	conn, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(server.Port)))
 	require.NoError(t, err)
-	return clientOn(t, conn, me.Username, wire.PublicKeys(key))
+	return clientOn(t, conn, me.Username, ssh.PublicKeys(key))
 }
 
-func clientOn(t *testing.T, conn net.Conn, user string, auth ...wire.AuthMethod) *wire.Client {
+func clientOn(t *testing.T, conn net.Conn, user string, auth ...ssh.AuthMethod) *ssh.Client {
 	t.Helper()
-	c, opens, requests, err := wire.NewClientConn(conn, "t", &wire.ClientConfig{
-		User: user, Auth: auth, HostKeyCallback: wire.InsecureIgnoreHostKey(),
+	c, opens, requests, err := ssh.NewClientConn(conn, "t", &ssh.ClientConfig{
+		User: user, Auth: auth, HostKeyCallback: ssh.InsecureIgnoreHostKey(),
 	})
 	require.NoError(t, err)
-	client := wire.NewClient(c, opens, requests)
+	client := ssh.NewClient(c, opens, requests)
 	t.Cleanup(func() { client.Close() })
 	return client
 }
@@ -116,7 +116,7 @@ func echo(t *testing.T, network, address string) net.Addr {
 }
 
 // clientHalf is the client of a connection. A file with the server half has no import of its own for it.
-type clientHalf = wire.Client
+type clientHalf = ssh.Client
 
 func echoPort(t *testing.T) int { return echo(t, "tcp", "127.0.0.1:0").(*net.TCPAddr).Port }
 

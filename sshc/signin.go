@@ -18,7 +18,7 @@ import (
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh/agent"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 )
 
 // signIn is one try to sign in.
@@ -35,7 +35,7 @@ type signIn struct {
 	unsafe bool
 	// wire is the connection under ssh, and meta what the handshake on it settled.
 	wire net.Conn
-	meta wire.HandshakeMetadata
+	meta ssh.ConnMetadata
 
 	socket   net.Conn
 	keyring  agent.ExtendedAgent
@@ -98,7 +98,7 @@ func rekey(words []string) (size uint64, last time.Duration, err error) {
 }
 
 // config is what the library needs for the host.
-func (s *signIn) config() (*wire.ClientConfig, error) {
+func (s *signIn) config() (*ssh.ClientConfig, error) {
 	conf := s.conf
 	s.address = net.JoinHostPort(conf.HostName, strconv.Itoa(conf.Port))
 	keys, err := s.hostKeys()
@@ -106,7 +106,8 @@ func (s *signIn) config() (*wire.ClientConfig, error) {
 		return nil, err
 	}
 	s.keys = keys
-	config := &wire.ClientConfig{
+	config := &ssh.ClientConfig{
+		Config: ssh.Config{OpenSSHCompat: true}, ClientVersion: "SSH-2.0-gmux",
 		User: conf.User, HostKeyCallback: keys.verify, AuthCallback: s.next,
 		PasswordChangeCallback: s.newPassword, GSSAPIKeyExchange: s.kerberosExchange(),
 		BannerCallback: func(message string) error {
@@ -119,31 +120,30 @@ func (s *signIn) config() (*wire.ClientConfig, error) {
 	if config.HostKeyAlgorithms, err = keys.algorithms(); err != nil {
 		return nil, err
 	}
-	good, weak := wire.SupportedAlgorithms(), wire.InsecureAlgorithms()
 	for _, list := range []struct {
-		keyword     string
-		usual, more []string
-		to          *[]string
+		keyword string
+		pick    func(ssh.Algorithms) []string
+		to      *[]string
 	}{
-		{"ciphers", good.Ciphers, weak.Ciphers, &config.Ciphers},
-		{"macs", good.MACs, weak.MACs, &config.MACs},
-		{"kexalgorithms", good.KeyExchanges, weak.KeyExchanges, &config.KeyExchanges},
+		{"ciphers", func(a ssh.Algorithms) []string { return a.Ciphers }, &config.Ciphers},
+		{"macs", func(a ssh.Algorithms) []string { return a.MACs }, &config.MACs},
+		{"kexalgorithms", func(a ssh.Algorithms) []string { return a.KeyExchanges }, &config.KeyExchanges},
 	} {
-		names, err := assemble(conf.Value(list.keyword), list.usual, append(slices.Clone(list.usual), list.more...))
+		names, err := s.algorithms(list.keyword, list.pick)
 		if err != nil {
 			return nil, failed(Program, "%s: %w", list.keyword, err)
 		}
 		*list.to = names
 	}
 	if conf.Yes("compression") {
-		config.Compressions = []string{wire.CompressionZlibOpenSSH, wire.CompressionNone}
+		config.Compressions = []string{ssh.CompressionZlibOpenSSH, ssh.CompressionNone}
 	}
 	if config.RekeyThreshold, config.RekeyInterval, err = rekey(conf.List("rekeylimit")); err != nil {
 		return nil, failed(Program, "RekeyLimit: %w", err)
 	}
 	// ssh binds a signature to the host wherever the host can check that, for each other value.
-	if strings.EqualFold(conf.Value("pubkeyauthentication"), "unbound") {
-		config.PublicKeyBinding = wire.HostBoundNever
+	if !strings.EqualFold(conf.Value("pubkeyauthentication"), "unbound") {
+		config.PublicKeyBinding = ssh.HostBoundAuto
 	}
 	if more := conf.Value("versionaddendum"); conf.Set("versionaddendum") {
 		config.ClientVersion = "SSH-2.0-gmux " + more

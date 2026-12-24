@@ -8,8 +8,6 @@ import (
 
 	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 const (
@@ -32,9 +30,9 @@ func (h *hostKeys) updates() bool {
 }
 
 // learn passes the requests of a host on, except the one with its keys.
-func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) <-chan *wire.Request {
+func (c *Conn) learn(h *hostKeys, on ssh.Conn, requests <-chan *ssh.Request) <-chan *ssh.Request {
 	takes := h.learns && len(h.own) > 0 && h.updates()
-	out := make(chan *wire.Request)
+	out := make(chan *ssh.Request)
 	go func() {
 		defer close(out)
 		seen := false
@@ -61,7 +59,7 @@ func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) <
 }
 
 // update compares the keys of a host with the files, has the host prove each new one, and writes them.
-func (c *Conn) update(h *hostKeys, on wire.Conn, payload []byte) error {
+func (c *Conn) update(h *hostKeys, on ssh.Conn, payload []byte) error {
 	keys, err := h.offered(payload)
 	if err != nil || len(keys) == 0 {
 		return err
@@ -105,7 +103,7 @@ func (h *hostKeys) offered(payload []byte) ([]ssh.PublicKey, error) {
 }
 
 // prove has the host sign with each new key. A key with a weak signature goes out of the plan.
-func prove(on wire.Conn, plan *hostfile.Update) error {
+func prove(on ssh.Conn, plan *hostfile.Update) error {
 	var request []byte
 	for _, key := range plan.New {
 		request = append(request, ssh.Marshal(struct{ Blob []byte }{key.Marshal()})...)
@@ -118,7 +116,7 @@ func prove(on wire.Conn, plan *hostfile.Update) error {
 		return errors.New("the host does not prove that its keys are its own")
 	}
 	shown := ""
-	if with, ok := on.(wire.AlgorithmsConnMetadata); ok {
+	if with, ok := on.(ssh.AlgorithmsConnMetadata); ok {
 		shown = with.Algorithms().HostKey
 	}
 	for _, key := range plan.New {

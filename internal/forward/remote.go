@@ -9,7 +9,7 @@ import (
 	"fmt"
 	"net"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 )
 
 var errRefused = errors.New("the host refused it")
@@ -28,9 +28,9 @@ func boundHost(rule Rule) string {
 // spot is the payload of a request about a place where the host listens.
 func spot(rule Rule) []byte {
 	if rule.ListenPath != "" {
-		return wire.Marshal(struct{ Path string }{rule.ListenPath})
+		return ssh.Marshal(struct{ Path string }{rule.ListenPath})
 	}
-	return wire.Marshal(struct {
+	return ssh.Marshal(struct {
 		Host string
 		Port uint32
 	}{boundHost(rule), uint32(rule.ListenPort)})
@@ -53,7 +53,7 @@ func (f *Forwards) ask(rule Rule) error {
 	}
 	if rule.ListenPath == "" && rule.ListenPort == 0 {
 		var given struct{ Port uint32 }
-		if err := wire.Unmarshal(reply, &given); err != nil || given.Port == 0 || given.Port > 0xffff {
+		if err := ssh.Unmarshal(reply, &given); err != nil || given.Port == 0 || given.Port > 0xffff {
 			return failed("remote", rule, fmt.Errorf("the host gave no port"))
 		}
 		rule.ListenPort = int(given.Port)
@@ -83,7 +83,7 @@ func (f *Forwards) takeBack() {
 }
 
 // answer takes the channels of one type that the host opens. Their end is the end of the connection.
-func (f *Forwards) answer(opens <-chan wire.NewChannel) {
+func (f *Forwards) answer(opens <-chan ssh.NewChannel) {
 	for {
 		select {
 		case open, ok := <-opens:
@@ -96,7 +96,7 @@ func (f *Forwards) answer(opens <-chan wire.NewChannel) {
 		case <-f.quit:
 			for len(opens) > 0 {
 				if open, ok := <-opens; ok {
-					_ = open.Reject(wire.Prohibited, "open failed")
+					_ = open.Reject(ssh.Prohibited, "open failed")
 				}
 			}
 			return
@@ -105,11 +105,11 @@ func (f *Forwards) answer(opens <-chan wire.NewChannel) {
 }
 
 // inward carries a channel the host opened to the target of its rule.
-func (f *Forwards) inward(open wire.NewChannel) {
+func (f *Forwards) inward(open ssh.NewChannel) {
 	rule, err := f.ruleOf(open)
 	if err != nil {
 		f.logf("WARNING: %v", err)
-		_ = open.Reject(wire.Prohibited, "open failed")
+		_ = open.Reject(ssh.Prohibited, "open failed")
 		return
 	}
 	if rule.socks() {
@@ -119,7 +119,7 @@ func (f *Forwards) inward(open wire.NewChannel) {
 	conn, err := f.connect(rule)
 	if err != nil {
 		f.logf("connect to %s failed: %v", rule.Target(), err)
-		_ = open.Reject(wire.ConnectionFailed, "Connection failed")
+		_ = open.Reject(ssh.ConnectionFailed, "Connection failed")
 		return
 	}
 	defer conn.Close()
@@ -138,7 +138,7 @@ func (f *Forwards) connect(rule Rule) (net.Conn, error) {
 }
 
 // inwardSocks takes the channel first, because the target is in what it sends.
-func (f *Forwards) inwardSocks(open wire.NewChannel, rule Rule) {
+func (f *Forwards) inwardSocks(open ssh.NewChannel, rule Rule) {
 	channel, requests, err := open.Accept()
 	if err != nil {
 		return
@@ -184,7 +184,7 @@ func (f *Forwards) permitted(host string, port int) bool {
 }
 
 // ruleOf finds the remote forward a channel belongs to, by where the host says it listens.
-func (f *Forwards) ruleOf(open wire.NewChannel) (Rule, error) {
+func (f *Forwards) ruleOf(open ssh.NewChannel) (Rule, error) {
 	var path, host string
 	var port uint32
 	if open.ChannelType() == "forwarded-tcpip" {
@@ -194,13 +194,13 @@ func (f *Forwards) ruleOf(open wire.NewChannel) (Rule, error) {
 			Origin string
 			From   uint32
 		}
-		if err := wire.Unmarshal(open.ExtraData(), &from); err != nil {
+		if err := ssh.Unmarshal(open.ExtraData(), &from); err != nil {
 			return Rule{}, err
 		}
 		host, port = from.Host, from.Port
 	} else {
 		var from struct{ Path, Reserved string }
-		if err := wire.Unmarshal(open.ExtraData(), &from); err != nil {
+		if err := ssh.Unmarshal(open.ExtraData(), &from); err != nil {
 			return Rule{}, err
 		}
 		path = from.Path

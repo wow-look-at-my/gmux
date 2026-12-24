@@ -20,8 +20,6 @@ import (
 	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // Kind says what kind of thing kept a connection from coming up.
@@ -82,7 +80,7 @@ func (o Options) logf(format string, args ...any) {
 
 // Conn is a connection to a host that is signed in.
 type Conn struct {
-	client *wire.Client
+	client *ssh.Client
 	conf   *sshconf.Config
 	// wire is the connection under it, and heard when the host last sent something on it.
 	wire  net.Conn
@@ -198,13 +196,13 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		}
 		return err
 	}
-	config.Waits = func(waits bool) {
+	config.AuthWaitCallback = func(waits bool) {
 		host.answers()
 		if waits {
 			host.owes(alive)
 		}
 	}
-	inner, channels, requests, err := wire.NewClientConn(under, s.address, config)
+	inner, channels, requests, err := ssh.NewClientConn(under, s.address, config)
 	if err != nil {
 		under.Close()
 		if s.why != nil {
@@ -219,9 +217,9 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		under.Close()
 		return nil, timedOut(context.Cause(ctx))
 	}
-	s.warnWeak(inner.Algorithms().KeyExchange)
+	s.warnWeak(inner.(ssh.AlgorithmsConnMetadata).Algorithms().KeyExchange)
 	c := &Conn{conf: conf, wire: under, heard: heard, done: make(chan struct{}), through: through, logf: o.logf}
-	c.client = wire.NewClient(inner, channels, c.learn(s.keys, inner, requests))
+	c.client = ssh.NewClient(inner, channels, c.learn(s.keys, inner, requests))
 	shared := make(chan struct{})
 	go c.watch(alive, shared)
 	err = c.share(ctx, s)

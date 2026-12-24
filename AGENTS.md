@@ -21,7 +21,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `vt/` — the terminal emulator: parser, grid, scrollback, modes, pictures. Not goroutine-safe: the pane locks.
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
 - `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
-- `sshconf/` — reads the ssh config of the user as ssh itself does. `sshc/` — the ssh client: connect, host keys, sign-in, sessions. `sshc/wire/` — the ssh protocol under it.
+- `sshconf/` — reads the ssh config of the user as ssh itself does. `sshc/` — the ssh client: connect, host keys, sign-in, sessions. The ssh protocol under it is `golang.org/x/crypto/ssh`, from the fork `go-crypto` that the `replace` line in go.mod names. A change of the protocol goes there.
 - `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
 - `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use. `hosts/sh/` holds the shell scripts of a host with no gmux and no tmux.
 - `layout/` — the split tree of one window and its geometry. Pure.
@@ -37,7 +37,6 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `internal/hostfile/` — `known_hosts` files, and the fingerprint and the picture of a key. `internal/krl/` — lists of revoked keys. `internal/names/` — the addresses of a host, and its key fingerprints in the DNS.
 - `internal/forward/` — the ports, X11 and the tunnel of an ssh config. `internal/sshhelper/` — security keys, PKCS#11 tokens and `ssh-keysign`. `internal/gss/` — Kerberos.
 - `internal/sshmux/` — sessions on a control master of OpenSSH, over its socket.
-- `internal/umac/`, `internal/sntrup761/` — two algorithms of OpenSSH that Go's library does not have.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
 

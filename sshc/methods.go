@@ -18,15 +18,13 @@ import (
 	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"golang.org/x/crypto/ssh"
-
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // usualOrder is the order ssh tries its ways to sign in.
 const usualOrder = "gssapi-keyex,gssapi-with-mic,hostbased,publickey,keyboard-interactive,password"
 
 // next picks the way to try next.
-func (s *signIn) next(now *wire.ClientAuthContext) (wire.AuthMethod, error) {
+func (s *signIn) next(now *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 	s.meta = now.Metadata
 	order := s.conf.Value("preferredauthentications")
 	if order == "" {
@@ -64,37 +62,37 @@ func (s *signIn) next(now *wire.ClientAuthContext) (wire.AuthMethod, error) {
 }
 
 // method is one way to sign in, or nil when the config or the machine leaves it out.
-func (s *signIn) method(way string, tries int) wire.AuthMethod {
+func (s *signIn) method(way string, tries int) ssh.AuthMethod {
 	switch way {
 	case "gssapi-keyex":
 		if s.conf.Yes("gssapikeyexchange") && s.tickets != nil {
-			return wire.GSSAPIKeyexAuthMethod()
+			return ssh.GSSAPIKeyexAuthMethod()
 		}
 	case "gssapi-with-mic":
 		if !s.conf.Yes("gssapiauthentication") {
 			return nil
 		}
 		if client := s.kerberos(); client != nil {
-			return wire.GSSAPIWithMICAuthMethod(client, s.conf.HostName)
+			return ssh.GSSAPIWithMICAuthMethod(client, s.conf.HostName)
 		}
 	case "hostbased":
 		if s.conf.Yes("hostbasedauthentication") {
-			return wire.HostbasedCallback(s.hostbased)
+			return ssh.HostbasedCallback(s.hostbased)
 		}
 	case "publickey":
 		switch strings.ToLower(s.conf.Value("pubkeyauthentication")) {
 		case "no", "false":
 			return nil
 		}
-		return wire.PublicKeysCallback(s.signers)
+		return ssh.PublicKeysCallback(s.signers)
 	case "keyboard-interactive":
 		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("kbdinteractiveauthentication") {
 			devices := s.conf.Value("kbdinteractivedevices")
-			return wire.RetryableAuthMethod(wire.KeyboardInteractiveDevices(s.challenge, devices), tries)
+			return ssh.RetryableAuthMethod(ssh.KeyboardInteractiveDevices(s.challenge, devices), tries)
 		}
 	case "password":
 		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("passwordauthentication") {
-			return wire.RetryableAuthMethod(wire.PasswordCallback(s.password), tries)
+			return ssh.RetryableAuthMethod(ssh.PasswordCallback(s.password), tries)
 		}
 	}
 	return nil
@@ -132,7 +130,7 @@ func hasTickets(ctx context.Context) bool {
 }
 
 // kerberosExchange is the key exchange with the tickets of the user, for a config that asks for it.
-func (s *signIn) kerberosExchange() *wire.GSSAPIKeyExchange {
+func (s *signIn) kerberosExchange() *ssh.GSSAPIKeyExchange {
 	if !s.conf.Yes("gssapikeyexchange") {
 		return nil
 	}
@@ -140,10 +138,10 @@ func (s *signIn) kerberosExchange() *wire.GSSAPIKeyExchange {
 	if client == nil {
 		return nil
 	}
-	exchange := &wire.GSSAPIKeyExchange{Client: client, Target: s.conf.HostName, Delegate: s.conf.Yes("gssapidelegatecredentials")}
+	exchange := &ssh.GSSAPIKeyExchange{Client: client, Target: s.conf.HostName, Delegate: s.conf.Yes("gssapidelegatecredentials")}
 	if names := s.conf.Value("gssapikexalgorithms"); names != "" {
 		for _, name := range strings.Split(names, ",") {
-			if slices.Contains(wire.GSSAPIKeyExchanges(), name) {
+			if slices.Contains(ssh.GSSAPIKeyExchanges(), name) {
 				exchange.Algorithms = append(exchange.Algorithms, name)
 			}
 		}
@@ -152,7 +150,7 @@ func (s *signIn) kerberosExchange() *wire.GSSAPIKeyExchange {
 }
 
 // hostbased are the host keys of this machine, which vouch for the user through ssh-keysign.
-func (s *signIn) hostbased() ([]wire.HostbasedKey, error) {
+func (s *signIn) hostbased() ([]ssh.HostbasedKey, error) {
 	raw, ok := s.wire.(syscall.Conn)
 	if !ok {
 		return nil, errors.New("hostbased sign-in needs a socket of its own to the host")
@@ -165,8 +163,7 @@ func (s *signIn) hostbased() ([]wire.HostbasedKey, error) {
 	if err != nil {
 		s.o.logf("%s: %v", s.conf.Name, err)
 	}
-	usual := wire.SupportedAlgorithms().HostKeys
-	names, err := assemble(s.conf.Value("hostbasedacceptedalgorithms"), usual, append(slices.Clone(usual), wire.InsecureAlgorithms().HostKeys...))
+	names, err := s.algorithms("hostbasedacceptedalgorithms", hostKeyNames)
 	if err != nil {
 		return nil, s.refuse(Program, "HostbasedAcceptedAlgorithms: %w", err)
 	}
@@ -174,7 +171,7 @@ func (s *signIn) hostbased() ([]wire.HostbasedKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	var out []wire.HostbasedKey
+	var out []ssh.HostbasedKey
 	for _, name := range names {
 		for _, key := range keys {
 			plain := key
@@ -185,7 +182,7 @@ func (s *signIn) hostbased() ([]wire.HostbasedKey, error) {
 			if strings.HasSuffix(name, certSuffix) != signed || kindOf(name) != plain.Type() {
 				continue
 			}
-			out = append(out, wire.HostbasedKey{
+			out = append(out, ssh.HostbasedKey{
 				Algorithm: name, PublicKey: key, ClientHost: localName(s.wire.LocalAddr()) + ".", ClientUser: me.Username,
 				Sign: func(data []byte) (signature *ssh.Signature, err error) {
 					failure := control.Control(func(fd uintptr) {

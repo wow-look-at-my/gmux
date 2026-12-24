@@ -31,4 +31,6 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 )
 
+replace golang.org/x/crypto => github.com/wow-look-at-my/go-crypto v0.0.0
+
 godebug requires-go-toolchain=1 // upstream go cannot build this module: run go-toolchain

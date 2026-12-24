@@ -10,8 +10,8 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-tmux/internal/forward"
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
+	"golang.org/x/crypto/ssh"
 )
 
 // quiet reports whether LogLevel leaves out what is no error.
@@ -106,7 +106,7 @@ func (c *Conn) unshare() {
 }
 
 // timeouts are the idle times of ChannelTimeout, by a pattern for the kind of channel.
-func timeouts(conf *sshconf.Config) (wire.ChannelTimeouts, error) {
+func timeouts(conf *sshconf.Config) (ssh.ChannelTimeouts, error) {
 	type rule struct {
 		pattern string
 		limit   time.Duration

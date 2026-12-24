@@ -8,14 +8,14 @@ import (
 	"net"
 	"sync"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 )
 
 // far is a channel to the host. in reads it, after what was read of it before.
 type far struct {
-	wire.Channel
+	ssh.Channel
 	in       io.Reader
-	requests <-chan *wire.Request
+	requests <-chan *ssh.Request
 }
 
 // join carries bytes between a connection and a channel until both directions are over, or ctx is. near reads the
@@ -54,7 +54,7 @@ func join(ctx context.Context, conn net.Conn, near io.Reader, ch far) {
 }
 
 // refuse answers each request of a channel until the channel is closed. A forward serves none.
-func refuse(requests <-chan *wire.Request) {
+func refuse(requests <-chan *ssh.Request) {
 	for request := range requests {
 		if request.WantReply {
 			_ = request.Reply(false, nil)

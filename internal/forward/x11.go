@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 )
@@ -33,7 +33,7 @@ type X11 struct {
 
 // NewX11 finds the display and its cookie, and takes the X connections of the host until the connection ends. A
 // connection takes one.
-func NewX11(client *wire.Client, conf *sshconf.Config, display string, o Options) (*X11, error) {
+func NewX11(client *ssh.Client, conf *sshconf.Config, display string, o Options) (*X11, error) {
 	d, err := readDisplay(display)
 	if err != nil {
 		return nil, err
@@ -95,8 +95,8 @@ func (x *X11) authorize() error {
 var ErrRefused = errors.New("the host refused X11 forwarding")
 
 // Request asks the host for X11 forwarding on a session, before its program starts.
-func (x *X11) Request(session wire.Channel) error {
-	ok, err := session.SendRequest("x11-req", true, wire.Marshal(struct {
+func (x *X11) Request(session ssh.Channel) error {
+	ok, err := session.SendRequest("x11-req", true, ssh.Marshal(struct {
 		Single   bool
 		Protocol string
 		Cookie   string
@@ -111,7 +111,7 @@ func (x *X11) Request(session wire.Channel) error {
 	return nil
 }
 
-func (x *X11) serve(opens <-chan wire.NewChannel) {
+func (x *X11) serve(opens <-chan ssh.NewChannel) {
 	ctx, end := context.WithCancel(context.Background())
 	defer end()
 	for open := range opens {
@@ -128,15 +128,15 @@ func (x *X11) expired() bool {
 }
 
 // connect carries one X connection of the host.
-func (x *X11) connect(ctx context.Context, open wire.NewChannel) {
+func (x *X11) connect(ctx context.Context, open ssh.NewChannel) {
 	if x.expired() {
-		_ = open.Reject(wire.Prohibited, "open failed")
+		_ = open.Reject(ssh.Prohibited, "open failed")
 		return
 	}
 	conn, err := x.display.dial(ctx, x.conf)
 	if err != nil {
 		x.logf("connect to display %s failed: %v", x.display.name, err)
-		_ = open.Reject(wire.Prohibited, "open failed")
+		_ = open.Reject(ssh.Prohibited, "open failed")
 		return
 	}
 	defer conn.Close()

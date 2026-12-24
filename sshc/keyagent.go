@@ -16,8 +16,6 @@ import (
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
-
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
 )
 
 // agentSocket is the socket of the user's key agent, or empty for none.
@@ -50,18 +48,17 @@ func forwardedAgent(conf *sshconf.Config) (string, error) {
 }
 
 // bind tells an agent which host its signatures are for. An agent with keys that are for some hosts only needs it.
-func bind(socket net.Conn, on wire.HandshakeMetadata, forwarding bool) {
-	key := on.HostKey()
-	if key == nil {
+func bind(socket net.Conn, conn ssh.ConnMetadata, forwarding bool) {
+	on, ok := conn.(ssh.HandshakeMetadata)
+	if !ok || on.HostKey() == nil {
 		return
 	}
-	hash, signature := on.HostKeyProof()
 	// An agent of an older release does not know the message, and that is no failure.
 	_ = tellAgent(socket, append([]byte{agentExtension}, ssh.Marshal(struct {
 		Name                    string
 		Key, Session, Signature []byte
 		Forwarding              bool
-	}{"session-bind@openssh.com", key.Marshal(), hash, signature, forwarding})...))
+	}{"session-bind@openssh.com", on.HostKey().Marshal(), on.SessionID(), on.HostKeySignature(), forwarding})...))
 }
 
 // openAgent connects to the user's agent. The keyring stays nil for a user with none.
@@ -236,7 +233,7 @@ func (c *Conn) serveAgent() {
 	}()
 }
 
-func (c *Conn) agentChannel(request wire.NewChannel) {
+func (c *Conn) agentChannel(request ssh.NewChannel) {
 	socket, err := net.Dial("unix", c.agent)
 	if err != nil {
 		_ = request.Reject(ssh.ConnectionFailed, "the agent gives no answer")
@@ -248,7 +245,7 @@ func (c *Conn) agentChannel(request wire.NewChannel) {
 	if err != nil {
 		return
 	}
-	go wire.DiscardRequests(requests)
+	go ssh.DiscardRequests(requests)
 	defer channel.Close()
 	go func() {
 		_, _ = io.Copy(socket, channel)

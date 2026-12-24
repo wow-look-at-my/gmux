@@ -12,7 +12,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/internal/names"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
@@ -39,7 +39,7 @@ func (o Options) logf(format string, args ...any) {
 // Forwards are the forwards of one connection.
 type Forwards struct {
 	logf   func(format string, args ...any)
-	client *wire.Client
+	client *ssh.Client
 	conf   *sshconf.Config
 
 	permits []permit
@@ -62,7 +62,7 @@ type Forwards struct {
 // Open starts the forwards on a connection. A forward that fails is an error only with ExitOnForwardFailure.
 // Otherwise a forward that fails is a line of the log, as in ssh. Close ends the listeners and takes the remote ones
 // back. A connection takes one Open.
-func Open(client *wire.Client, conf *sshconf.Config, rules []Rule, o Options) (*Forwards, error) {
+func Open(client *ssh.Client, conf *sshconf.Config, rules []Rule, o Options) (*Forwards, error) {
 	f := &Forwards{logf: o.logf, client: client, conf: conf, quit: make(chan struct{})}
 	f.ctx, f.end = context.WithCancel(context.Background())
 	if len(rules) == 0 {

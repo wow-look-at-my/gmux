@@ -15,7 +15,7 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/wow-look-at-my/go-tmux/sshc/wire"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/internal/names"
 )
@@ -188,14 +188,14 @@ func (f *Forwards) outward(conn net.Conn, rule Rule) {
 		}
 	}
 	host, port := origin(conn)
-	kind, payload := "direct-tcpip", wire.Marshal(struct {
+	kind, payload := "direct-tcpip", ssh.Marshal(struct {
 		Host   string
 		Port   uint32
 		Origin string
 		From   uint32
 	}{to.host, uint32(to.port), host, port})
 	if rule.Path != "" {
-		kind, payload = "direct-streamlocal@openssh.com", wire.Marshal(struct {
+		kind, payload = "direct-streamlocal@openssh.com", ssh.Marshal(struct {
 			Path   string
 			Origin string
 			From   uint32
