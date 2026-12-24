@@ -41,11 +41,20 @@ func (h *host) renamed(rest string) {
 // goneMarks are the texts of a server that runs and no longer has the session a mirror shows.
 var goneMarks = []string{"can't find session", "has no session named"}
 
+// serverGone are the texts of a tmux with no server.
+var serverGone = []string{"no sessions", "no server running", "error connecting to"}
+
 // vanished ends a mirror whose host says that the session is gone. A session that comes back shows again.
 func (h *host) vanished(message string) bool {
+	h.mu.Lock()
+	unsure := h.mirror.unsure
+	h.mu.Unlock()
 	found := false
 	for _, mark := range goneMarks {
 		found = found || strings.Contains(message, mark)
+	}
+	for _, mark := range serverGone {
+		found = found || unsure && strings.Contains(message, mark)
 	}
 	if !found {
 		return false
@@ -71,7 +80,7 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 		return
 	}
 	_ = c.Send(func(r []tmuxctl.Result) {
-		if !r[0].Err || unanswered(r[0]) {
+		if !r[0].Err || h.unanswered(r[0]) {
 			return
 		}
 		h.mu.Lock()
@@ -81,8 +90,17 @@ func (h *host) checkSession(c *tmuxctl.Client) {
 	}, tmuxctl.Cmd{"has-session", "-t", session})
 }
 
-// unanswered reports an answer that is no word of tmux's: the connection ended before tmux gave one.
-func unanswered(r tmuxctl.Result) bool { return r.Err && r.Error() == tmuxctl.ErrClosed.Error() }
+// unanswered takes an answer that is no word of tmux's: the connection ended before tmux gave one.
+// The next connection says what tmux did not.
+func (h *host) unanswered(r tmuxctl.Result) bool {
+	if !r.Err || r.Error() != tmuxctl.ErrClosed.Error() {
+		return false
+	}
+	h.mu.Lock()
+	h.mirror.unsure = true
+	h.mu.Unlock()
+	return true
+}
 
 // errMoved ends the connection of a mirror whose client shows another session. The link attaches to its own again.
 var errMoved = errors.New("tmux moved the client to another session")
@@ -96,7 +114,7 @@ func (h *host) movedAway(c *tmuxctl.Client) {
 			h.fail(c, errMoved)
 			return
 		}
-		if unanswered(r[0]) {
+		if h.unanswered(r[0]) {
 			return
 		}
 		h.mu.Lock()

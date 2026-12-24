@@ -40,6 +40,8 @@ type mirrorTarget struct {
 	refreshing, again bool
 	// exited is set once tmux said the client is done: the session ended, or someone detached it.
 	exited bool
+	// unsure is set when a connection ended before tmux said whether the session is still there.
+	unsure bool
 }
 
 // Mirror shows a tmux session of a host in a new session of a multiplexer. The session shows the link until tmux
@@ -124,6 +126,8 @@ func (h *host) prepareMirror(c *tmuxctl.Client) {
 		}
 		h.mu.Lock()
 		h.ready = h.client == c
+		// The client is in its session, so the session is there.
+		t.unsure = false
 		h.mu.Unlock()
 		h.poke()
 		// The connection takes a size from now on. A client that showed the session before this missed it.

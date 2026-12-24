@@ -269,10 +269,16 @@ func TestAProgramThatIsToEndIsFoundWhereItRuns(t *testing.T) {
 }
 
 func TestAConnectionThatEndedSaysNothingOfASession(t *testing.T) {
-	assert.True(t, unanswered(tmuxctl.Result{Lines: []string{tmuxctl.ErrClosed.Error()}, Err: true}),
+	h := &host{mirror: &mirrorTarget{exited: true}}
+	assert.False(t, h.unanswered(tmuxctl.Result{Lines: []string{"can't find session: $3"}, Err: true}))
+	assert.False(t, h.unanswered(tmuxctl.Result{}))
+	assert.False(t, h.vanished("no server running on /tmp/tmux-1/default"), "a tmux with no server is no word about one session")
+	assert.True(t, h.unanswered(tmuxctl.Result{Lines: []string{tmuxctl.ErrClosed.Error()}, Err: true}),
 		"no word of tmux's came, so the view of the session stays and its link tries again")
-	assert.False(t, unanswered(tmuxctl.Result{Lines: []string{"can't find session: $3"}, Err: true}))
-	assert.False(t, unanswered(tmuxctl.Result{}))
+	// An old tmux ends the connection with no word when the last session ends. The next try finds no server.
+	assert.True(t, h.vanished("no server running on /tmp/tmux-1/default"), "the server went while it was asked about the session")
+	assert.True(t, h.vanished("no sessions"))
+	assert.False(t, h.vanished("Connection timed out during banner exchange"))
 }
 
 func TestAConnectStartsAKeeperOnlyForWhatAKeeperTakesBack(t *testing.T) {
