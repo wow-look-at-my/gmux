@@ -55,7 +55,8 @@ func agrees(t *testing.T, args []string, dest string) {
 		assert.Equal(t, strings.Join(want[name], ""), value, "%s: %s", dest, name)
 	}
 	for _, name := range []string{"identitiesonly", "forwardagent", "compression", "batchmode", "forwardx11"} {
-		on := want[name][0] == "yes" || want[name][0] == "true"
+		// A newer ssh has no word for the value -C gives to Compression, which switches it on.
+		on := want[name][0] == "yes" || want[name][0] == "true" || want[name][0] == "UNKNOWN"
 		assert.Equal(t, on, got.Yes(name), "%s: %s", dest, name)
 	}
 	for _, name := range []string{"addressfamily", "numberofpasswordprompts", "connectionattempts", "serveralivecountmax"} {
