@@ -5,7 +5,6 @@ package sshc
 import (
 	"errors"
 	"strings"
-	"time"
 
 	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"golang.org/x/crypto/ssh"
@@ -16,38 +15,26 @@ import (
 const (
 	hostKeysRequest = "hostkeys-00@openssh.com"
 	proveRequest    = "hostkeys-prove-00@openssh.com"
-	// learnWait is how long a sign-in stays for a question about new keys of the host.
-	learnWait = 2 * time.Second
 )
 
-// updates is the value of UpdateHostKeys: yes, ask, or empty for no.
-func (h *hostKeys) updates() string {
+// updates reports whether UpdateHostKeys takes new keys. Ask is no, as ssh asks only where it runs no command.
+func (h *hostKeys) updates() bool {
 	conf := h.s.conf
-	switch value := strings.ToLower(conf.Value("updatehostkeys")); value {
+	switch strings.ToLower(conf.Value("updatehostkeys")) {
 	case "yes", "true":
-		return "yes"
-	case "ask":
-		if h.s.asks() {
-			return "ask"
-		}
-		return ""
+		return true
 	case "":
 		// By default ssh updates only files that nothing else keeps.
 		dns := strings.ToLower(conf.Value("verifyhostkeydns"))
-		if len(conf.List("userknownhostsfile")) == 0 && (dns == "" || dns == "no" || dns == "false") {
-			return "yes"
-		}
+		return len(conf.List("userknownhostsfile")) == 0 && (dns == "" || dns == "no" || dns == "false")
 	}
-	return ""
+	return false
 }
 
-// learn passes the requests of a host on, except the one with its keys. settled closes once that one is dealt with.
-func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) (rest <-chan *wire.Request, settled <-chan struct{}) {
-	how := ""
-	if h.learns && len(h.own) > 0 {
-		how = h.updates()
-	}
-	out, done := make(chan *wire.Request), make(chan struct{})
+// learn passes the requests of a host on, except the one with its keys.
+func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) <-chan *wire.Request {
+	takes := h.learns && len(h.own) > 0 && h.updates()
+	out := make(chan *wire.Request)
 	go func() {
 		defer close(out)
 		seen := false
@@ -59,23 +46,22 @@ func (c *Conn) learn(h *hostKeys, on wire.Conn, requests <-chan *wire.Request) (
 			if request.WantReply {
 				_ = request.Reply(true, nil)
 			}
-			if seen || how == "" {
+			if seen || !takes {
 				continue
 			}
 			seen = true
 			go func() {
-				defer close(done)
-				if err := c.update(h, on, request.Payload, how == "ask"); err != nil {
+				if err := c.update(h, on, request.Payload); err != nil {
 					h.s.o.logf("%s: the known_hosts file keeps its keys: %v", c.conf.Name, err)
 				}
 			}()
 		}
 	}()
-	return out, done
+	return out
 }
 
 // update compares the keys of a host with the files, has the host prove each new one, and writes them.
-func (c *Conn) update(h *hostKeys, on wire.Conn, payload []byte, ask bool) error {
+func (c *Conn) update(h *hostKeys, on wire.Conn, payload []byte) error {
 	keys, err := h.offered(payload)
 	if err != nil || len(keys) == 0 {
 		return err
@@ -86,19 +72,6 @@ func (c *Conn) update(h *hostKeys, on wire.Conn, payload []byte, ask bool) error
 	}
 	if len(plan.New) > 0 {
 		if err := prove(on, plan); err != nil {
-			return err
-		}
-	}
-	if ask {
-		var b strings.Builder
-		b.WriteString("The server has updated its host keys.\nThese changes were verified by the server's existing trusted key.\n")
-		for _, key := range plan.New {
-			b.WriteString("Learned new hostkey: " + hostfile.Type(key) + " " + h.print(key) + "\n")
-		}
-		for _, key := range plan.Old {
-			b.WriteString("Deprecating obsolete hostkey: " + hostfile.Type(key) + " " + h.print(key) + "\n")
-		}
-		if err := h.confirm(b.String()+"Accept updated hostkeys? (yes/no): ", ""); err != nil {
 			return err
 		}
 	}

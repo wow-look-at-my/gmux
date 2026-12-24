@@ -10,6 +10,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
 )
@@ -95,7 +96,10 @@ func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 		}
 	}
 	if c.x11 != nil {
-		if err := c.x11.Request(channel); err != nil {
+		err := c.x11.Request(channel)
+		if errors.Is(err, forward.ErrRefused) {
+			c.logf("%s: %v", c.conf.Name, err)
+		} else if err != nil {
 			return err
 		}
 	}
@@ -156,12 +160,11 @@ func (s *Session) Wait() int {
 	}
 }
 
-// Close ends the session. A command that still runs then has no status. The host can keep it running for a time.
+// Close ends the session. A command that still runs then has no status. The
+// host can keep it running for a time.
 func (s *Session) Close() {
 	s.once.Do(func() {
-		s.out.Lock()
 		close(s.closed)
-		s.out.Unlock()
 		s.channel.Close()
 	})
 }

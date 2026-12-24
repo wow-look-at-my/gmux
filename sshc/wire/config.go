@@ -101,6 +101,9 @@ type ClientConfig struct {
 	// BannerCallback gets each message the host sends during the sign-in.
 	BannerCallback BannerCallback
 
+	// Waits is called with true as the sign-in begins to wait for the host, and with false once it does not.
+	Waits func(waits bool)
+
 	// ClientVersion is the version line. The default is SSH-2.0-gmux.
 	ClientVersion string
 

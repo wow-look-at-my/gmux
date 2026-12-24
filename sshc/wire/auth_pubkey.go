@@ -3,6 +3,7 @@
 package wire
 
 import (
+	"cmp"
 	"bytes"
 	"errors"
 	"fmt"
@@ -164,7 +165,12 @@ func (cb publicKeyCallback) auth(x *authExchange) (authResult, []string, error) 
 		}
 
 		if err := x.sendSignature(as, algo, pub, bound); err != nil {
-			return authFailure, nil, err
+			if x.broken != nil {
+				return authFailure, nil, err
+			}
+			// This key does not sign, and the next one can.
+			errSigAlgo = cmp.Or(errSigAlgo, err)
+			continue
 		}
 		result, left, err := x.finish()
 		if err != nil {

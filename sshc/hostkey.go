@@ -118,8 +118,11 @@ func (h *hostKeys) check(remote net.Addr, key ssh.PublicKey) error {
 			}
 			h.s.tell("%v\n", err)
 		case hostfile.New:
-			if h.port() && h.anyPort(cert) {
+			switch h.anyPort(cert) {
+			case hostfile.Known:
 				return nil
+			case hostfile.Dead:
+				return h.dead(cert)
 			}
 		}
 		// A certificate nobody here trusts still carries the plain key.
@@ -142,17 +145,22 @@ func ipOf(remote net.Addr) string {
 // port reports whether the files write the host with a port.
 func (h *hostKeys) port() bool { return h.alias == "" && h.s.conf.Port != 22 }
 
-// anyPort reports whether the files know the key by the name with no port.
-func (h *hostKeys) anyPort(key ssh.PublicKey) bool {
+// anyPort is what the files say about the key by the name with no port: known, dead, or new for all else.
+func (h *hostKeys) anyPort(key ssh.PublicKey) hostfile.Status {
+	if !h.port() {
+		return hostfile.New
+	}
 	entries := hostfile.Load(slices.Concat(h.own, h.machine), h.s.conf.HostName)
 	if cert, ok := key.(*ssh.Certificate); ok {
-		if status, _ := hostfile.Check(entries, cert); status == hostfile.Known && h.vouches(cert) == nil {
-			return true
+		if status, _ := hostfile.Check(entries, cert); status == hostfile.Dead || status == hostfile.Known && h.vouches(cert) == nil {
+			return status
 		}
 		key = cert.Key
 	}
-	status, _ := hostfile.Check(entries, key)
-	return status == hostfile.Known && h.takes(key)
+	if status, _ := hostfile.Check(entries, key); status == hostfile.Dead || status == hostfile.Known && h.takes(key) {
+		return status
+	}
+	return hostfile.New
 }
 
 // vouches checks the certificate of a host. An authority of the files signed it.
@@ -238,8 +246,11 @@ func (h *hostKeys) plain(key ssh.PublicKey, entries []hostfile.Entry, remote net
 	case hostfile.Changed:
 		return h.changed(key, *found, byIP, ipFound)
 	case hostfile.New:
-		if h.port() && h.anyPort(key) {
+		switch h.anyPort(key) {
+		case hostfile.Known:
 			return nil
+		case hostfile.Dead:
+			return h.dead(key)
 		}
 		if err := h.stranger(key, remote, readonly, byIP == hostfile.New); err != nil {
 			return err
@@ -319,7 +330,8 @@ func (h *hostKeys) unsafe() error {
 	conf := h.s.conf
 	h.s.unsafe = true
 	h.s.tell("Passwords, the agent, X11 and forwards are off for %s, because its key is not the one that is known.\n", conf.Name)
-	if conf.Yes("exitonforwardfailure") {
+	// A jump host is there only to forward, so ssh -W has that setting on by default.
+	if conf.Yes("exitonforwardfailure") || h.s.o.hops > 0 && !conf.Set("exitonforwardfailure") {
 		return h.s.refuse(Auth, "forwarding disabled due to host key check failure")
 	}
 	return nil

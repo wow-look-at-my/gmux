@@ -22,9 +22,12 @@ type Program struct {
 	stdin *io.PipeReader
 	input *io.PipeWriter
 
-	mu      sync.Mutex
-	session *sshc.Session
-	size    sshc.Terminal
+	// mu is never held while anything waits for the host: Resize is called with the locks of the multiplexer.
+	mu   sync.Mutex
+	runs bool
+	size sshc.Terminal
+	// resized has an entry when the size changed since the program got it.
+	resized chan struct{}
 }
 
 // NewProgram makes a program that has the size and the name of a terminal. Run starts it. output gets all that
@@ -33,6 +36,7 @@ func NewProgram(term string, cols, rows int, output func([]byte)) (*Program, con
 	ctx, cancel := context.WithCancel(context.Background())
 	p := &Program{
 		cancel: cancel, size: sshc.Terminal{Name: term, Cols: cols, Rows: rows},
+		resized: make(chan struct{}, 1),
 	}
 	p.console = newAsker(output, output, cancel)
 	p.stdin, p.input = io.Pipe()
@@ -55,13 +59,31 @@ func (p *Program) Run(ctx context.Context, n *Native, command []string) (status 
 	output := writer(p.console.say)
 	p.mu.Lock()
 	size := p.size
-	s, err := conn.Start(remoteLine(command), p.stdin, output, output, &size)
-	p.session = s
+	p.runs = true
 	p.mu.Unlock()
+	s, err := conn.Start(remoteLine(command), p.stdin, output, output, &size)
 	if err != nil {
 		return -1, err
 	}
+	go p.fit(ctx, s)
 	return s.Wait(), nil
+}
+
+// fit tells the program each new size of its terminal, until ctx ends.
+func (p *Program) fit(ctx context.Context, s *sshc.Session) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-p.resized:
+		}
+		p.mu.Lock()
+		size := p.size
+		p.mu.Unlock()
+		if s.Resize(size.Cols, size.Rows) != nil {
+			return
+		}
+	}
 }
 
 // writer is a function as an io.Writer.
@@ -80,7 +102,7 @@ func (p *Program) Queue(b []byte) {
 // Write types into the terminal: an answer while the sign-in asks, and input of the program after that.
 func (p *Program) Write(b []byte) (int, error) {
 	p.mu.Lock()
-	runs := p.session != nil
+	runs := p.runs
 	p.mu.Unlock()
 	if !runs {
 		p.console.input(b)
@@ -89,15 +111,16 @@ func (p *Program) Write(b []byte) (int, error) {
 	return p.input.Write(b)
 }
 
-// Resize tells the program the size of its terminal.
+// Resize has the program get a new size of its terminal. It waits for nothing.
 func (p *Program) Resize(cols, rows int) error {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 	p.size.Cols, p.size.Rows = cols, rows
-	if p.session == nil {
-		return nil
+	p.mu.Unlock()
+	select {
+	case p.resized <- struct{}{}:
+	default:
 	}
-	return p.session.Resize(cols, rows)
+	return nil
 }
 
 // Close ends the connection, and the program with it.

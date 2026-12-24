@@ -9,6 +9,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
@@ -54,6 +55,19 @@ func public(path string) ssh.PublicKey {
 	return key
 }
 
+// openToOthers is why a private key file is not used, or nil. As for ssh, that counts for a file of the user only.
+func openToOthers(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	owner, ok := info.Sys().(*syscall.Stat_t)
+	if mode := info.Mode().Perm(); ok && int(owner.Uid) == os.Getuid() && mode&0o077 != 0 {
+		return fmt.Errorf("Permissions %#04o for '%s' are too open", mode, path)
+	}
+	return nil
+}
+
 // readIdentity reads a key file and the public file beside it. It asks nothing, and is nil when no key is there.
 func (s *signIn) readIdentity(path string, named bool) *identity {
 	id := &identity{path: path}
@@ -72,6 +86,15 @@ func (s *signIn) readIdentity(path string, named bool) *identity {
 	// A config can name the public file of a key that only the agent has.
 	if key, _, _, _, err := ssh.ParseAuthorizedKey(text); err == nil {
 		id.public = key
+		return id
+	}
+	if err := openToOthers(path); err != nil {
+		s.tell(bar+"@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @\n"+bar+
+			"%v.\nIt is required that your private key files are NOT accessible by others.\nThis private key will be ignored.\n", err)
+		s.o.logf("%s: %v", s.conf.Name, err)
+		if id.public = public(path + ".pub"); id.public == nil {
+			return nil
+		}
 		return id
 	}
 	file := &fileKey{s: s, path: path}

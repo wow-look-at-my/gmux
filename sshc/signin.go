@@ -4,6 +4,7 @@ package sshc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -76,6 +77,9 @@ func (s *signIn) close() {
 func rekey(words []string) (size uint64, last time.Duration, err error) {
 	if len(words) == 0 {
 		return 0, 0, nil
+	}
+	if words[0] == "" {
+		return 0, 0, errors.New("it has no size")
 	}
 	if text := strings.ToLower(words[0]); text != "default" && text != "none" {
 		shift := 0

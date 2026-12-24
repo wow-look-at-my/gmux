@@ -86,6 +86,9 @@ func (x *X11) authorize() error {
 	return nil
 }
 
+// ErrRefused is the answer of a host that forwards no X11. A program runs there all the same.
+var ErrRefused = errors.New("the host refused X11 forwarding")
+
 // Request asks the host for X11 forwarding on a session, before its program starts.
 func (x *X11) Request(session wire.Channel) error {
 	ok, err := session.SendRequest("x11-req", true, wire.Marshal(struct {
@@ -98,7 +101,7 @@ func (x *X11) Request(session wire.Channel) error {
 		return err
 	}
 	if !ok {
-		return errors.New("the host refused X11 forwarding")
+		return ErrRefused
 	}
 	return nil
 }

@@ -112,14 +112,14 @@ func TestAHostTeachesItsOtherKeys(t *testing.T) {
 	assert.Contains(t, read(t, known), "# mine\n")
 	assert.NotContains(t, read(t, known), strings.Fields(read(t, sshd.Stranger()+".pub"))[1], "a key the host no longer has goes")
 
-	for answer, want := range map[string]int{"no": 1, "yes": 3} {
-		known := keep(t, at(sshd)+read(t, filepath.Join(sshd.Dir, "host.pub")))
-		console := &typed{answers: []string{answer}}
-		_, err = dial(t, sshd.Config("UserKnownHostsFile "+known, "UpdateHostKeys ask"), "t", Options{Console: console})
-		require.NoError(t, err)
-		assert.Contains(t, console.said(), "Accept updated hostkeys? (yes/no):")
-		assert.Len(t, hostfile.Load([]string{known}, strings.TrimSpace(at(sshd))), want)
-	}
+	one := at(sshd) + read(t, filepath.Join(sshd.Dir, "host.pub"))
+	known = keep(t, one)
+	console := &typed{}
+	c, err := dial(t, sshd.Config("UserKnownHostsFile "+known, "UpdateHostKeys ask"), "t", Options{Console: console})
+	require.NoError(t, err)
+	run(t, c, "true", "")
+	assert.Equal(t, one, read(t, known), "ssh asks only where it runs no command")
+	assert.Empty(t, console.said())
 }
 
 func TestACertificateThatDoesNotFitFallsBackToTheKey(t *testing.T) {

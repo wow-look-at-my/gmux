@@ -68,6 +68,8 @@ type Options struct {
 	Alive time.Duration
 	// Forwards opens the ports and the tunnel of the config. A second connection to a host leaves them to the first.
 	Forwards bool
+	// hops is how many connections go through this. Zero is the host itself, and any other a jump host.
+	hops int
 	// Logf writes a line for the log.
 	Logf func(format string, args ...any)
 }
@@ -93,10 +95,20 @@ type Conn struct {
 	x11      *forward.X11
 	forwards *forward.Forwards
 	tunnel   *forward.Tunnel
+	logf     func(format string, args ...any)
 }
+
+// maxHops ends a config whose jump hosts go in a circle.
+const maxHops = 16
 
 // Dial connects to the host of a config and signs in. The end of ctx ends a try, and no connection that is up.
 func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, failed(Network, "%w", err)
+	}
+	if o.hops > maxHops {
+		return nil, failed(Network, "the ProxyJump of %s goes in a circle", conf.Name)
+	}
 	jump, err := conf.Jump(ctx)
 	if err != nil {
 		return nil, failed(Program, "%w", err)
@@ -105,6 +117,7 @@ func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
 	if jump != nil {
 		over := o
 		over.Forwards = false
+		over.hops++
 		if through, err = Dial(ctx, jump, over); err != nil {
 			var why *Error
 			if errors.As(err, &why) {
@@ -132,25 +145,22 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		}
 		wait = limit
 	}
+	alive := o.Alive
+	if alive == 0 {
+		every, _ := duration(conf.Value("serveraliveinterval"))
+		misses, _ := strconv.Atoi(conf.Value("serveralivecountmax"))
+		alive = every * time.Duration(misses+1)
+	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	silent := make(chan struct{})
-	var once sync.Once
-	var late *time.Timer
-	if wait > 0 {
-		late = time.AfterFunc(wait, func() {
-			once.Do(func() { close(silent) })
-			cancel()
-		})
-		defer late.Stop()
-	}
+	host := &patience{end: cancel}
+	defer host.answers()
+	host.owes(wait)
 	timedOut := func(err error) *Error {
-		select {
-		case <-silent:
-			return failed(Network, "%s gave no answer in %s", conf.HostName, wait)
-		default:
-			return failed(Network, "%w", err)
+		if late := time.Duration(host.late.Load()); late > 0 {
+			return failed(Network, "%s gave no answer in %s", conf.HostName, late)
 		}
+		return failed(Network, "%w", err)
 	}
 	raw, err := reach(ctx, conf, o, through)
 	if err != nil {
@@ -175,10 +185,22 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 	check := config.HostKeyCallback
 	config.HostKeyCallback = func(name string, remote net.Addr, key ssh.PublicKey) error {
 		// The host answers. What comes next can wait for the user.
-		if late != nil {
-			late.Stop()
+		host.answers()
+		if through != nil || conf.Set("proxycommand") {
+			// The other end only carries the connection. Its address says nothing about the host.
+			remote = named("proxy")
 		}
-		return check(name, remote, key)
+		err := check(name, remote, key)
+		if err == nil {
+			host.owes(alive)
+		}
+		return err
+	}
+	config.Waits = func(waits bool) {
+		host.answers()
+		if waits {
+			host.owes(alive)
+		}
 	}
 	inner, channels, requests, err := wire.NewClientConn(under, s.address, config)
 	if err != nil {
@@ -196,27 +218,51 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		return nil, timedOut(context.Cause(ctx))
 	}
 	s.warnWeak(inner.Algorithms().KeyExchange)
-	c := &Conn{conf: conf, wire: under, heard: heard, done: make(chan struct{}), through: through}
-	rest, learned := c.learn(s.keys, inner, requests)
-	c.client = wire.NewClient(inner, channels, rest)
-	if s.keys.learns && s.keys.updates() == "ask" {
-		select {
-		case <-learned:
-		case <-time.After(learnWait):
-		}
-	}
-	if err := c.share(ctx, s); err != nil {
+	c := &Conn{conf: conf, wire: under, heard: heard, done: make(chan struct{}), through: through, logf: o.logf}
+	c.client = wire.NewClient(inner, channels, c.learn(s.keys, inner, requests))
+	shared := make(chan struct{})
+	go c.watch(alive, shared)
+	err = c.share(ctx, s)
+	close(shared)
+	if err != nil {
 		c.client.Close()
-		c.unshare()
+		<-c.done
 		return nil, err
 	}
-	if o.Alive == 0 {
-		every, _ := duration(conf.Value("serveraliveinterval"))
-		misses, _ := strconv.Atoi(conf.Value("serveralivecountmax"))
-		o.Alive = every * time.Duration(misses+1)
-	}
-	go c.watch(o.Alive)
 	return c, nil
+}
+
+// patience ends a try whose host owes an answer for too long.
+type patience struct {
+	end context.CancelFunc
+	// late is the limit that passed, or zero.
+	late atomic.Int64
+
+	mu    sync.Mutex
+	timer *time.Timer
+}
+
+// owes starts the time of the host. A limit of zero is none.
+func (p *patience) owes(limit time.Duration) {
+	p.answers()
+	if limit <= 0 {
+		return
+	}
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.timer = time.AfterFunc(limit, func() {
+		p.late.Store(int64(limit))
+		p.end()
+	})
+}
+
+// answers stops the time of the host.
+func (p *patience) answers() {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.timer != nil {
+		p.timer.Stop()
+	}
 }
 
 // duration reads a time as ssh writes one. None and an empty one are zero.
@@ -247,8 +293,9 @@ var started = time.Now()
 // sinceStart is a clock that a new wall time does not move.
 func sinceStart() time.Duration { return time.Since(started) }
 
-// watch asks the host for an answer from time to time, and ends the connection when none comes.
-func (c *Conn) watch(limit time.Duration) {
+// watch asks the host for an answer from time to time, and ends the connection when none comes. shared closes once
+// the connection has all it shares.
+func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 	ended := make(chan struct{})
 	go func() {
 		_ = c.client.Wait()
@@ -256,6 +303,7 @@ func (c *Conn) watch(limit time.Duration) {
 	}()
 	defer close(c.done)
 	defer func() {
+		<-shared
 		c.unshare()
 		if c.through != nil {
 			c.through.Close()

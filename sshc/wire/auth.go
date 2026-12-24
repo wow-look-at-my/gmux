@@ -74,11 +74,10 @@ func (c *connection) clientAuthenticate(config *ClientConfig) error {
 
 	for auth := AuthMethod(noneAuth{}); auth != nil; {
 		ok, methods, err := auth.auth(x)
+		if x.broken != nil {
+			return x.broken
+		}
 		if err != nil {
-			var ended *disconnectMsg
-			if errors.As(err, &ended) {
-				return err
-			}
 			// The error counts only when no other way is left.
 			ok = authFailure
 		}
@@ -139,14 +138,35 @@ type authExchange struct {
 	config *ClientConfig
 	// infos counts the msgExtInfo messages of the host.
 	infos int
+	// broken is why the connection itself ended.
+	broken error
 }
 
-func (x *authExchange) writePacket(packet []byte) error { return x.c.transport.writePacket(packet) }
+func (x *authExchange) writePacket(packet []byte) error {
+	err := x.c.transport.writePacket(packet)
+	if err != nil {
+		x.broken = err
+	}
+	return err
+}
+
+// next waits for a packet of the host.
+func (x *authExchange) next() ([]byte, error) {
+	if x.config.Waits != nil {
+		x.config.Waits(true)
+		defer x.config.Waits(false)
+	}
+	packet, err := x.c.transport.readPacket()
+	if err != nil {
+		x.broken = err
+	}
+	return packet, err
+}
 
 // readPacket returns the next packet that a way to sign in has to see. It takes banners and extensions itself.
 func (x *authExchange) readPacket() ([]byte, error) {
 	for {
-		packet, err := x.c.transport.readPacket()
+		packet, err := x.next()
 		if err != nil {
 			return nil, err
 		}

@@ -217,7 +217,7 @@ func nativeFailure(err error) (Failure, string) {
 // nativeOnce runs one command as Once does, on a connection of gmux's own ssh. With sign it signs in when no
 // connection takes the command.
 func (t Transport) nativeOnce(ctx context.Context, remote []string, input string, sign bool) (string, error) {
-	var stdout, stderr bytes.Buffer
+	var stdout, stderr text
 	begin := func() (*held, error) {
 		return t.Native.session(remoteLine(remote), strings.NewReader(input), &stdout, &stderr)
 	}
@@ -245,6 +245,24 @@ func (t Transport) nativeOnce(ctx context.Context, remote []string, input string
 		return stdout.String(), nil
 	}
 	return stdout.String(), ended(ctx, status, strings.TrimSpace(stderr.String()))
+}
+
+// text is an output that is read while a last write can still be on its way.
+type text struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (t *text) Write(b []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.b.Write(b)
+}
+
+func (t *text) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return t.b.String()
 }
 
 // startNative runs a line of the host's shell in a session of gmux's own ssh.

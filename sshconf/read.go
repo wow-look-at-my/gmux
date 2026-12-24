@@ -234,6 +234,8 @@ func (r *reader) set(keyword, raw string, words []string, active bool) error {
 		return fmt.Errorf("%w: %s", ErrRefused, words[0])
 	case keyword == "proxyjump":
 		r.jump(raw)
+	case keyword == "proxycommand" && c.values["proxyjump"] != "":
+		// A ProxyJump that came first stands, and none is one too.
 	case keyword == "sendenv":
 		c.sendEnv(words)
 	case k == one:
