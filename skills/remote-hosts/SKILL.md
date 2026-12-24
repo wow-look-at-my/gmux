@@ -30,6 +30,8 @@ ssh -T DEST -- sh -c '... exec tmux -L gmux-OWNER -u -C attach-session -t $ID'
 - When it finds none, it makes a session on the socket of this server (`fresh`). The name holds the owner and a process id. It is no name a user picks. The line sets both marks before the keeper attaches. The tmux is the program of the user's running server when one runs, so no older client is chosen.
 - A tmux that fails while this server started programs ends the line with its words. The next try asks again. The line never takes a failed listing for an empty host.
 - A keeper in a session of the user's sets no option on it, and takes back no window there that no pane holds (`host.shared`). A mirror shows such a window.
+- A keeper attaches to the session with the mark of its server with `-d`. That session has no client but its keeper, so a client that a lost connection left behind goes. A session of the user's is attached with no `-d`.
+- On a host with systemd-oomd, a tmux the keeper starts runs where that daemon ends no group (`apart` in `hosts/sh/tmux.sh`). That place is a group with no memory figures, in a scope of the user's systemd. Only a user who lingers has a scope that outlives the last sign-out. gmux changes no such setting on a host. A host that gives no such scope gets its tmux as before, and the console of the link says so.
 - The anchor window runs `tmux wait-for`, so the session survives while one program ends and another starts.
 - When the host keeps nothing more, `Manager.retire` drops the link. Then one tmux command on the host (`unanchor`) kills the session, by its id, only if it has the mark of this server. It holds nothing but its anchor. Any other session stays as it is. A host where this server let programs go keeps their session for the next server.
 - Looking creates nothing. `Manager.Sessions` and the check that `Manager.Connect` makes on a host with no keeper are one-shot commands through the host's transport (`link.Transport.Once`). This covers no terminal, ssh in batch mode, `sessionsWait` at most. A question from ssh fails. The message says to open a pane on the host. A tmux with no server running has no sessions. A gmux host is asked `gmux session list --names`, which starts no server.
@@ -91,6 +93,7 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - tmux owns the structure.
 - A change the user makes goes to tmux through `mux.Authority`: split, zoom, swap, `select-layout`, rename, `swap-window`, `refresh-client -C`. tmux reports the result.
 - A mirror sets nothing on the user's session but its own client's size and flags. Closing the gmux session detaches, which a disconnect of the host does. `%exit` ends the mirror.
+- A mirror says a size to tmux only while a client here shows it (`host.prepareMirror`, `Mux.fit`). A control client with no size takes no part in how tmux sizes the windows. A session nobody looks at here keeps the size its user sees on the host.
 - `mux.SessionInfo` names a mirror's host and target. The sessions menu and `session list -a` use them to list a host's session once. A host is asked only while it is up (`Manager.Up`): its keeper link or one of its mirror links is up.
 - A mirror attaches to the user's session and makes no session. A host with mirrors only is in `Manager.Status` with `Mirrors` set, and its line in `gmux host list` ends in the count of its mirrors.
 
@@ -187,6 +190,7 @@ A host with `Gmux` set, or one that picked its gmux, keeps the programs with a g
 - A mirror with no channel shows the state and the console of the keeper's link. It opens its channel again after each connect of the keeper.
 - Past 8 MB of queued output a pane's output stops with `%pause`, and the next replay resumes it.
 - A server with a control client does not end with its last session.
+- A control client that sends nothing for `controlIdle` ends (`server/control.go`). A keeper asks about its panes every second, so only a client of a connection that is gone is that silent. No such client stays behind on the host.
 - `gmux server control --attach NAME` mirrors a session of that server (`server/control_mirror.go`). It reports the structure from `mux.Structure`, says `%layout-change` when it changes, and runs the mirror's commands through the multiplexer.
 - Floating panes cross only between a pair of gmux, since tmux has none (`tmuxctl/float.go`). `list-windows` expands `#{gmux_floats}` to `%N:X,Y,W,H` for each, the front one last, and `list-panes` lists them.
 - Tabs cross only between a pair of gmux too (`tmuxctl/tabs.go`). `list-windows` expands `#{gmux_tabs}` to `%SHOWN:%A,%B` for each place that holds several panes, and `#{gmux_tabrows}` to the rows a pane keeps for its tabs. `list-panes` lists the panes behind a tab. `new-tab` and `move-tab` change them, and `select-pane` brings a pane to the front of its place.

@@ -48,6 +48,8 @@ A scope systemd gives holds the whole family beside `gmux-server`. A gmux before
 
 A scope of the systemd of a user ends at the last sign-out. The server asks that the user linger (`loginctl enable-linger`).
 
+A tmux that a keeper starts on another host takes the same kind of place, when that host runs systemd-oomd (`apart` in `hosts/sh/tmux.sh`). It makes the group `gmux-server` in a scope of the user's systemd and starts tmux in it. It does so only for a user who lingers already: gmux changes no setting on a host.
+
 ## The helper of root
 
 `gmux server shield` installs `/usr/local/libexec/gmux-shield` and a sudo rule, one time. A server runs it with `sudo -n` each time it starts.
