@@ -38,6 +38,7 @@ var noTouch = []string{"-o", "PubkeyAcceptedKeyTypes=-sk-*"}
 // waits for a touch.
 func (t Transport) NoTouch() Transport {
 	if t.Kind == "ssh" {
+		t.noTouch = true
 		t.Options = append(append([]string(nil), noTouch...), t.Options...)
 	}
 	return t
@@ -47,6 +48,11 @@ func (t Transport) NoTouch() Transport {
 // input. It never waits for a person. The command has no controlling terminal, and ssh runs in batch mode, so a
 // password or a host key question fails at once. A command that does not end before ctx is done is killed.
 func (t Transport) Once(ctx context.Context, remote []string, input string) (string, error) {
+	if t.Native != nil {
+		if out, err := t.nativeOnce(ctx, remote, input, true); !errors.Is(err, errProgram) {
+			return out, err
+		}
+	}
 	once := t.resolved()
 	if t.Kind == "ssh" {
 		once.Options = append(append([]string(nil), t.Options...), "-o", "BatchMode=yes")

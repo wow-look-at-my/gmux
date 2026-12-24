@@ -9,6 +9,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
@@ -27,6 +28,7 @@ type Session struct {
 	ended   chan struct{}
 	status  int
 	once    sync.Once
+	closed  atomic.Bool
 }
 
 // Terminal is the terminal a command gets on the host.
@@ -138,11 +140,23 @@ func environment(conf *sshconf.Config) []string {
 // Wait returns the status of the command once it is over and all it wrote is out.
 func (s *Session) Wait() int {
 	<-s.ended
+	if s.closed.Load() {
+		return lost
+	}
 	return s.status
 }
 
-// Close ends the session.
-func (s *Session) Close() { s.once.Do(func() { s.channel.Close() }) }
+// Close ends the session. A command that still runs then has no status.
+func (s *Session) Close() {
+	s.once.Do(func() {
+		select {
+		case <-s.ended:
+		default:
+			s.closed.Store(true)
+		}
+		s.channel.Close()
+	})
+}
 
 // Resize tells the terminal of the command its size.
 func (s *Session) Resize(cols, rows int) error {

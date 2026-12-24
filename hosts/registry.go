@@ -47,6 +47,8 @@ type Host struct {
 	unasked bool
 	// gate is the gate of the host's ssh destination, for a one-shot command. The manager sets it.
 	gate *link.Gate
+	// native is gmux's own ssh to the host. The manager sets it.
+	native *link.Native
 }
 
 // Transport is how a link reaches the host.
@@ -61,7 +63,7 @@ func (h Host) Transport() link.Transport {
 	if dest == "" {
 		dest = h.Name
 	}
-	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Config: h.config, Probe: h.probe}
+	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Config: h.config, Probe: h.probe, Native: h.native}
 	if h.Gmux {
 		// The gmux there compresses the stream itself, so ssh must not compress it a second time.
 		t.Options = []string{"-o", "Compression=no"}

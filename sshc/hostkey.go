@@ -23,8 +23,8 @@ type hostKeys struct {
 	s *signIn
 	// check is nil when no file names any host.
 	check ssh.HostKeyCallback
-	// authority is set when a file names an authority that signs the keys of the host.
-	authority bool
+	// authorities are the keys the files trust to sign the key of the host.
+	authorities []ssh.PublicKey
 	// own is the file a new key goes to.
 	own string
 }
@@ -50,7 +50,7 @@ func (s *signIn) hostKeys() (*hostKeys, error) {
 			continue
 		}
 		files = append(files, file)
-		h.authority = h.authority || signs(string(text), s.address)
+		h.authorities = append(h.authorities, authorities(string(text), s.address, s.plain())...)
 	}
 	if len(files) > 0 {
 		if h.check, err = knownhosts.New(files...); err != nil {
@@ -60,16 +60,39 @@ func (s *signIn) hostKeys() (*hostKeys, error) {
 	return h, nil
 }
 
-// signs reports whether a known_hosts text names an authority for an address.
-func signs(text, address string) bool {
-	name := strings.ToLower(knownhosts.Normalize(address))
+// authorities are the keys a known_hosts text trusts to sign the keys of a host, by any of its addresses.
+func authorities(text string, addresses ...string) []ssh.PublicKey {
+	var keys []ssh.PublicKey
 	for _, line := range strings.Split(text, "\n") {
 		words := strings.Fields(line)
-		if len(words) > 2 && words[0] == "@cert-authority" && sshconf.MatchName(name, words[1]) {
-			return true
+		if len(words) < 4 || words[0] != "@cert-authority" {
+			continue
+		}
+		if !slices.ContainsFunc(addresses, func(address string) bool {
+			return sshconf.MatchName(strings.ToLower(knownhosts.Normalize(address)), words[1])
+		}) {
+			continue
+		}
+		if key, _, _, _, err := ssh.ParseAuthorizedKey([]byte(strings.Join(words[2:4], " "))); err == nil {
+			keys = append(keys, key)
 		}
 	}
-	return false
+	return keys
+}
+
+// signed reports whether an authority of the files vouches for the certificate a host shows.
+func (h *hostKeys) signed(address string, cert *ssh.Certificate) (bool, error) {
+	if !slices.ContainsFunc(h.authorities, func(key ssh.PublicKey) bool { return same(key, cert.SignatureKey) }) {
+		return false, nil
+	}
+	for _, key := range []ssh.PublicKey{cert.Key, cert.SignatureKey} {
+		var revoked *knownhosts.RevokedError
+		if err := h.check(address, nowhere, key); errors.As(err, &revoked) {
+			return false, err
+		}
+	}
+	checker := ssh.CertChecker{IsHostAuthority: func(ssh.PublicKey, string) bool { return true }}
+	return true, checker.CheckHostKey(address, nowhere, cert)
 }
 
 // nowhere stands for the address of a host, which the check of a key leaves out: the name decides.
@@ -103,7 +126,7 @@ func (h *hostKeys) algorithms() ([]string, error) {
 		}
 		usual = picked
 	}
-	if !h.authority {
+	if len(h.authorities) == 0 {
 		// With no authority to trust, the plain key is the one a file can have.
 		usual = slices.DeleteFunc(usual, func(name string) bool { return strings.Contains(name, "-cert-") })
 	}
@@ -119,6 +142,18 @@ func (h *hostKeys) algorithms() ([]string, error) {
 	}
 	first := slices.DeleteFunc(slices.Clone(usual), func(name string) bool { return !strings.Contains(name, "-cert-") && !isKnown(name) })
 	return append(first, slices.DeleteFunc(usual, func(name string) bool { return slices.Contains(first, name) })...), nil
+}
+
+// called is the short name ssh gives a kind of key.
+func called(key ssh.PublicKey) string {
+	kind := key.Type()
+	switch {
+	case strings.HasPrefix(kind, "ecdsa-"):
+		return "ECDSA"
+	case touched(key):
+		return strings.ToUpper(strings.TrimSuffix(kind, "@openssh.com"))
+	}
+	return strings.ToUpper(strings.TrimPrefix(kind, "ssh-"))
 }
 
 // kindOf is the kind of key an algorithm signs with.
@@ -137,6 +172,17 @@ func (h *hostKeys) verify(address string, _ net.Addr, key ssh.PublicKey) error {
 	}
 	if ip := net.ParseIP(conf.HostName); conf.Yes("nohostauthenticationforlocalhost") && (conf.HostName == "localhost" || ip != nil && ip.IsLoopback()) {
 		return nil
+	}
+	if cert, ok := key.(*ssh.Certificate); ok {
+		trusted, err := h.signed(address, cert)
+		if err != nil {
+			return h.s.refuse(Auth, "the certificate of %s: %w", conf.Name, err)
+		}
+		if trusted {
+			return nil
+		}
+		// A certificate nobody here trusts still carries the plain key.
+		key = cert.Key
 	}
 	state, err := h.look(address, key)
 	if err == nil && state == stranger && address != h.s.plain() {
@@ -233,7 +279,7 @@ func (h *hostKeys) ask(key ssh.PublicKey) error {
 		return h.s.refuse(Auth, "the host key of %s is not known yet: connect to it one time to accept it", name)
 	}
 	prompt := fmt.Sprintf("The authenticity of host '%s' can't be established.\n%s key fingerprint is %s.\n"+
-		"Are you sure you want to continue connecting (yes/no/[fingerprint])? ", name, key.Type(), print)
+		"Are you sure you want to continue connecting (yes/no/[fingerprint])? ", name, called(key), print)
 	for {
 		answer, err := h.s.o.Console.Ask(h.s.ctx, prompt, false)
 		if err != nil {

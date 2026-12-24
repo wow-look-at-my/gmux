@@ -213,7 +213,7 @@ func TestAConnectionGoesThroughJumpHostsAndProxyCommands(t *testing.T) {
 func TestTheKeyOfAHostIsChecked(t *testing.T) {
 	sshd := sshtest.Start(t)
 	known := filepath.Join(sshd.Dir, "mine")
-	config := sshd.Config("UserKnownHostsFile " + known)
+	config := sshd.Config("UserKnownHostsFile "+known, "StrictHostKeyChecking ask")
 
 	_, err := dial(t, config, "t", Options{})
 	kindIs(t, err, Auth)

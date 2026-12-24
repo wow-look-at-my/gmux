@@ -45,7 +45,9 @@ func (m *Manager) mastered(cfg Host) Host {
 	last, known := m.owned[key]
 	if !known {
 		m.owned[key] = configAnswer{}
+		m.natives[key] = link.NewNative(cfg.Name, cfg.SSH, plain.Dest, masterPersist, m.o.Logf)
 	}
+	cfg.native = m.natives[key]
 	m.gateMu.Unlock()
 	// The caller can hold the locks of the multiplexer, so ssh is asked later, by the try that connects.
 	cfg.config = last.config

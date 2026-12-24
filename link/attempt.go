@@ -95,7 +95,20 @@ func (a *attempt) connect() (Failure, string) {
 	l.walks.Store(rides)
 	command := l.o.Driver.Command()
 	var begin func() (*proc, error)
-	if rides && transport.Master != "" {
+	native := transport.Native.Live()
+	l.console.separate()
+	if !rides && transport.Native != nil {
+		err := a.signIn(transport)
+		if native = err == nil; !native && !errors.Is(err, errProgram) {
+			if a.ctx.Err() != nil {
+				return None, ""
+			}
+			return nativeFailure(err)
+		}
+	}
+	if native {
+		begin = func() (*proc, error) { return startNative(transport.Native, remoteLine(command)) }
+	} else if rides && transport.Master != "" {
 		begin = func() (*proc, error) {
 			ctx, cancel := context.WithTimeout(a.ctx, l.o.Patience)
 			defer cancel()
@@ -111,7 +124,6 @@ func (a *attempt) connect() (Failure, string) {
 		}
 		begin = func() (*proc, error) { return start(argv, l.awaitExit) }
 	}
-	l.console.separate()
 	p, err := begin()
 	if err != nil {
 		if rides {
@@ -259,10 +271,10 @@ const (
 	signInMessage = "ssh has not answered: it may wait for a security key"
 )
 
-// signsIn reports whether the silent transport of an attempt is an ssh that makes a connection of its own. No
-// control master carries it, so ssh signs in. The console then says that ssh may wait for the user, and the link
-// waits with it. An ssh that is ended here leaves the question of its key agent open, and the next try waits
-// behind that question.
+// signsIn reports whether the silent transport of an attempt is an ssh that
+// makes a connection of its own. No control master carries it, so ssh signs
+// in. The console then says that ssh may wait for the user, and the link
+// waits with it.
 func (l *Link) signsIn(a *attempt) bool {
 	t := l.o.Transport
 	if t.Kind != "ssh" {
@@ -273,6 +285,12 @@ func (l *Link) signsIn(a *attempt) bool {
 	if t.MasterRuns(ctx) {
 		return false
 	}
+	l.maySignIn(a)
+	return true
+}
+
+// maySignIn says on the console and in the state that a silent sign-in may wait for the user.
+func (l *Link) maySignIn(a *attempt) {
 	l.console.separate()
 	l.console.write([]byte(signInNotice + "\r\n"))
 	l.mu.Lock()
@@ -282,7 +300,6 @@ func (l *Link) signsIn(a *attempt) bool {
 		s.Prompt, s.Message = true, signInMessage
 		l.setLocked(s)
 	}
-	return true
 }
 
 // failureText is the message of a failure the transport wrote nothing about.
@@ -366,11 +383,21 @@ func (a *attempt) queue(b []byte) {
 // ctrlC is what the console gets for that key.
 const ctrlC = 3
 
-// proc is a running transport: a process, or a session on a control master.
+// carried is a session on a connection there is already.
+type carried interface {
+	// wait returns the status of the session's command once it is over.
+	wait() int
+	close()
+}
+
+// proc is a running transport: a process, or a session on a connection there is already.
 type proc struct {
 	// cmd is the process. A session has none, and has ride.
 	cmd  *exec.Cmd
-	ride *ride
+	ride carried
+	// kept is set for a session that uses its ends of the pipes and the terminal in this process, until it is over.
+	kept   bool
+	theirs func()
 	// master is the console end of the transport's terminal.
 	master *os.File
 	// stdin is the transport's input and stdout its output. in reads stdout for the driver.
@@ -403,9 +430,13 @@ func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
 
 // startOnMaster runs a line of the host's shell in a session on a control master.
 func startOnMaster(ctx context.Context, socket, line string) (*proc, error) {
-	return wire(func(p *proc, stdin, stdout, console *os.File) (err error) {
-		p.ride, err = startRide(ctx, socket, line, [3]*os.File{stdin, stdout, console})
-		return err
+	return wire(func(p *proc, stdin, stdout, console *os.File) error {
+		r, err := startRide(ctx, socket, line, [3]*os.File{stdin, stdout, console})
+		if err != nil {
+			return err
+		}
+		p.ride = r
+		return nil
 	})
 }
 
@@ -415,27 +446,36 @@ func wire(begin func(p *proc, stdin, stdout, console *os.File) error) (*proc, er
 	if err != nil {
 		return nil, err
 	}
-	defer slave.Close()
 	stdinR, stdinW, err := os.Pipe()
 	if err != nil {
+		slave.Close()
 		master.Close()
 		return nil, err
 	}
-	defer stdinR.Close()
 	stdoutR, stdoutW, err := os.Pipe()
 	if err != nil {
+		slave.Close()
 		master.Close()
+		stdinR.Close()
 		stdinW.Close()
 		return nil, err
 	}
-	defer stdoutW.Close()
 
 	p := &proc{master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR}, exited: make(chan struct{})}
+	p.theirs = func() {
+		stdinR.Close()
+		stdoutW.Close()
+		slave.Close()
+	}
 	if err := begin(p, stdinR, stdoutW, slave); err != nil {
+		p.theirs()
 		master.Close()
 		stdinW.Close()
 		stdoutR.Close()
 		return nil, err
+	}
+	if !p.kept {
+		p.theirs()
 	}
 	go p.wait()
 	return p, nil
@@ -464,6 +504,9 @@ func awaitExit(pid int) error {
 func (p *proc) wait() {
 	if p.ride != nil {
 		p.status = p.ride.wait()
+		if p.kept {
+			p.theirs()
+		}
 		close(p.exited)
 		return
 	}

@@ -190,6 +190,9 @@ func text(body []byte, value string) []byte {
 // MasterRuns reports whether the control master gmux owns for an "ssh" transport runs. A master that gives no
 // answer before ctx is done runs.
 func (t Transport) MasterRuns(ctx context.Context) bool {
+	if t.Native.Live() {
+		return true
+	}
 	if t.Kind != "ssh" || t.Master == "" {
 		return false
 	}
@@ -208,6 +211,9 @@ const rideWait = time.Second
 // Ride runs one command on the control master gmux owns for the host, as Once does. It signs in nowhere, and it
 // starts no program on this machine.
 func (t Transport) Ride(ctx context.Context, remote []string, input string) (string, error) {
+	if t.Native.Live() {
+		return t.nativeOnce(ctx, remote, input, false)
+	}
 	// ours are the ends this process keeps of the session's input, output and error.
 	var ours, theirs [3]*os.File
 	defer func() {

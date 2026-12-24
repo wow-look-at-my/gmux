@@ -22,6 +22,10 @@ type Transport struct {
 	SSH []string
 	// Options are the options gmux adds to the ssh command for one use of it.
 	Options []string
+	// Native is gmux's own ssh to the host.
+	Native *Native
+	// noTouch leaves out each key that waits for a touch.
+	noTouch bool
 	// Master is the socket of the control master gmux owns for the host.
 	Master string
 	// Persist is how long that master outlives its last connection.
