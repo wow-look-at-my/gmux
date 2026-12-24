@@ -204,7 +204,7 @@ func (f *Forwards) outward(conn net.Conn, rule Rule) {
 	channel, requests, err := f.client.OpenChannel(kind, payload)
 	if err != nil {
 		if f.ctx.Err() == nil {
-			f.logf("%s: open failed: %v", rule.listens(), err)
+			f.logf("%s: open failed: %v", rule.Listens(), err)
 		}
 		return
 	}

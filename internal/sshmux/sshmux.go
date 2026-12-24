@@ -20,14 +20,17 @@ import (
 // The messages of the protocol. The proxy mode is not among them. A master ends, with every session on it, when a
 // client of that mode leaves while the host has not opened one of its channels.
 const (
-	hello      = 0x00000001
-	newSession = 0x10000002
-	aliveCheck = 0x10000004
-	denied     = 0x80000002
-	failure    = 0x80000003
-	exited     = 0x80000004
-	alive      = 0x80000005
-	opened     = 0x80000006
+	hello       = 0x00000001
+	newSession  = 0x10000002
+	aliveCheck  = 0x10000004
+	openForward = 0x10000006
+	done        = 0x80000001
+	remotePort  = 0x80000007
+	denied      = 0x80000002
+	failure     = 0x80000003
+	exited      = 0x80000004
+	alive       = 0x80000005
+	opened      = 0x80000006
 
 	version = 4
 	// noEscape is the escape character of a session with none.

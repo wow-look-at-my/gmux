@@ -42,7 +42,8 @@ func (r Rule) remote() bool { return r.Kind == Remote || r.Kind == RemoteDynamic
 // socks reports whether the target comes from the connection.
 func (r Rule) socks() bool { return r.Kind == Dynamic || r.Kind == RemoteDynamic }
 
-func (r Rule) listens() string {
+// Listens is where the forward listens, for a message.
+func (r Rule) Listens() string {
 	if r.ListenPath != "" {
 		return r.ListenPath
 	}
@@ -53,7 +54,8 @@ func (r Rule) listens() string {
 	return net.JoinHostPort(host, strconv.Itoa(r.ListenPort))
 }
 
-func (r Rule) target() string {
+// Target is where its connections go, for a message.
+func (r Rule) Target() string {
 	switch {
 	case r.socks():
 		return "socks"

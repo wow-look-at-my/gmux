@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/wow-look-at-my/go-containers/set"
+	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/internal/sshmux"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
@@ -66,7 +67,50 @@ func DialMaster(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, er
 	c := &Conn{conf: conf, heard: &atomic.Int64{}, done: make(chan struct{}), logf: o.logf, master: m}
 	c.heard.Store(int64(sinceStart()))
 	go c.listen(o.Alive)
+	if o.Forwards {
+		if err := c.forwardOnMaster(ctx); err != nil {
+			c.Close()
+			return nil, failed(Network, "%w", err)
+		}
+	}
 	return c, nil
+}
+
+// forwardOnMaster has the master open the ports of the config, as an ssh that shares it does. The ports stay with the
+// master. A port that does not open is a line of the log, or an error with ExitOnForwardFailure.
+func (c *Conn) forwardOnMaster(ctx context.Context) error {
+	rules, err := forward.Rules(c.conf)
+	if err != nil {
+		return err
+	}
+	var failures []error
+	for _, rule := range rules {
+		kind, target := uint32(sshmux.Local), sshmux.Place{Host: rule.Host, Port: rule.Port, Path: rule.Path}
+		switch rule.Kind {
+		case forward.Dynamic:
+			kind, target.Host = sshmux.Dynamic, "socks"
+		case forward.Remote:
+			kind = sshmux.Remote
+		case forward.RemoteDynamic:
+			kind, target.Host = sshmux.Remote, "socks"
+		}
+		limited, cancel := c.master.limited(ctx)
+		port, err := sshmux.Forward(limited, c.master.socket, kind,
+			sshmux.Place{Host: rule.ListenHost, Port: rule.ListenPort, Path: rule.ListenPath}, target)
+		cancel()
+		switch {
+		case err != nil:
+			err = fmt.Errorf("the forward of %s: %w", rule.Listens(), err)
+			c.logf("%s: Warning: %v", c.conf.Name, err)
+			failures = append(failures, err)
+		case port > 0:
+			c.logf("%s: Allocated port %d for remote forward to %s", c.conf.Name, port, rule.Target())
+		}
+	}
+	if c.conf.Yes("exitonforwardfailure") {
+		return errors.Join(failures...)
+	}
+	return nil
 }
 
 // limited is a context for one question to the master.

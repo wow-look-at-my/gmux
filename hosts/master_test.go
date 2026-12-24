@@ -122,21 +122,21 @@ func TestAHostThatSharesRunsOnTheConnectionOfTheUser(t *testing.T) {
 	key, err := os.ReadFile(sshd.Key)
 	require.NoError(t, err)
 	require.NoError(t, os.Remove(sshd.Key))
-	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, func(h *Host, _ *Options) { h.Share, h.Forwards = true, true })
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, func(h *Host, _ *Options) { h.Share, h.Forwards = true, true })
 	_, p := remoteSession(t, newMux(t, manager), "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")
 	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
 	assert.Equal(t, 1, sshd.Logins(), "gmux signed in for itself")
-	assert.True(t, l.said("which keeps the port forwards"))
 	assert.True(t, forwards(port))
 
-	// The user ends the connection. gmux then signs in for itself.
+	// The user ends the connection. gmux then signs in for itself, and the port is its own to open.
 	require.NoError(t, os.WriteFile(sshd.Key, key, 0o600))
 	before := p.Info().Since
 	require.True(t, runs())
 	require.NoError(t, exec.Command("ssh", "-F", config, "-O", "exit", "t").Run())
 	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp && p.Info().Since.After(before) }, wait, tick)
 	assert.Equal(t, 2, sshd.Logins())
+	assert.True(t, forwards(port), "gmux opens the port now")
 	p.Input([]byte("back\r"))
 	shows(t, p, "back")
 }

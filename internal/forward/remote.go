@@ -57,7 +57,7 @@ func (f *Forwards) ask(rule Rule) error {
 			return failed("remote", rule, fmt.Errorf("the host gave no port"))
 		}
 		rule.ListenPort = int(given.Port)
-		f.logf("Allocated port %d for remote forward to %s", rule.ListenPort, rule.target())
+		f.logf("Allocated port %d for remote forward to %s", rule.ListenPort, rule.Target())
 	}
 	f.bound = append(f.bound, rule)
 	return nil
@@ -118,7 +118,7 @@ func (f *Forwards) inward(open wire.NewChannel) {
 	}
 	conn, err := f.connect(rule)
 	if err != nil {
-		f.logf("connect to %s failed: %v", rule.target(), err)
+		f.logf("connect to %s failed: %v", rule.Target(), err)
 		_ = open.Reject(wire.ConnectionFailed, "Connection failed")
 		return
 	}
@@ -156,7 +156,7 @@ func (f *Forwards) inwardSocks(open wire.NewChannel, rule Rule) {
 		return
 	}
 	if !f.permitted(to.host, to.port) {
-		f.logf("%s: PermitRemoteOpen does not permit %s port %d", rule.listens(), to.host, to.port)
+		f.logf("%s: PermitRemoteOpen does not permit %s port %d", rule.Listens(), to.host, to.port)
 		drop()
 		return
 	}

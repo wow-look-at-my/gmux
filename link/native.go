@@ -216,10 +216,7 @@ func (n *Native) share(ctx context.Context, conf *sshconf.Config, o sshc.Options
 	changed := n.apart != said
 	n.apart = said
 	n.mu.Unlock()
-	switch {
-	case err == nil && o.Forwards:
-		n.logf("%s: gmux runs on the connection of your ssh, which keeps the port forwards", n.name)
-	case err != nil && changed && ctx.Err() == nil:
+	if err != nil && changed && ctx.Err() == nil {
 		n.logf("%s: gmux signs in for itself: %v", n.name, err)
 	}
 	return conn
@@ -236,7 +233,7 @@ func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) e
 	}
 	n.mu.Lock()
 	defer n.mu.Unlock()
-	c := &shared{Conn: conn, users: 1, ports: ports && !conn.Mastered()}
+	c := &shared{Conn: conn, users: 1, ports: ports}
 	n.conns = append(n.live(), c)
 	// The caller opens its session at once, and until then nothing uses the connection.
 	time.AfterFunc(time.Second, func() { n.release(c) })

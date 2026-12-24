@@ -20,7 +20,7 @@ type device interface {
 // openDevice opens the device of a unit, or one of the system's choice. A test puts another in its place.
 var openDevice = func(mode, unit uint32) (device, string, error) {
 	if onDarwin {
-		return openNode("/dev", mode, unit)
+		return openMac("/dev", mode, unit)
 	}
 	return openTun(mode, unit)
 }

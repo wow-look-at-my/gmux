@@ -2,6 +2,7 @@ package sshc
 
 import (
 	"bytes"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -80,6 +81,69 @@ func TestSessionsRunOnTheConnectionOfTheUser(t *testing.T) {
 	assert.False(t, c.Live())
 	assert.True(t, runs(), "the connection of the user is still there")
 	assert.Equal(t, 1, sshd.Logins())
+}
+
+// banner reads the first word of an sshd at the end of a connection.
+func banner(t *testing.T, conn net.Conn, err error) string {
+	t.Helper()
+	require.NoError(t, err)
+	defer conn.Close()
+	require.NoError(t, conn.SetDeadline(time.Now().Add(wait)))
+	word := make([]byte, 8)
+	_, err = io.ReadFull(conn, word)
+	require.NoError(t, err)
+	return string(word)
+}
+
+func TestTheMasterOfTheUserOpensThePortsOfTheConfig(t *testing.T) {
+	sshd := sshtest.Start(t)
+	_, runs := shares(t, sshd)
+	local, socks := freePort(t), freePort(t)
+	socket, target := filepath.Join(sshd.Dir, "fw"), fmt.Sprintf(" 127.0.0.1:%d", sshd.Port)
+	lines := []string{
+		"ControlPath " + filepath.Join(sshd.Dir, "cm-%p"), fmt.Sprintf("LocalForward %d", local) + target, "LocalForward " + socket + target,
+		"RemoteForward 0" + target, fmt.Sprintf("DynamicForward %d", socks),
+	}
+	var log []string
+	o := Options{Wait: wait, Forwards: true, Logf: func(format string, args ...any) { log = append(log, fmt.Sprintf(format, args...)) }}
+	c, err := dialMaster(t, sshd.Config(append(lines, "ExitOnForwardFailure yes")...), o)
+	require.NoError(t, err)
+	require.Len(t, log, 1)
+	var remote, to int
+	_, err = fmt.Sscanf(log[0], "t: Allocated port %d for remote forward to 127.0.0.1:%d", &remote, &to)
+	require.NoError(t, err, log[0])
+	assert.Equal(t, sshd.Port, to)
+	c.Close()
+
+	// The ports stay with the connection of the user, as after an ssh that shared it.
+	for _, place := range []string{fmt.Sprint(local), fmt.Sprint(remote)} {
+		conn, err := net.Dial("tcp", "127.0.0.1:"+place)
+		assert.Equal(t, "SSH-2.0-", banner(t, conn, err))
+	}
+	conn, err := net.Dial("unix", socket)
+	assert.Equal(t, "SSH-2.0-", banner(t, conn, err))
+	conn, err = net.Dial("tcp", fmt.Sprintf("127.0.0.1:%d", socks))
+	require.NoError(t, err)
+	_, err = conn.Write([]byte{4, 1, byte(sshd.Port >> 8), byte(sshd.Port), 127, 0, 0, 1, 0})
+	require.NoError(t, err)
+	granted := make([]byte, 8)
+	_, err = io.ReadFull(conn, granted)
+	require.NoError(t, err)
+	assert.EqualValues(t, 90, granted[1])
+	assert.Equal(t, "SSH-2.0-", banner(t, conn, nil))
+
+	// Ports that are open already are no failure. One that something else holds is.
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer taken.Close()
+	lines = append(lines, fmt.Sprintf("LocalForward 127.0.0.1:%d", taken.Addr().(*net.TCPAddr).Port)+target)
+	log = nil
+	_, err = dialMaster(t, sshd.Config(lines...), o)
+	require.NoError(t, err)
+	assert.Contains(t, strings.Join(log, "\n"), "Warning: the forward of 127.0.0.1:")
+	_, err = dialMaster(t, sshd.Config(append(lines, "ExitOnForwardFailure yes")...), o)
+	kindIs(t, err, Network)
+	assert.True(t, runs())
 }
 
 func TestWithNoMasterThereIsNoConnectionToShare(t *testing.T) {
@@ -161,4 +225,12 @@ func neverEnds(t *testing.T) *os.File {
 		r.Close()
 	})
 	return r
+}
+
+func freePort(t *testing.T) int {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	defer ln.Close()
+	return ln.Addr().(*net.TCPAddr).Port
 }
