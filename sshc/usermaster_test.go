@@ -45,7 +45,7 @@ func TestSessionsRunOnTheConnectionOfTheUser(t *testing.T) {
 	t.Setenv("DISPLAY", ":7")
 	socket := lend(t, rawKey(t, sshd.Stranger()))
 	t.Setenv("SSH_AUTH_SOCK", socket)
-	config, runs := shares(t, sshd, "SetEnv GMUX_SET=configured", "ForwardAgent yes", "ForwardX11 yes")
+	config, runs := shares(t, sshd, "SetEnv GMUX_SET=configured", "ForwardAgent yes", "ForwardX11 yes", "ForwardX11Trusted yes")
 	c, err := dialMaster(t, config, Options{Wait: wait})
 	require.NoError(t, err)
 	assert.True(t, c.Mastered())
@@ -63,17 +63,17 @@ func TestSessionsRunOnTheConnectionOfTheUser(t *testing.T) {
 	out, _, _ = run(t, c, `echo "$DISPLAY"`, "")
 	assert.Contains(t, out, ":", "the host has a display through the master")
 
-	var shown bytes.Buffer
-	typing, typed := io.Pipe()
-	s, err := c.Start("stty size; read line; stty size; echo \"$TERM $line\"; exit 4", typing, &shown, &shown, &Terminal{Name: "xterm", Cols: 91, Rows: 17})
+	shown := &typed{}
+	typing, keys := io.Pipe()
+	s, err := c.Start("stty size; read line; stty size; echo \"$TERM $line\"; exit 4", typing, shown, shown, &Terminal{Name: "xterm", Cols: 91, Rows: 17})
 	require.NoError(t, err)
+	require.Eventually(t, func() bool { return strings.Contains(shown.said(), "17 91") }, wait, 10*time.Millisecond)
 	require.NoError(t, s.Resize(80, 25))
-	_, err = typed.Write([]byte("typed\n"))
+	_, err = keys.Write([]byte("typed\n"))
 	require.NoError(t, err)
 	assert.Equal(t, 4, s.Wait())
-	assert.Contains(t, shown.String(), "17 91")
-	assert.Contains(t, shown.String(), "25 80")
-	assert.Contains(t, shown.String(), "xterm typed")
+	assert.Contains(t, shown.said(), "25 80")
+	assert.Contains(t, shown.said(), "xterm typed")
 
 	c.Close()
 	<-c.Done()

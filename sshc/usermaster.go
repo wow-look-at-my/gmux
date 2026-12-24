@@ -40,7 +40,7 @@ type overMaster struct {
 
 	mu sync.Mutex
 	// over is set once the use is.
-	over bool
+	over     bool
 	sessions set.Set[*Session]
 }
 
