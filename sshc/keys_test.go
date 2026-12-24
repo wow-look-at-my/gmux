@@ -3,6 +3,7 @@ package sshc
 import (
 	"bytes"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"os"
@@ -97,11 +98,80 @@ func made(t *testing.T, name string) (ssh.Signer, string) {
 	return signer, path
 }
 
+func TestTheKeysOfANewOpenSSHSignIn(t *testing.T) {
+	authority := sshtest.MadeKey(t, "ca.pub")
+	for name, kind := range map[string]string{"mldsa44_ed25519": ssh.KeyAlgoMLDSA44Ed25519, "mldsa87_p384": ssh.KeyAlgoMLDSA87P384} {
+		signer, path := made(t, name)
+		only := func(taken ssh.PublicKey) *ssh.ServerConfig {
+			checker := ssh.CertChecker{
+				IsUserAuthority: func(key ssh.PublicKey) bool { return bytes.Equal(key.Marshal(), authority.Marshal()) },
+				UserKeyFallback: func(_ ssh.ConnMetadata, key ssh.PublicKey) (*ssh.Permissions, error) {
+					if taken == nil || !bytes.Equal(key.Marshal(), taken.Marshal()) {
+						return nil, errors.New("another key")
+					}
+					return nil, nil
+				},
+			}
+			config := &ssh.ServerConfig{
+				PublicKeyAuthAlgorithms: ssh.SupportedAlgorithms().PublicKeyAuths, PublicKeyCallback: checker.Authenticate,
+			}
+			config.AddHostKey(signer)
+			return config
+		}
+		try := func(port int, lines ...string) error {
+			known := "[127.0.0.1]:" + strconv.Itoa(port) + " " + string(sshtest.Made(t, name+".pub"))
+			c, err := dial(t, keep(t, strings.Join(append([]string{
+				"Host t", "HostName 127.0.0.1", "Port " + strconv.Itoa(port), "User me", "IdentityFile " + path, "IdentityAgent none",
+				"StrictHostKeyChecking yes", "UserKnownHostsFile " + keep(t, known),
+			}, lines...), "\n")+"\n"), "t", Options{})
+			if err == nil {
+				assert.Equal(t, kind, shownKey(c))
+			}
+			return err
+		}
+		plain := host(t, only(signer.PublicKey()), nil)
+		assert.NoError(t, try(plain), name)
+		assert.ErrorContains(t, try(plain, "HostKeyAlgorithms -ssh-mldsa*"), "no common algorithm for host key", name)
+
+		// This host knows the authority of the certificate, and not the key.
+		certified := host(t, only(nil), nil)
+		kindIs(t, try(certified), Auth)
+		require.NoError(t, os.WriteFile(path+"-cert.pub", sshtest.Made(t, name+"-cert.pub"), 0o600))
+		assert.NoError(t, try(certified), name)
+		kindIs(t, try(certified, "PubkeyAcceptedAlgorithms -*-cert"), Auth)
+	}
+}
+
+func TestTheHostOpensEitherChannelToTheAgent(t *testing.T) {
+	signer, path := made(t, "mldsa44_ed25519")
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(signer)
+	seen := make(chan int, 2)
+	port := host(t, config, func(server *ssh.ServerConn) {
+		for _, name := range []string{"auth-agent@openssh.com", "agent-connect"} {
+			channel, requests, err := server.OpenChannel(name, nil)
+			if !assert.NoError(t, err, name) {
+				break
+			}
+			go ssh.DiscardRequests(requests)
+			keys, err := agent.NewClient(channel).List()
+			assert.NoError(t, err, name)
+			seen <- len(keys)
+		}
+		close(seen)
+	})
+	_, err := dial(t, keep(t, fmt.Sprintf(
+		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking no\nUserKnownHostsFile /dev/null\nIdentityAgent %s\nForwardAgent yes\nIdentityFile none\n",
+		port, lend(t, rawKey(t, path)))), "t", Options{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, <-seen)
+	assert.Equal(t, 1, <-seen)
+}
 
 func TestACertificateOfAHostCanHaveANewKindOfAuthority(t *testing.T) {
 	cert := *sshtest.MadeKey(t, "mldsa44_ed25519-cert.pub").(*ssh.Certificate)
 	cert.CertType, cert.ValidPrincipals = ssh.HostCert, []string{"box"}
-	for value, fine := range map[string]bool{"": true, "-ssh-mldsa87-p384": false, "ssh-mldsa87-p384": true} {
+	for value, fine := range map[string]bool{"+ssh-rsa": true, "-ssh-mldsa87-p384": false, "ssh-mldsa87-p384": true} {
 		conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "CASignatureAlgorithms=" + value}, "box")
 		require.NoError(t, err)
 		h, err := (&signIn{ctx: t.Context(), conf: conf}).hostKeys()
@@ -183,4 +253,3 @@ func TestTheAgentIsLentByTheNameTheHostKnows(t *testing.T) {
 	assert.Zero(t, status, said)
 	assert.Contains(t, out, strings.Fields(read(t, sshd.Key+".pub"))[1])
 }
-
