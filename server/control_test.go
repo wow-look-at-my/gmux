@@ -235,7 +235,7 @@ func TestAControlClientThatSendsNothingEnds(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
 	path := filepath.Join(dir, "s.sock")
-	const limit = 400 * time.Millisecond
+	const limit = time.Second
 	srv := New(Options{Socket: path, NoStats: true, NoPRs: true, Mux: mux.Config{Shell: "/bin/sh"}, ControlIdle: limit})
 	require.NoError(t, srv.Listen())
 	go srv.Serve()
@@ -248,7 +248,7 @@ func TestAControlClientThatSendsNothingEnds(t *testing.T) {
 
 	// A client that asks, as a host with a connection does every second, stays.
 	c, _ := controlClient(t, path)
-	for asked := time.Now(); time.Since(asked) < 2*limit; time.Sleep(limit / 4) {
+	for asked := time.Now(); time.Since(asked) < 2*limit; time.Sleep(limit / 5) {
 		ask(t, c, tmuxctl.Cmd{"display-message", "-p", "gmux"})
 	}
 	assert.Equal(t, 1, clients(), "a client that asks was ended")

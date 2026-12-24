@@ -89,4 +89,3 @@ func (h *host) endMirror() {
 	h.logf("%s: tmux ended the mirror of %s", h.cfg.Name, t.target)
 	go t.mx.KillSession(t.session)
 }
-

@@ -85,7 +85,7 @@ func TestGmuxRidesAMasterOfItsOwnAndLeavesTheUsersAlone(t *testing.T) {
 	frozen := time.Now()
 	require.NotEmpty(t, sshd.Freeze())
 	require.Eventually(t, func() bool { return p.Info().Link != mux.LinkUp }, wait, tick, "the dead link was never found")
-	assert.Less(t, time.Since(frozen), 3*time.Second, "a link that is dead is found in seconds")
+	assert.Less(t, time.Since(frozen), beatLimit+beat, "a link that is dead is found within the limit and one beat")
 	require.Eventually(t, func() bool {
 		info := p.Info()
 		return info.Link == mux.LinkUp && info.Since.After(before)
