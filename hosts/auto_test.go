@@ -36,7 +36,7 @@ func farPath(t *testing.T, programs map[string]string) (dir, said string) {
 // sessions of a user. One of those is named gmux and holds an anchor window.
 const (
 	farGmux = `case "$*" in "session list --names") echo work; echo both;; esac`
-	farTmux = `case "$*" in "list-windows -a -F #{?"*) echo "k 1 w gmux-two-7"; echo "- 0 w both"; echo "- 0 wtwo/abc logs"; ` +
+	farTmux = `case "$*" in "-u list-windows -a -F #{?"*) echo "k 1 w gmux-two-7"; echo "- 0 w both"; echo "- 0 wtwo/abc logs"; ` +
 		`echo "- 1 w gmux"; echo "- 0 w gmux";; "has-session -t =both"|"has-session -t =logs") exit 0;; ` +
 		`*has-session*) exit 1;; *new-session*) echo '$5';; -V) echo tmux 3.4;; esac`
 )
@@ -179,8 +179,8 @@ func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 
 func TestATmuxThatFailsIsAnErrorAndATmuxWithNoServerHasNoSessions(t *testing.T) {
 	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
-	broken := `case "$1" in list-windows) echo "server exited unexpectedly" >&2; exit 1;; esac`
-	idle := `case "$1" in list-windows) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`
+	broken := `case "$*" in *list-windows*) echo "server exited unexpectedly" >&2; exit 1;; esac`
+	idle := `case "$*" in *list-windows*) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`
 
 	path, _ := farPath(t, map[string]string{"gmux": farGmux, "tmux": broken})
 	_, err := autoManager(t, path).Sessions("far")
@@ -206,7 +206,7 @@ func TestAHostWithACommandOfItsOwnRunsThatCommand(t *testing.T) {
 func TestAHostFindsGmuxOutsideItsNonInteractivePath(t *testing.T) {
 	t.Serial("the test sets the PATH and HOME of the process, which are those of the host")
 	path, _ := farPath(t, map[string]string{
-		"tmux": `case "$1" in list-windows) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`,
+		"tmux": `case "$*" in *list-windows*) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`,
 	})
 	home := t.TempDir()
 	localBin := filepath.Join(home, ".local", "bin")

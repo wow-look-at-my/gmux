@@ -232,3 +232,97 @@ func TestAViewWhoseClientAnotherProgramMovedShowsItsOwnSessionAgain(t *testing.T
 		assert.Equal(t, before, standing(srv))
 	})
 }
+
+// managerOf is a manager with the hosts given, each the test's tmux server reached with no network.
+func managerOf(t *testing.T, retry time.Duration, hosts ...Host) *Manager {
+	m := New(Options{
+		Registry: func() (Registry, error) { return Registry{Hosts: hosts}, nil },
+		Owner:    "one", Scrollback: 2000, Retry: retry, Logf: t.Logf,
+	})
+	t.Cleanup(func() { m.Shutdown(time.Second) })
+	return m
+}
+
+func TestAViewOfASessionThatIsGoneEndsOnAHostThatWritesAtEverySignIn(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		userSession(t, srv)
+		srv.Must("new-session", "-d", "-s", "logs", "sh -c 'echo in-logs; exec cat'")
+		// The shell of this host writes a line on its standard error before every command, as a start file can.
+		noisy := append([]string{"sh", "-c", `echo "stty: standard input: Inappropriate ioctl for device" >&2; exec "$0" "$@"`}, srv.Tmux()...)
+		manager := managerOf(t, 300*time.Millisecond, Host{Name: "t", Kind: "local", Tmux: noisy})
+		m := newMux(t, manager)
+		s, err := manager.Mirror(m, "t", "logs")
+		require.NoError(t, err)
+		require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+
+		// The session ends while no connection is there to hear of it.
+		require.Positive(t, srv.KillControlClients())
+		srv.Must("kill-session", "-t", "logs")
+		require.Eventually(t, func() bool {
+			_, alive := m.Info(s)
+			return !alive
+		}, wait, tick, "the view of a session the host no longer has stayed, and tried again for ever")
+		assert.Equal(t, []string{"work"}, sessionsOn(srv))
+	})
+}
+
+func TestASessionWhoseNameIsNotPlainLettersIsListedAsItIs(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		srv.Must("-u", "new-session", "-d", "-s", "café", "-x", "80", "-y", "20", "sh -c 'echo in-cafe; exec cat'")
+		// A command over ssh often has a locale with no UTF-8.
+		plain := append([]string{"env", "LC_ALL=C", "LANG=C"}, srv.Tmux()...)
+		manager := managerOf(t, 0, Host{Name: "t", Kind: "local", Tmux: plain})
+		m := newMux(t, manager)
+		names, err := manager.Sessions("t")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"café"}, names, "the name is the one the session has, whatever the locale of the command")
+		made, err := manager.MirrorAll(m, "t")
+		require.NoError(t, err)
+		require.Len(t, made, 1)
+		require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp && len(m.View(made[0]).Panes) == 1 }, wait, tick,
+			"the view of the session never came up")
+		shows(t, m.View(made[0]).Panes[0].Pane, "in-cafe")
+		assert.Contains(t, strings.Join(autoSessions(), " "), `"$t" -u list-windows`, "a host that picks its tmux lists the same way")
+	})
+}
+
+func TestTwoNamesOfOneMachineBothKeepTheirPrograms(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		manager := managerOf(t, 100*time.Millisecond,
+			Host{Name: "t", Kind: "local", Tmux: srv.Tmux()}, Host{Name: "u", Kind: "local", Tmux: srv.Tmux()})
+		m := newMux(t, manager)
+		_, a := remoteSession(t, m, "stty -echo; echo ready-a; exec cat")
+		shows(t, a, "ready-a")
+		other, err := m.NewSession(mux.SessionOptions{
+			Cols: 60, Rows: 20, Spawn: mux.Spawn{Host: "u", Command: []string{"sh", "-c", "stty -echo; echo ready-b; exec cat"}},
+		})
+		require.NoError(t, err)
+		b := m.ActivePane(other)
+		shows(t, b, "ready-b")
+
+		// The second keeper takes the first off their session one time. From then on each leaves the other in it.
+		up := func() bool { return a.Info().Link == mux.LinkUp && b.Info().Link == mux.LinkUp }
+		time.Sleep(time.Second)
+		require.Eventually(t, up, wait, tick)
+		sinceA, sinceB := a.Info().Since, b.Info().Since
+		assert.Never(t, func() bool { return a.Info().Since != sinceA || b.Info().Since != sinceB }, time.Second, tick,
+			"the two keepers keep taking each other off the session")
+		assert.Equal(t, 2, controlClients(srv), "each name has its keeper in the session")
+		assert.Len(t, sessionsOn(srv), 1, "the server has one session there, whatever the names of the machine")
+		a.Input([]byte("typed-a\r"))
+		shows(t, a, "typed-a")
+		b.Input([]byte("typed-b\r"))
+		shows(t, b, "typed-b")
+		for _, name := range []string{"t", "u"} {
+			h := manager.byName()[name].keeper
+			require.NotNil(t, h, name)
+			h.mu.Lock()
+			orphans := len(h.orphans)
+			h.mu.Unlock()
+			assert.Zero(t, orphans, "%s: the program a pane holds under the other name is no orphan", name)
+		}
+	})
+}

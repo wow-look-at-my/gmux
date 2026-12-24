@@ -99,10 +99,16 @@ func TestAWindowShowsOneTimeWhicheverServerTaggedIt(t *testing.T) {
 			"a window another server tagged shows, and so does one of this server that no pane holds. A window with the mark of gmux's own does not")
 
 		// A pane of this server takes its program back. The mirror then leaves that window to the pane.
+		options := func() string {
+			out, _ := srv.Run("show-options", "-t", "work")
+			return out
+		}
+		set := options()
 		rec := &recorder{}
 		b, err := manager.Adopt("t", "abcdef012345", mux.RemoteSpawn{Cols: 60, Rows: 20}, rec)
 		require.NoError(t, err)
 		says(t, rec, "ours-runs")
+		assert.Equal(t, set, options(), "the session is the user's, and the keeper in it sets none of its options")
 		require.Eventually(t, func() bool { return len(windowsOf(m, view)) == 2 }, wait, tick, "the windows shown are %q", windowsOf(m, view))
 		assert.Equal(t, []string{"plain", "theirs"}, windowsOf(m, view), "the program shows in its pane, and nowhere a second time")
 		assert.Equal(t, []string{"work"}, sessionsOn(srv), "the keeper made no session beside the one that holds its program")

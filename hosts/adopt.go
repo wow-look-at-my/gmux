@@ -102,6 +102,12 @@ func (h *host) settle(c *tmuxctl.Client, owned map[string]found) {
 		f found
 	}
 	var binds []late
+	// A program that a pane holds under another name of this machine is no orphan.
+	for key := range owned {
+		if h.m.heldElsewhere(h, key) {
+			delete(owned, key)
+		}
+	}
 	h.mu.Lock()
 	h.ready = h.client == c
 	for _, r := range h.remotes {

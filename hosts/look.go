@@ -199,7 +199,8 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
 		out, failed = gmuxNames(cfg)
 	} else {
-		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", listFormat)
+		// A tmux that is not told to write UTF-8 writes another character for each a plain locale has not.
+		out, failed = look(cfg, sessionsWait, "-u", "list-windows", "-a", "-F", listFormat)
 		if failed != nil && noServer(failed.Stderr) {
 			return nil, nil
 		}
@@ -245,6 +246,30 @@ func (m *Manager) holder(name string) func(tag string) bool {
 		}
 		return false
 	}
+}
+
+// heldElsewhere reports whether a pane holds the program of a key through another keeper than h.
+func (m *Manager) heldElsewhere(h *host, key string) bool {
+	m.mu.Lock()
+	others := make([]*host, 0, len(m.hosts))
+	for _, other := range m.hosts {
+		if other != h {
+			others = append(others, other)
+		}
+	}
+	m.mu.Unlock()
+	for _, other := range others {
+		other.mu.Lock()
+		held := false
+		for _, r := range other.remotes {
+			held = held || r.key == key
+		}
+		other.mu.Unlock()
+		if held {
+			return true
+		}
+	}
+	return false
 }
 
 // retag reads the windows of each tmux session this server shows of a host again. A window got its tag.

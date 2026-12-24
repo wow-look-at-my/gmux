@@ -219,7 +219,7 @@ func autoMirror(target string) []string {
 func autoSessions() []string {
 	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() + "found=; " +
 		`if [ -n "$g" ]; then found=1; names | sed "s/^/` + gmuxMark + `/"; fi; ` +
-		`if [ -n "$t" ]; then found=1; if out=$("$t" list-windows -a -F "` + listFormat + `"); then ` +
+		`if [ -n "$t" ]; then found=1; if out=$("$t" -u list-windows -a -F "` + listFormat + `"); then ` +
 		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)
 }
 
