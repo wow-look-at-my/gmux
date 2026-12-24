@@ -130,7 +130,7 @@ func TestARefusedConnectionSaysSo(t *testing.T) {
 func TestEachOptionOfTheCommandLineCounts(t *testing.T) {
 	for _, args := range [][]string{
 		{"-I", "/lib/p11.so"}, {"-e", "none"}, {"-S", "/run/x"}, {"-B", "eth0"}, {"-b", "10.0.0.1"}, {"-qgn"}, {"-K"}, {"-k"},
-		{"-Y"}, {"-MNT"}, {"-E", "/tmp/log"}, {"-o", "Tunnel=yes"}, {"-t"}, {"-D", "1080"}, {"-L", "1:b:2"}, {"-R", "3:c:4"}, {"-w", "1:2"},
+		{"-Y"}, {"-MNT"}, {"-E", filepath.Join(t.TempDir(), "log")}, {"-o", "Tunnel=yes"}, {"-t"}, {"-D", "1080"}, {"-L", "1:b:2"}, {"-R", "3:c:4"}, {"-w", "1:2"},
 	} {
 		agrees(t, append([]string{"-F", "none"}, args...), "box")
 	}
