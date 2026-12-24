@@ -35,14 +35,35 @@ spot() {
 	[ -n "$ts" ]
 }
 
-# apart runs a command where systemd-oomd ends no group. That place is a group with no memory figures, in a scope of
-# the user's systemd. Only a user who lingers has such a scope after the last sign-out. On a host with no
-# systemd-oomd the command runs as it is. A host that has one and gives no such scope hears why.
+# apart runs a command in a scope of the user's systemd, on a host that can end it where it is.
+# One such host ends the processes of a user who signs out. Another runs systemd-oomd.
+# With systemd-oomd the command is in a group with no memory figures inside the scope.
+# Only a user who lingers has a scope after the last sign-out. A host that gives none hears why.
+# On any other host the command runs as it is.
 apart() {
-	if command -v systemd-run >/dev/null 2>&1 && systemctl is-active --quiet systemd-oomd 2>/dev/null
+	ao=
+	ak=
+	au=$(id -un 2>/dev/null)
+	if command -v systemd-run >/dev/null 2>&1
 	then
-		al=$(loginctl show-user "$(id -un 2>/dev/null)" -p Linger --value 2>/dev/null)
-		if [ "$al" = yes ] && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1
+		if systemctl is-active --quiet systemd-oomd 2>/dev/null
+		then
+			ao=1
+		fi
+		if loginctl show-session -p KillUserProcesses -p KillOnlyUsers -p KillExcludeUsers 2>/dev/null | awk -F= -v u=" $au " '$1 == "KillUserProcesses" { k = $2 } $1 == "KillOnlyUsers" { o = " " $2 " " } $1 == "KillExcludeUsers" { x = " " $2 " " } END { if (k == "yes" && index(x, u) == 0 && (o ~ /^ *$/ || index(o, u) > 0)) exit 0; exit 1 }'
+		then
+			ak=1
+		fi
+	fi
+	if [ -z "$ao$ak" ]
+	then
+		"$@"
+		return
+	fi
+	al=$(loginctl show-user "$au" -p Linger 2>/dev/null)
+	if [ "${al#Linger=}" = yes ] && systemd-run --user --scope --quiet --collect true >/dev/null 2>&1
+	then
+		if [ -n "$ao" ]
 		then
 			systemd-run --user --scope --quiet --collect -p Delegate=yes -- sh -c 'm=$(awk "{ for (i = 7; i <= NF; i++) if (\$i == \"-\") { if (\$(i + 1) == \"cgroup2\") { print \$5; exit }; break } }" /proc/self/mountinfo); c=$m$(sed -n "s/^0:://p" /proc/self/cgroup); [ -n "$m" ] && mkdir "$c/gmux-server" 2>/dev/null && echo $$ >"$c/gmux-server/cgroup.procs" || exit 111; echo -memory >"$c/cgroup.subtree_control" 2>/dev/null; exec "$@"' sh "$@"
 			ar=$?
@@ -51,7 +72,23 @@ apart() {
 				return $ar
 			fi
 		fi
+		if [ -n "$ak" ]
+		then
+			if [ -n "$ao" ]
+			then
+				echo "gmux: systemd-oomd can end the tmux of this host with all its programs. Its scope gives no group of its own" >&2
+			fi
+			systemd-run --user --scope --quiet --collect -- "$@"
+			return
+		fi
+	fi
+	if [ -n "$ao" ]
+	then
 		echo "gmux: systemd-oomd can end the tmux of this host with all its programs. Its user has no scope that lasts: see loginctl enable-linger" >&2
+	fi
+	if [ -n "$ak" ]
+	then
+		echo "gmux: this host ends the tmux of gmux with all its programs when its user signs out. Its user has no scope that lasts: see loginctl enable-linger" >&2
 	fi
 	"$@"
 }

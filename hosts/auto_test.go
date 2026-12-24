@@ -4,6 +4,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -363,7 +364,7 @@ func TestATmuxTheKeeperStartsKeepsApartFromSystemdOomd(t *testing.T) {
 		groups = filepath.Join(dir, "groups")
 		path, log := farPath(t, map[string]string{
 			"tmux":        `case "$*" in *new-session*) sed -n "s/^0:://p" /proc/self/cgroup >>` + groups + `;; esac` + "\n" + farTmux,
-			"systemd-run": scope, "systemctl": "exit " + oomd, "loginctl": "echo " + lingers,
+			"systemd-run": scope, "systemctl": "exit " + oomd, "loginctl": farLogin(lingers, "KillUserProcesses=no"),
 		})
 		mkdir, err := systemTool("mkdir")
 		require.NoError(t, err)
@@ -418,6 +419,62 @@ func TestATmuxTheKeeperStartsKeepsApartFromSystemdOomd(t *testing.T) {
 		// This user may make no group here, so the tmux starts where it is and the console says so.
 		assert.Contains(t, said, "systemd-oomd can end the tmux of this host")
 	}
+}
+
+// farLogin is a loginctl. Its user lingers or not, and its manager says the lines given.
+func farLogin(lingers string, manager ...string) string {
+	said := ""
+	for _, line := range manager {
+		said += "echo " + shQuote(line) + "; "
+	}
+	return `case "$*" in show-user*) echo Linger=` + lingers + `;; show-session*) ` + said + `;; esac`
+}
+
+// Some hosts end the processes of a user who signs out. A tmux started over a connection would end with it.
+func TestATmuxTheKeeperStartsOutlastsASignOutThatEndsProcesses(t *testing.T) {
+	keeper := autoKeeper("gmux", "one", 0, nil)
+	me, err := user.Current()
+	require.NoError(t, err)
+	// This systemd-run gives no scope: it runs the command where it is.
+	scope := `case "$*" in *" true") exit 0;; esac; for a in "$@"; do shift; if [ "$a" = "--" ]; then break; fi; done; exec "$@"`
+	host := func(lingers string, manager ...string) (calls string, said string) {
+		path, log := farPath(t, map[string]string{
+			"tmux": farTmux, "systemd-run": scope, "systemctl": "exit 3", "loginctl": farLogin(lingers, manager...),
+		})
+		outsideBinDirs(t)
+		cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
+		cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		data, _ := os.ReadFile(log)
+		return string(data), string(out)
+	}
+	const scoped, started = "systemd-run --user --scope --quiet --collect -- tmux -L gmux-one new-session -d", "\ntmux -L gmux-one new-session -d"
+
+	calls, said := host("yes", "KillOnlyUsers=", "KillExcludeUsers=root-of-another-host", "KillUserProcesses=yes")
+	assert.Contains(t, calls, scoped, "the tmux starts in a scope of the user's systemd, which a sign-out leaves")
+	assert.Contains(t, calls, started)
+	assert.NotContains(t, said, "signs out")
+
+	calls, said = host("no", "KillUserProcesses=yes")
+	assert.NotContains(t, calls, scoped, "a scope of a user who does not linger ends at the last sign-out too")
+	assert.Contains(t, calls, started, "the tmux starts all the same")
+	assert.Contains(t, said, "when its user signs out", "the console of the link says what ends it")
+
+	for name, manager := range map[string][]string{
+		"a host that ends no processes at a sign-out":   {"KillUserProcesses=no"},
+		"a host that says nothing":                      nil,
+		"a host that leaves this user's processes":      {"KillUserProcesses=yes", "KillExcludeUsers=root " + me.Username},
+		"a host that ends only another user's processes": {"KillUserProcesses=yes", "KillOnlyUsers=somebody-else"},
+	} {
+		calls, said = host("yes", manager...)
+		assert.NotContains(t, calls, "systemd-run", "%s starts its tmux as it is", name)
+		assert.Contains(t, calls, started, name)
+		assert.NotContains(t, said, "signs out", name)
+	}
+
+	calls, _ = host("yes", "KillUserProcesses=yes", "KillOnlyUsers=somebody-else "+me.Username)
+	assert.Contains(t, calls, scoped, "a host that ends the processes of this user among others")
 }
 
 func TestALineLeavesNoFileOnAHost(t *testing.T) {
