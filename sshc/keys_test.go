@@ -35,24 +35,29 @@ func TestEachKindOfKeySignsIn(t *testing.T) {
 			if kind == ssh.KeyAlgoRSA {
 				algorithm = ssh.KeyAlgoRSASHA512
 			}
-			sshd := sshtest.Start(t, "HostKey "+host, "HostKeyAlgorithms "+algorithm)
+			// The host has no other kind of key.
+			sshd := sshtest.Start(t, "HostKeyAlgorithms "+algorithm)
+			require.NoError(t, os.WriteFile(filepath.Join(sshd.Dir, "host"), []byte(read(t, host)), 0o600))
 			require.NoError(t, os.WriteFile(filepath.Join(sshd.Dir, "authorized_keys"), []byte(read(t, user+".pub")), 0o600))
+			sshd.Reload()
 			known := keep(t, at(sshd)+read(t, host+".pub"))
 
-			// The key goes to the agent, and the agent alone signs the next time.
 			ring := &kept{Agent: agent.NewKeyring()}
-			socket := "IdentityAgent " + serve(t, ring)
-			c, err := dial(t, sshd.Config("IdentityFile "+user, "UserKnownHostsFile "+known, socket, "AddKeysToAgent yes"), "t", Options{})
+			c, err := dial(t, sshd.Config(
+				"IdentityFile "+user, "UserKnownHostsFile "+known, "IdentityAgent "+serve(t, ring), "AddKeysToAgent yes"), "t", Options{})
 			require.NoError(t, err)
 			assert.Equal(t, algorithm, shownKey(c))
 			if got := ring.added.Load(); assert.NotNil(t, got) {
 				assert.Equal(t, user, got.Comment)
 			}
-			_, err = dial(t, sshd.Config("IdentityFile "+user+".pub", "UserKnownHostsFile "+known, socket), "t", Options{})
+			_, err = dial(t, sshd.Config(
+				"IdentityFile "+user+".pub", "UserKnownHostsFile "+known, "IdentityAgent "+lend(t, rawKey(t, user))), "t", Options{})
 			require.NoError(t, err)
 
-			_, err = dial(t, sshd.Config("IdentityFile "+user, "PubkeyAcceptedAlgorithms -"+algorithm+",rsa-*"), "t", Options{})
+			_, err = dial(t, sshd.Config(
+				"IdentityFile "+user, "UserKnownHostsFile "+known, "PubkeyAcceptedAlgorithms -"+algorithm+",rsa-*"), "t", Options{})
 			kindIs(t, err, Auth)
+			assert.ErrorContains(t, err, "Permission denied")
 			_, err = dial(t, sshd.Config("IdentityFile "+user, "UserKnownHostsFile "+keep(t, at(sshd)+read(t, user+".pub"))), "t", Options{})
 			kindIs(t, err, Auth)
 			assert.ErrorContains(t, err, "changed")
