@@ -31,6 +31,16 @@ func program(t testing.TB) string {
 	return path
 }
 
+// patience is the line that lets a test fail many sign-ins. Without it, a newer sshd refuses this machine for a while.
+// An older one has no such limit, and does not start with the line.
+func patience(sshd string) []string {
+	const line = "PerSourcePenalties no"
+	if exec.Command(sshd, "-G", "-f", os.DevNull, "-o", line).Run() != nil {
+		return nil
+	}
+	return []string{line}
+}
+
 // Kinds are the kinds of plain key that the installed ssh makes with no device.
 func Kinds(t testing.TB) []string {
 	t.Helper()
@@ -77,13 +87,13 @@ func Start(t testing.TB, lines ...string) *Server {
 	known := fmt.Sprintf("[127.0.0.1]:%d %s", s.Port, hostPub)
 	require.NoError(t, os.WriteFile(s.KnownHosts, []byte(known), 0o600))
 	config := filepath.Join(dir, "sshd_config")
-	require.NoError(t, os.WriteFile(config, []byte(strings.Join(append(append([]string{
+	require.NoError(t, os.WriteFile(config, []byte(strings.Join(slices.Concat([]string{
 		// A port the host picks is then free on the address the tests connect to, and not only on that of IPv6.
 		"AddressFamily inet", "Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
 		"AuthorizedKeysFile " + filepath.Join(dir, "authorized_keys"), "PidFile " + filepath.Join(dir, "sshd.pid"),
 		"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "StrictModes no",
 		"UsePAM no",
-	}, lines...), ""), "\n")), 0o600))
+	}, patience(sshd), lines, []string{""}), "\n")), 0o600))
 	// sshd run by root needs its privilege separation directory. Run by anyone else, it serves only that user.
 	if os.Getuid() == 0 {
 		_ = os.MkdirAll("/run/sshd", 0o755)
