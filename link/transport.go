@@ -52,8 +52,7 @@ const (
 	ConnectWait = 10
 	// ProxyWait is how long ssh may take to reach a host behind a jump host, in seconds.
 	ProxyWait = 120
-	// AliveEvery, in seconds, and AliveMisses make ssh end a connection whose host stopped answering. Together they
-	// give a busy host ten seconds.
+	// AliveEvery, in seconds, and AliveMisses make ssh end a connection whose host stopped answering.
 	AliveEvery, AliveMisses = 2, 4
 )
 
