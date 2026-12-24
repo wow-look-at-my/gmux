@@ -8,6 +8,7 @@ import (
 	"crypto/sha512"
 	"encoding/base64"
 	"encoding/binary"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"testing"
@@ -44,8 +45,15 @@ func (b *browserAgent) List() ([]*agent.Key, error) {
 
 func (b *browserAgent) Sign(_ ssh.PublicKey, data []byte) (*ssh.Signature, error) {
 	const origin = "https://example.com"
-	page := `{"type":"webauthn.get","challenge":"` + base64.RawURLEncoding.EncodeToString(data) + `","origin":"` + origin + `"}`
-	application, digest := sha256.Sum256([]byte("example.com")), sha256.Sum256([]byte(page))
+	page, err := json.Marshal(struct {
+		Type      string `json:"type"`
+		Challenge string `json:"challenge"`
+		Origin    string `json:"origin"`
+	}{"webauthn.get", base64.RawURLEncoding.EncodeToString(data), origin})
+	if err != nil {
+		return nil, err
+	}
+	application, digest := sha256.Sum256([]byte("example.com")), sha256.Sum256(page)
 	signed := append(binary.BigEndian.AppendUint32(append(application[:], 1), 7), digest[:]...)
 	sum := sha512.Sum384(signed)
 	r, s, err := ecdsa.Sign(rand.Reader, b.device, sum[:])
@@ -53,9 +61,11 @@ func (b *browserAgent) Sign(_ ssh.PublicKey, data []byte) (*ssh.Signature, error
 		Format: ssh.KeyAlgoWebAuthnSKECDSA384,
 		Blob:   ssh.Marshal(struct{ R, S *big.Int }{r, s}),
 		Rest: ssh.Marshal(struct {
-			Flags                    byte
-			Counter                  uint32
-			Origin, Page, Extensions string
+			Flags      byte
+			Counter    uint32
+			Origin     string
+			Page       []byte
+			Extensions string
 		}{1, 7, origin, page, ""}),
 	}, err
 }
