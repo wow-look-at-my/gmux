@@ -143,24 +143,24 @@ func (n *Native) release(c *shared) {
 	})
 }
 
-// dial makes a connection to the host and signs in. errProgram is for a host that needs the ssh program.
-func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) error {
+// open makes a connection to the host and signs in. errProgram is for a host that needs the ssh program.
+func (n *Native) open(ctx context.Context, console sshc.Console, noTouch bool, alive time.Duration) (*sshc.Conn, error) {
 	n.mu.Lock()
 	program := n.program != "" && time.Now().Before(n.until)
 	n.mu.Unlock()
 	if program {
-		return errProgram
+		return nil, errProgram
 	}
 	conf, err := sshconf.Resolve(n.args, n.dest)
 	var conn *sshc.Conn
 	if err == nil {
 		conn, err = sshc.Dial(ctx, conf, sshc.Options{
 			Console: console, NoTouch: noTouch, Wait: ConnectWait * time.Second, ProxyWait: ProxyWait * time.Second,
-			Alive: aliveLimit, Logf: n.logf,
+			Alive: alive, Logf: n.logf,
 		})
 		var why *sshc.Error
 		if err != nil && (!errors.As(err, &why) || why.Kind != sshc.Program) {
-			return err
+			return nil, err
 		}
 	}
 	n.mu.Lock()
@@ -171,9 +171,20 @@ func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) e
 			n.logf("%s: the ssh program reaches it, not gmux's own ssh: %s", n.name, said)
 		}
 		n.until = time.Now().Add(programFor)
-		return errProgram
+		return nil, errProgram
 	}
 	n.program = ""
+	return conn, nil
+}
+
+// dial adds a connection to the ones that are shared.
+func (n *Native) dial(ctx context.Context, console sshc.Console, noTouch bool) error {
+	conn, err := n.open(ctx, console, noTouch, aliveLimit)
+	if err != nil {
+		return err
+	}
+	n.mu.Lock()
+	defer n.mu.Unlock()
 	c := &shared{Conn: conn, users: 1}
 	n.conns = append(n.live(), c)
 	// The caller opens its session at once, and until then nothing uses the connection.
@@ -190,9 +201,15 @@ func nativeFailure(err error) (Failure, string) {
 	return Network, cut(err.Error())
 }
 
-// nativeOnce runs one command as Once does, on a connection of gmux's own ssh.
+// nativeOnce runs one command as Once does, on a connection of gmux's own ssh. With sign it signs in when no
+// connection takes the command.
 func (t Transport) nativeOnce(ctx context.Context, remote []string, input string, sign bool) (string, error) {
-	if sign {
+	var stdout, stderr bytes.Buffer
+	begin := func() (*held, error) {
+		return t.Native.session(remoteLine(remote), strings.NewReader(input), &stdout, &stderr)
+	}
+	s, err := begin()
+	if err != nil && sign {
 		if err := t.Native.dial(ctx, nil, t.noTouch); err != nil {
 			if errors.Is(err, errProgram) {
 				return "", err
@@ -203,9 +220,8 @@ func (t Transport) nativeOnce(ctx context.Context, remote []string, input string
 			}
 			return "", &OnceError{Failure: failure, Status: -1, Message: message}
 		}
+		s, err = begin()
 	}
-	var stdout, stderr bytes.Buffer
-	s, err := t.Native.session(remoteLine(remote), strings.NewReader(input), &stdout, &stderr)
 	if err != nil {
 		return "", &OnceError{Failure: Network, Status: -1, Message: cut(err.Error())}
 	}
@@ -230,12 +246,39 @@ func startNative(n *Native, line string) (*proc, error) {
 	})
 }
 
+// native starts the command of an attempt with gmux's own ssh. A connection that is up carries it. With none, or
+// with one that takes no more sessions, the attempt signs in, unless it only rides. It gives no session and no
+// error where another way reaches the host.
+func (a *attempt) native(t Transport, line string, rides bool) (*proc, error) {
+	if t.Native == nil {
+		return nil, nil
+	}
+	if t.Native.Live() {
+		if p, err := startNative(t.Native, line); err == nil {
+			return p, nil
+		}
+	}
+	if rides {
+		return nil, nil
+	}
+	if err := a.signIn(t); err != nil {
+		if errors.Is(err, errProgram) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return startNative(t.Native, line)
+}
+
 // signIn connects an attempt to its host with gmux's own ssh. The questions go to the console.
 func (a *attempt) signIn(t Transport) error {
 	l := a.link
 	ctx, cancel := context.WithCancel(a.ctx)
 	defer cancel()
-	c := &asker{a: a, typed: make(chan byte, 1<<10)}
+	c := newAsker(func(b []byte) {
+		l.console.write(b)
+		l.wrote(a, b)
+	}, l.console.write, cancel)
 	l.mu.Lock()
 	a.running = true
 	l.mu.Unlock()
@@ -244,7 +287,20 @@ func (a *attempt) signIn(t Transport) error {
 		a.running = false
 		l.mu.Unlock()
 	}()
-	go c.listen(ctx, cancel)
+	go func() {
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-a.inSignal:
+			}
+			a.inMu.Lock()
+			typed := a.in
+			a.in = nil
+			a.inMu.Unlock()
+			c.input(typed)
+		}
+	}()
 	// A sign-in that is silent may wait for a touch of a security key.
 	note := time.AfterFunc(l.o.Patience, func() {
 		if l.quiet(a) && ctx.Err() == nil {
@@ -253,83 +309,4 @@ func (a *attempt) signIn(t Transport) error {
 	})
 	defer note.Stop()
 	return t.Native.dial(ctx, c, t.noTouch)
-}
-
-// asker is the console of a link as a sign-in uses it.
-type asker struct {
-	a     *attempt
-	typed chan byte
-}
-
-// listen takes what the user types until the sign-in is over. Ctrl-C ends the sign-in.
-func (c *asker) listen(ctx context.Context, interrupt func()) {
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-c.a.inSignal:
-		}
-		c.a.inMu.Lock()
-		typed := c.a.in
-		c.a.in = nil
-		c.a.inMu.Unlock()
-		for _, char := range typed {
-			if char == ctrlC {
-				interrupt()
-				return
-			}
-			select {
-			case c.typed <- char:
-			default:
-			}
-		}
-	}
-}
-
-func (c *asker) Write(b []byte) (int, error) {
-	text := bytes.ReplaceAll(bytes.ReplaceAll(b, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
-	c.a.link.console.write(text)
-	c.a.link.wrote(c.a, text)
-	return len(b), nil
-}
-
-// Ask is sshc.Console.
-func (c *asker) Ask(ctx context.Context, prompt string, hidden bool) (string, error) {
-	_, _ = io.WriteString(c, prompt)
-	var line []byte
-	for {
-		select {
-		case <-ctx.Done():
-			return "", errors.New("the sign-in was stopped")
-		case char := <-c.typed:
-			switch {
-			case char == '\r' || char == '\n':
-				_, _ = io.WriteString(c, "\n")
-				return string(line), nil
-			case char == 0x7f || char == '\b':
-				if len(line) == 0 {
-					continue
-				}
-				line = trimRune(line)
-				if !hidden {
-					c.a.link.console.write([]byte("\b \b"))
-				}
-			case char < ' ':
-			default:
-				line = append(line, char)
-				if !hidden {
-					c.a.link.console.write([]byte{char})
-				}
-			}
-		}
-	}
-}
-
-// trimRune takes the last character off a line of UTF-8.
-func trimRune(line []byte) []byte {
-	end := len(line) - 1
-	for end > 0 && line[end]&0xc0 == 0x80 {
-		end--
-	}
-	return line[:end]
 }

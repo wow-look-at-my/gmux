@@ -65,7 +65,7 @@ type Options struct {
 	NoTouch bool
 	// Wait bounds the time to a host that says nothing, and ProxyWait the same behind a proxy command.
 	Wait, ProxyWait time.Duration
-	// Alive is how long a connection lasts on which nothing comes from the host.
+	// Alive is how long a connection lasts on which nothing comes from the host. Zero leaves that to the config.
 	Alive time.Duration
 	// Logf writes a line for the log.
 	Logf func(format string, args ...any)
@@ -234,6 +234,11 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		return nil, failed(Program, "ForwardAgent: %w", err)
 	}
 	c.forwardAgent()
+	if o.Alive == 0 {
+		every, _ := duration(conf.Value("serveraliveinterval"))
+		misses, _ := strconv.Atoi(conf.Value("serveralivecountmax"))
+		o.Alive = every * time.Duration(misses+1)
+	}
 	go c.watch(o.Alive)
 	return c, nil
 }
@@ -262,7 +267,7 @@ func reach(ctx context.Context, conf *sshconf.Config, o Options, through *Conn) 
 	if conf.Set("proxycommand") {
 		return proxied(conf, o)
 	}
-	dialer := net.Dialer{}
+	dialer := &net.Dialer{}
 	if bind := conf.Value("bindaddress"); bind != "" {
 		local, err := net.ResolveTCPAddr(network, net.JoinHostPort(bind, "0"))
 		if err != nil {
@@ -275,14 +280,9 @@ func reach(ctx context.Context, conf *sshconf.Config, o Options, through *Conn) 
 		return nil, failed(Program, "ConnectionAttempts: %w", err)
 	}
 	for {
-		conn, err := dialer.DialContext(ctx, network, address)
+		conn, err := dialName(ctx, dialer, network, conf.HostName, strconv.Itoa(conf.Port))
 		if err == nil {
 			return conn, nil
-		}
-		var unknown *net.DNSError
-		if errors.As(err, &unknown) && ctx.Err() == nil {
-			// The system can know names that no DNS server of its resolv.conf does.
-			return nil, failed(Program, "%w", err)
 		}
 		if tries--; tries <= 0 {
 			return nil, err
@@ -337,6 +337,9 @@ func proxied(conf *sshconf.Config, o Options) (net.Conn, error) {
 	return &piped{Reader: outR, WriteCloser: inW, out: outR, pid: cmd.Process.Pid, gone: gone, to: conf.HostName}, nil
 }
 
+// proxyGrace is how long a proxy command has to end by itself and say why.
+const proxyGrace = 200 * time.Millisecond
+
 // piped is the connection through a proxy command.
 type piped struct {
 	io.Reader
@@ -353,7 +356,7 @@ func (p *piped) Close() error {
 		p.WriteCloser.Close()
 		select {
 		case <-p.gone:
-		default:
+		case <-time.After(proxyGrace):
 			// The program is not reaped before gone closes, so its group is still its own.
 			_ = syscall.Kill(-p.pid, syscall.SIGTERM)
 		}

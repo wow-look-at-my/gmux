@@ -205,12 +205,12 @@ func (h *hostKeys) verify(address string, _ net.Addr, key ssh.PublicKey) error {
 		where := h.lines(address, key)
 		h.s.tell("WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!\nThe host key of %s is not the one %s has. Someone can be listening in, or the host has a new key.\nThe new key is %s %s.\n",
 			conf.Name, where, key.Type(), ssh.FingerprintSHA256(key))
-		return h.s.refuse(Auth, "the host key of %s changed: it is not the one in %s", conf.Name, where)
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s changed, and is not the one in %s", conf.Name, where)
 	}
 	switch how {
 	case "no", "off", "accept-new":
 	case "yes":
-		return h.s.refuse(Auth, "the host key of %s is not known, and StrictHostKeyChecking is on", conf.Name)
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known, and StrictHostKeyChecking is on", conf.Name)
 	default:
 		if err := h.ask(key); err != nil {
 			return err
@@ -276,7 +276,7 @@ func (h *hostKeys) lines(address string, key ssh.PublicKey) string {
 func (h *hostKeys) ask(key ssh.PublicKey) error {
 	name, print := h.s.conf.Name, ssh.FingerprintSHA256(key)
 	if !h.s.asks() {
-		return h.s.refuse(Auth, "the host key of %s is not known yet: connect to it one time to accept it", name)
+		return h.s.refuse(Auth, "Host key verification failed: the key of %s is not known yet", name)
 	}
 	prompt := fmt.Sprintf("The authenticity of host '%s' can't be established.\n%s key fingerprint is %s.\n"+
 		"Are you sure you want to continue connecting (yes/no/[fingerprint])? ", name, called(key), print)
@@ -289,7 +289,7 @@ func (h *hostKeys) ask(key ssh.PublicKey) error {
 		case strings.EqualFold(answer, "yes"), answer == print:
 			return nil
 		case strings.EqualFold(answer, "no"):
-			return h.s.refuse(Auth, "the host key of %s was not accepted", name)
+			return h.s.refuse(Auth, "Host key verification failed: the key of %s was not accepted", name)
 		}
 		prompt = "Please type 'yes', 'no' or the fingerprint: "
 	}

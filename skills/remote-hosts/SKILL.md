@@ -53,7 +53,21 @@ After a connect, a `%pause`, and 400 ms after a resize, a pane is read again. Pa
 - Input while the link is down is dropped. Input before a new program starts waits for it.
 - The link learns that the transport exited from `waitid`, which leaves the leader unreaped while its group can still get a signal. A host that fails that call ends the try as Unknown: the link kills the group and names the error.
 
-## ssh
+## gmux's own ssh
+
+- gmux reaches an ssh host with a client of its own, in its own process. `sshconf/` reads the user's config, `sshc/` connects and signs in, and `link/native.go` shares the connections. Each keeper, mirror and one-shot command is a session on one connection to the host.
+- Its tests compare it with `ssh -G`. It gives an error for anything it does not follow to the letter, and never a guess.
+- An error of the kind `sshc.Program` hands the host to the ssh program. The log says why. This covers Kerberos, a PKCS#11 provider, a security key that no agent has, and `CanonicalizeHostname`. The section "The ssh program" below then holds. gmux reads the config again after `programFor`.
+- A host whose `ssh` field names another program than `ssh` always goes to that program. A test uses that to drive the program.
+- The questions of a sign-in show on the console of the link (`link/asker.go`). A program with a connection of its own asks in its pane (`link/program.go`).
+- An extra start of a program is left only where the config names one: a `ProxyCommand` and a `Match exec`.
+- On a Mac the names of a VPN and of the local network are not in `resolv.conf`. `sshc/names.go` asks mDNSResponder over its socket.
+- Go's library has no compression. A `Compression` of the config is left out. The log says so. A new host key a server announces is not added to `known_hosts` (`UpdateHostKeys`).
+- A connection on which nothing arrives for `aliveLimit` ends. One with no session closes after `masterPersist`.
+
+## The ssh program
+
+This section is for a host that gmux's own ssh hands to the ssh program.
 
 - gmux runs `ssh -T DEST --` with options of its own (`link.Transport`). To a gmux host it adds `-o Compression=no`, because that host compresses the stream itself. A host's `SSH` field replaces `ssh`, for example `ssh -F file`.
 - Every connection of gmux rides a control master gmux owns, or none. The control master of the user's ssh config carries nothing of gmux. gmux sends that master no command, and never `-O stop` or `-O exit`.

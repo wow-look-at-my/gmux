@@ -95,19 +95,16 @@ func (a *attempt) connect() (Failure, string) {
 	l.walks.Store(rides)
 	command := l.o.Driver.Command()
 	var begin func() (*proc, error)
-	native := transport.Native.Live()
 	l.console.separate()
-	if !rides && transport.Native != nil {
-		err := a.signIn(transport)
-		if native = err == nil; !native && !errors.Is(err, errProgram) {
-			if a.ctx.Err() != nil {
-				return None, ""
-			}
-			return nativeFailure(err)
+	native, err := a.native(transport, remoteLine(command), rides)
+	if err != nil {
+		if a.ctx.Err() != nil {
+			return None, ""
 		}
+		return nativeFailure(err)
 	}
-	if native {
-		begin = func() (*proc, error) { return startNative(transport.Native, remoteLine(command)) }
+	if native != nil {
+		begin = func() (*proc, error) { return native, nil }
 	} else if rides && transport.Master != "" {
 		begin = func() (*proc, error) {
 			ctx, cancel := context.WithTimeout(a.ctx, l.o.Patience)

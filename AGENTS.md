@@ -21,6 +21,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `vt/` — the terminal emulator: parser, grid, scrollback, modes, pictures. Not goroutine-safe: the pane locks.
 - `pty/` — open a pty, start a program on it, resize it, read the foreground process.
 - `link/` — one transport to one host: its process, its console pty, the state machine, failure classes, fixed retry.
+- `sshconf/` — reads the ssh config of the user as ssh itself does. `sshc/` — the ssh client: connect, host keys, sign-in, sessions.
 - `tmuxctl/` — tmux control mode: reply blocks, quoting, keys, layout strings, resync.
 - `hosts/` — the host registry, the manager that is `mux.Hosts`, the keeper link of each host, mirrors, save and use. `hosts/sh/` holds the shell scripts of a host with no gmux and no tmux.
 - `layout/` — the split tree of one window and its geometry. Pure.
@@ -67,13 +68,13 @@ skills/remote-hosts/SKILL.md — remote panes. The keeper session, the link, res
 - No client of gmux stays on a host behind a lost connection. A keeper attaches to its own session with `-d`. Keepers of this server in one session, such as multiple names of one machine, leave `-d` out (`Manager.lone`). A gmux server ends a control client that sends nothing (`controlIdle`).
 - The keeper makes and marks its session in one tmux command (`fresh` in `hosts/sh/tmux.sh`). A `tmux.conf` that ends what has no client ends neither that session nor a tmux server of this server alone.
 - A session with no mark of this server is the user's (`host.shared`). gmux sets no option on it and adopts nothing from it. The keeper is in one only for a program a pane holds.
-- Every ssh connection of gmux rides a control master gmux owns. Otherwise, it rides none (`link.Transport`). gmux sends no command to a master of the user's ssh config, and opens no port forward of that config.
-- A question that comes every few seconds starts no program: a start can cost far more than the answer. The kernel answers about a process inside this one (`pty/describe.go`). A command on a connected host is a session on the socket of the control master (`link/ride.go`). A host with no link that refuses a look is left alone for `missedLooks` intervals (`server/follow.go`).
+- gmux reaches a host with an ssh client of its own (`sshc/`, `link/native.go`). The ssh program stands in only where the config needs it (`sshc.Program`), and the log says why. The program then rides a control master gmux owns, or none (`link.Transport`). gmux sends no command to a master of the user's ssh config, and opens no port forward of that config.
+- A question that comes every few seconds starts no program: a start can cost far more than the answer. The kernel answers about a process inside this one (`pty/describe.go`). A command on a connected host is a session on the connection there is (`link/native.go`, `link/ride.go`). A host with no link that refuses a look is left alone for `missedLooks` intervals (`server/follow.go`).
 - A connection whose host sends nothing for `beatLimit` ends. ssh ends one too, by its keepalive (`link.AliveEvery`, `link.AliveMisses`). Both limits are several seconds, and so is `link.ConnectWait`: a busy host answers late. The shortest limit is the one that drops it. Its link starts again after `link.DefaultRetry`. A host gets one sign-in that fails in each interval, however many links wait (`link.Paced`).
 - The time of a connection is the time since the process started (`sinceStart`), which a sleep or a new wall clock does not move. A mirror on a channel hears with the connection that carries it (`host.lastHeard`).
 - A program with a connection of its own ends only with that connection. A keeper that goes silent ends none (`raw.lost`).
 - A host that the user's ssh config reaches through a jump host or a proxy command gets the longer `link.ProxyWait`. For its connect (`sshConfig`, `link.Config`). A `ConnectTimeout` of that config comes first. ssh counts the sign-in at the jump host as part of the connect.
-- Only a try that connects asks ssh what its config says of a host (`link.Transport.Probe`, `Manager.configNow`). `Manager.mastered` runs no program: its caller can hold the locks of the multiplexer. An answer stands for `configFresh`.
+- For a host the ssh program reaches, only a try that connects asks ssh what its config says (`link.Transport.Probe`, `Manager.configNow`). `Manager.mastered` runs no program: its caller can hold the locks of the multiplexer. An answer stands for `configFresh`.
 - The keeper looks for the session of each program a pane holds, and of each one that is to end (`host.startedKeys`).
 - Each try makes the directory of the master's socket (`link.Transport.Ready`).
 - `gmux server control` brings a server of an older release up to its own, with every session kept (`renew` in `cli/server_control.go`). The line of a host runs the newest gmux that the host has (`gmuxBin`). gmux copies no program to a host.

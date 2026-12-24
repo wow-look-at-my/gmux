@@ -279,6 +279,36 @@ func lend(t *testing.T, keys ...any) string {
 	for _, key := range keys {
 		require.NoError(t, ring.Add(agent.AddedKey{PrivateKey: key}))
 	}
+	return serve(t, ring)
+}
+
+// touchKeys is an agent with a security key, which waits for a touch each time it signs.
+type touchKeys struct{ agent.Agent }
+
+func (touchKeys) List() ([]*agent.Key, error) {
+	blob := ssh.Marshal(struct {
+		Kind string
+		Key  []byte
+		App  string
+	}{ssh.KeyAlgoSKED25519, make([]byte, ed25519.PublicKeySize), "ssh:"})
+	return []*agent.Key{{Format: ssh.KeyAlgoSKED25519, Blob: blob}}, nil
+}
+
+func TestASignInNobodyAskedForLeavesOutAKeyThatWaitsForATouch(t *testing.T) {
+	socket := serve(t, touchKeys{agent.NewKeyring()})
+	conf, err := sshconf.Resolve([]string{"-F", "none", "-o", "IdentityAgent=" + socket, "-o", "IdentityFile=none"}, "t")
+	require.NoError(t, err)
+	for noTouch, want := range map[bool]int{false: 1, true: 0} {
+		s := &signIn{ctx: t.Context(), conf: conf, o: Options{NoTouch: noTouch}}
+		got, err := s.signers()
+		s.close()
+		require.NoError(t, err)
+		assert.Len(t, got, want)
+	}
+}
+
+// serve serves an agent, and returns its socket.
+func serve(t *testing.T, ring agent.Agent) string {
 	dir, err := os.MkdirTemp("", "ag")
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
@@ -387,7 +417,7 @@ func TestCertificatesSignInAndNameHosts(t *testing.T) {
 	require.NoError(t, os.WriteFile(known, append([]byte("@cert-authority 127.0.*,[127.0.0.1]:* "), authority...), 0o600))
 	c, err := dial(t, sshd.Config("IdentityFile "+sshd.Stranger(), "UserKnownHostsFile "+known), "t", Options{})
 	require.NoError(t, err)
-	assert.Contains(t, c.client.ServerVersion(), "SSH-2.0")
+	assert.Contains(t, string(c.client.ServerVersion()), "SSH-2.0")
 	_, err = dial(t, sshd.Config(), "t", Options{})
 	assert.NoError(t, err, "a host with a certificate still has its plain key")
 }

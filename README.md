@@ -187,7 +187,7 @@ gmux host mirror web                      # show every session web has, each a s
 gmux server kill --keep-remote            # leave the remote programs running for the next server
 ```
 
-- gmux runs plain `ssh`, so your `~/.ssh/config` decides how a host is reached. One sign-in serves every connection of gmux to a host: gmux keeps a control master of its own. It never uses or stops a `ControlMaster` of your config, and never opens the port forwards of your config.
+- gmux has an ssh client of its own that reads your `~/.ssh/config`. One sign-in serves every connection of gmux to a host. Where your config needs something only `ssh` has, such as Kerberos, gmux runs `ssh`, and its log says so. It never uses or stops a `ControlMaster` of your config, and never opens the port forwards of your config.
 - A link that goes dead is found in seconds, and gmux tries again every second. The programs keep running on the host meanwhile, and each pane comes back as it was.
 - A pane whose host is down keeps its last screen, faint. The pane says how long the host was gone. The pane also says why. gmux keeps trying to connect, whatever the failure. ssh's password, key and host-key questions show in the pane. You answer them there.
 - The menu of a host is short: "Connect", "Disconnect", "New session on" the host, and its settings. A new window or pane runs where the pane in focus runs. You make one on a host from a session of that host. The commands still take `--host`.
