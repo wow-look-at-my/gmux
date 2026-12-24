@@ -241,4 +241,3 @@ func TestABusyConnectionGetsItsNewKeys(t *testing.T) {
 type endless struct{}
 
 func (endless) Read(b []byte) (int, error) { return len(b), nil }
-

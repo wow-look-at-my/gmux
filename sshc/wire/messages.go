@@ -24,29 +24,29 @@ const (
 
 // The message numbers of the key exchanges. The methods share them.
 const (
-	msgKexInitShare        = 30
-	msgKexReply            = 31
-	msgKexDHGexGroup       = 31
-	msgKexDHGexInit        = 32
-	msgKexDHGexReply       = 33
-	msgKexDHGexRequest     = 34
-	msgKexGSSContinue      = 31
-	msgKexGSSComplete      = 32
-	msgKexGSSHostKey       = 33
-	msgKexGSSError         = 34
-	msgKexGSSGroupRequest  = 40
-	msgKexGSSGroup         = 41
-	msgUserAuthFirst       = 50
-	msgUserAuthLast        = 79
-	msgUserAuthFailure     = 51
-	msgUserAuthSuccess     = 52
-	msgUserAuthBanner      = 53
-	msgUserAuthPubKeyOk    = 60
-	msgUserAuthPasswdReq   = 60
-	msgUserAuthInfoRequest = 60
-	msgUserAuthGSSAPIReply = 60
-	msgUserAuthGSSAPIToken = 61
-	msgUserAuthGSSAPIError = 64
+	msgKexInitShare             = 30
+	msgKexReply                 = 31
+	msgKexDHGexGroup            = 31
+	msgKexDHGexInit             = 32
+	msgKexDHGexReply            = 33
+	msgKexDHGexRequest          = 34
+	msgKexGSSContinue           = 31
+	msgKexGSSComplete           = 32
+	msgKexGSSHostKey            = 33
+	msgKexGSSError              = 34
+	msgKexGSSGroupRequest       = 40
+	msgKexGSSGroup              = 41
+	msgUserAuthFirst            = 50
+	msgUserAuthLast             = 79
+	msgUserAuthFailure          = 51
+	msgUserAuthSuccess          = 52
+	msgUserAuthBanner           = 53
+	msgUserAuthPubKeyOk         = 60
+	msgUserAuthPasswdReq        = 60
+	msgUserAuthInfoRequest      = 60
+	msgUserAuthGSSAPIReply      = 60
+	msgUserAuthGSSAPIToken      = 61
+	msgUserAuthGSSAPIError      = 64
 	msgUserAuthGSSAPIErrorToken = 65
 )
 
