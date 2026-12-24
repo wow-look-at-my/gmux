@@ -85,9 +85,9 @@ func TestNoPackageOfTheServerStartsAProgramWithAPlainStart(t *testing.T) {
 		require.NoError(t, err)
 		require.NotEmpty(t, files, "no package in %s", dir)
 		for _, file := range files {
-			// A Mac has no such score. oom.go and pty.go hold the score for their own starts.
+			// oom.go and pty.go hold the score for their own starts.
 			base := filepath.Base(file)
-			if strings.HasSuffix(file, "_test.go") || strings.HasSuffix(file, "_macos.go") || base == "oom.go" || base == "pty.go" {
+			if strings.HasSuffix(file, "_test.go") || base == "oom.go" || base == "pty.go" {
 				continue
 			}
 			where := token.NewFileSet()

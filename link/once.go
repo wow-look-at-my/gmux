@@ -43,20 +43,6 @@ func (t Transport) NoTouch() Transport {
 	return t
 }
 
-// MasterRuns reports whether the control master gmux owns for an "ssh" transport runs. A master that gives no
-// answer before ctx is done runs.
-func (t Transport) MasterRuns(ctx context.Context) bool {
-	argv := t.CheckMaster()
-	if argv == nil {
-		return false
-	}
-	cmd := exec.CommandContext(ctx, argv[0], argv[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
-	cmd.WaitDelay = onceWaitDelay
-	return pty.Run(cmd) == nil || ctx.Err() != nil
-}
-
 // Once runs one command on the host and returns what it wrote on its standard output. input goes to its standard
 // input. It never waits for a person. The command has no controlling terminal, and ssh runs in batch mode, so a
 // password or a host key question fails at once. A command that does not end before ctx is done is killed.
@@ -93,9 +79,16 @@ func (t Transport) Once(ctx context.Context, remote []string, input string) (str
 		}
 		return stdout.String(), &OnceError{Failure: failure, Status: -1, Stderr: said, Message: cut(err.Error())}
 	}
-	status := exit.ExitCode()
+	return stdout.String(), ended(ctx, exit.ExitCode(), said)
+}
+
+// ended is the error of a one-shot command that ended with a status other than zero. said is its standard error.
+func ended(ctx context.Context, status int, said string) error {
+	if ctx.Err() != nil {
+		return &OnceError{Failure: Network, Status: -1, Stderr: said, Message: "no answer in time"}
+	}
 	failure := Classify(status, said)
-	return stdout.String(), &OnceError{
+	return &OnceError{
 		Failure: failure, Status: status, Stderr: said, Message: or(lastLine([]byte(said)), failureText(failure, status)),
 	}
 }

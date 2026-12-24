@@ -4,7 +4,6 @@ package pty
 
 import (
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -13,16 +12,12 @@ import (
 // inUse says how many terminals the machine has open and how many it allows, for the error of a terminal that
 // did not open. A machine at its limit opens no more. It is empty where the machine does not say.
 func inUse() string {
-	var used, limit string
 	if onDarwin {
-		// macOS has a device for each open terminal, and says its limit through sysctl.
+		// macOS has a device for each open terminal. Its limit has a name and no number to ask for it by.
 		open, _ := filepath.Glob("/dev/ttys[0-9]*")
-		used = strconv.Itoa(len(open))
-		out, _ := Output(exec.Command("/usr/sbin/sysctl", "-n", "kern.tty.ptmx_max"))
-		limit = strings.TrimSpace(string(out))
-	} else {
-		used, limit = read("/proc/sys/kernel/pty/nr"), read("/proc/sys/kernel/pty/max")
+		return ": " + strconv.Itoa(len(open)) + " terminals are open on this machine"
 	}
+	used, limit := read("/proc/sys/kernel/pty/nr"), read("/proc/sys/kernel/pty/max")
 	if used == "" || limit == "" {
 		return ""
 	}

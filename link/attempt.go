@@ -3,6 +3,7 @@
 package link
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -79,10 +80,7 @@ func (a *attempt) connect() (Failure, string) {
 	leave := func() {}
 	// A try that a connection there is already carries signs in nowhere, so it takes no turn.
 	rides := l.o.Gate != nil && !l.walks.Load() && l.carried(a.ctx)
-	switch {
-	case rides:
-		transport = transport.Riding()
-	case l.o.Gate != nil:
+	if !rides && l.o.Gate != nil {
 		if leave = l.o.Gate.Enter(a.ctx); leave == nil {
 			return None, ""
 		}
@@ -95,23 +93,37 @@ func (a *attempt) connect() (Failure, string) {
 	}
 	// A ride that does not come up is followed by a try with a turn and a sign-in of its own.
 	l.walks.Store(rides)
-	// This goroutine holds no lock, so it can ask ssh how it reaches the host.
-	transport = transport.resolved()
-	transport.Ready()
-	argv := transport.Command(l.o.Driver.Command())
-	if len(argv) == 0 {
-		return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
+	command := l.o.Driver.Command()
+	var begin func() (*proc, error)
+	if rides && transport.Master != "" {
+		begin = func() (*proc, error) {
+			ctx, cancel := context.WithTimeout(a.ctx, l.o.Patience)
+			defer cancel()
+			return startOnMaster(ctx, transport.Master, remoteLine(command))
+		}
+	} else {
+		// This goroutine holds no lock, so it can ask ssh what its config says.
+		transport = transport.resolved()
+		transport.Ready()
+		argv := transport.Command(command)
+		if len(argv) == 0 {
+			return Unknown, fmt.Sprintf("no command for the transport %q", l.o.Transport.Kind)
+		}
+		begin = func() (*proc, error) { return start(argv, l.awaitExit) }
 	}
 	l.console.separate()
-	p, err := start(argv, l.awaitExit)
+	p, err := begin()
 	if err != nil {
+		if rides {
+			return Network, "the connection that carried the link is gone"
+		}
 		if errors.Is(err, exec.ErrNotFound) || errors.Is(err, fs.ErrNotExist) {
 			return Missing, cut(err.Error())
 		}
 		return Unknown, cut(err.Error())
 	}
 	l.mu.Lock()
-	a.running, a.pid = true, p.cmd.Process.Pid
+	a.running, a.pid = true, p.pid()
 	l.mu.Unlock()
 
 	readDone := make(chan struct{})
@@ -119,7 +131,7 @@ func (a *attempt) connect() (Failure, string) {
 	stopWrite, writeDone := make(chan struct{}), make(chan struct{})
 	go func() {
 		defer close(writeDone)
-		a.write(p.master, stopWrite)
+		a.write(p, stopWrite)
 	}()
 	dctx, dcancel := context.WithCancel(a.ctx)
 	defer dcancel()
@@ -311,7 +323,7 @@ func (a *attempt) read(master *os.File, done chan<- struct{}) {
 
 // write sends what the user typed to the transport's terminal. Typing goes through a queue so that no caller waits
 // on a transport that does not read.
-func (a *attempt) write(master *os.File, stop <-chan struct{}) {
+func (a *attempt) write(p *proc, stop <-chan struct{}) {
 	for {
 		select {
 		case <-a.inSignal:
@@ -326,7 +338,14 @@ func (a *attempt) write(master *os.File, stop <-chan struct{}) {
 			if len(pending) == 0 {
 				break
 			}
-			if _, err := master.Write(pending); err != nil {
+			if p.ride != nil {
+				// No program here reads the console. Ctrl-C ends the session, as it ends an ssh.
+				if bytes.IndexByte(pending, ctrlC) >= 0 {
+					p.ride.close()
+				}
+				continue
+			}
+			if _, err := p.master.Write(pending); err != nil {
 				return
 			}
 		}
@@ -344,9 +363,14 @@ func (a *attempt) queue(b []byte) {
 	}
 }
 
-// proc is a running transport process.
+// ctrlC is what the console gets for that key.
+const ctrlC = 3
+
+// proc is a running transport: a process, or a session on a control master.
 type proc struct {
-	cmd *exec.Cmd
+	// cmd is the process. A session has none, and has ride.
+	cmd  *exec.Cmd
+	ride *ride
 	// master is the console end of the transport's terminal.
 	master *os.File
 	// stdin is the transport's input and stdout its output. in reads stdout for the driver.
@@ -367,6 +391,26 @@ type proc struct {
 
 // start runs argv with pipes for its input and output, and a terminal of its own for everything else.
 func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
+	return wire(func(p *proc, stdin, stdout, console *os.File) error {
+		cmd := exec.Command(argv[0], argv[1:]...)
+		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, console
+		// The child leads a session whose terminal is the console. Ctty names the child's standard error.
+		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 2}
+		p.cmd, p.awaitExit = cmd, awaitExit
+		return pty.Begin(cmd)
+	})
+}
+
+// startOnMaster runs a line of the host's shell in a session on a control master.
+func startOnMaster(ctx context.Context, socket, line string) (*proc, error) {
+	return wire(func(p *proc, stdin, stdout, console *os.File) (err error) {
+		p.ride, err = startRide(ctx, socket, line, [3]*os.File{stdin, stdout, console})
+		return err
+	})
+}
+
+// wire makes the pipes and the terminal of a transport, and gives begin the ends of the transport.
+func wire(begin func(p *proc, stdin, stdout, console *os.File) error) (*proc, error) {
 	master, slave, err := pty.Open(consoleCols, consoleRows)
 	if err != nil {
 		return nil, err
@@ -386,22 +430,23 @@ func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
 	}
 	defer stdoutW.Close()
 
-	cmd := exec.Command(argv[0], argv[1:]...)
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = stdinR, stdoutW, slave
-	// The child leads a session whose terminal is the console. Ctty names the child's standard error.
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 2}
-	if err := pty.Begin(cmd); err != nil {
+	p := &proc{master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR}, exited: make(chan struct{})}
+	if err := begin(p, stdinR, stdoutW, slave); err != nil {
 		master.Close()
 		stdinW.Close()
 		stdoutR.Close()
 		return nil, err
 	}
-	p := &proc{
-		cmd: cmd, master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR},
-		awaitExit: awaitExit, exited: make(chan struct{}),
-	}
 	go p.wait()
 	return p, nil
+}
+
+// pid is the process of the transport. A session on a control master has none here.
+func (p *proc) pid() int {
+	if p.cmd == nil {
+		return 0
+	}
+	return p.cmd.Process.Pid
 }
 
 // awaitExit returns once the process has exited, and leaves it a zombie. An error means the host cannot tell.
@@ -417,6 +462,11 @@ func awaitExit(pid int) error {
 
 // wait reaps the leader and records its status.
 func (p *proc) wait() {
+	if p.ride != nil {
+		p.status = p.ride.wait()
+		close(p.exited)
+		return
+	}
 	// The leader stays a zombie until it is reaped below, so its process group cannot be another's meanwhile.
 	waitErr := p.awaitExit(p.cmd.Process.Pid)
 	p.reapMu.Lock()
@@ -442,6 +492,10 @@ func (p *proc) wait() {
 
 // signal sends sig to the transport's process group while its leader is not reaped.
 func (p *proc) signal(sig syscall.Signal) {
+	if p.ride != nil {
+		p.ride.close()
+		return
+	}
 	p.reapMu.Lock()
 	defer p.reapMu.Unlock()
 	if !p.reaped {

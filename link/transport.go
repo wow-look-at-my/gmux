@@ -26,16 +26,25 @@ type Transport struct {
 	Master string
 	// Persist is how long that master outlives its last connection.
 	Persist time.Duration
-	// Proxied says the user's ssh config reaches the host through a jump host or a proxy command.
+	// Config is what the user's ssh config said last of the host.
+	Config Config
+	// Probe asks ssh what its config says now. It can take seconds: only a try that holds no lock calls it.
+	Probe func() Config
+}
+
+// Config is what the user's ssh config says of a host and gmux must not talk over.
+type Config struct {
+	// Proxied is set for a host behind a jump host or a proxy command.
 	Proxied bool
-	// Probe asks ssh how it reaches the host now. It can take seconds: only a try that holds no lock calls it.
-	Probe func() bool
+	// Timed is set when the config has a ConnectTimeout of its own.
+	Timed   bool
+	Command bool
 }
 
 // resolved is the transport with what Probe says now. A transport with no Probe is as it was.
 func (t Transport) resolved() Transport {
 	if t.Kind == "ssh" && t.Probe != nil {
-		t.Proxied = t.Probe()
+		t.Config = t.Probe()
 	}
 	return t
 }
@@ -64,11 +73,7 @@ func (t Transport) Command(remote []string) []string {
 	case "command":
 		return append(append([]string(nil), t.Argv...), remote...)
 	case "ssh":
-		argv := append(t.ssh(), "-T", t.Dest, "--")
-		for _, word := range remote {
-			argv = append(argv, quote(word))
-		}
-		return argv
+		return append(append(t.ssh(), "-T", t.Dest, "--"), quoted(remote)...)
 	}
 	return nil
 }
@@ -80,31 +85,33 @@ func (t Transport) Terminal(remote []string) []string {
 		return t.Command(remote)
 	}
 	argv := append(append(t.base(), t.private()...), "-o", "ControlPath=none", "-tt", "-e", "none", t.Dest, "--")
-	for _, word := range remote {
-		argv = append(argv, quote(word))
-	}
-	return argv
+	return append(argv, quoted(remote)...)
 }
 
-// riding makes an ssh open its channel on a control master that runs, and nowhere else: it makes no master.
-var riding = []string{"-o", "ControlMaster=no", "-o", "PubkeyAuthentication=no", "-o", "BatchMode=yes"}
+// remoteLine is a remote command as the login shell of the host reads it.
+func remoteLine(remote []string) string { return strings.Join(quoted(remote), " ") }
 
-// Riding is the transport for a try that a control master carries. Any transport but "ssh" is as it was.
-func (t Transport) Riding() Transport {
-	if t.Kind == "ssh" {
-		// ssh keeps the first value of an option, so these go before the options gmux adds.
-		t.Options = append(append([]string(nil), riding...), t.Options...)
+func quoted(remote []string) []string {
+	out := make([]string, len(remote))
+	for i, word := range remote {
+		out[i] = quote(word)
 	}
-	return t
+	return out
 }
 
 // private keeps a connection of gmux apart from the user's own, and bounds how long it takes to reach the host.
 func (t Transport) private() []string {
-	wait := ConnectWait
-	if t.Proxied {
-		wait = ProxyWait
+	argv := []string{"-o", "ClearAllForwardings=yes"}
+	if t.Config.Command {
+		argv = append(argv, "-o", "RemoteCommand=none")
 	}
-	return []string{"-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=" + strconv.Itoa(wait)}
+	switch {
+	case t.Config.Timed:
+		return argv
+	case t.Config.Proxied:
+		return append(argv, "-o", "ConnectTimeout="+strconv.Itoa(ProxyWait))
+	}
+	return append(argv, "-o", "ConnectTimeout="+strconv.Itoa(ConnectWait))
 }
 
 // alive makes ssh end a connection whose host stopped answering.
@@ -128,15 +135,6 @@ func (t Transport) ssh() []string {
 	}
 	return append(argv, "-o", "ControlMaster=auto", "-o", "ControlPath="+t.Master,
 		"-o", "ControlPersist="+strconv.Itoa(max(1, int(t.Persist/time.Second))))
-}
-
-// CheckMaster is the argv that asks the control master gmux owns for an "ssh"
-// transport whether it runs.
-func (t Transport) CheckMaster() []string {
-	if t.Kind != "ssh" || t.Master == "" {
-		return nil
-	}
-	return append(t.ssh(), "-O", "check", t.Dest)
 }
 
 // quote makes a word reach the remote login shell whole. ssh joins its arguments with spaces, and that shell splits
