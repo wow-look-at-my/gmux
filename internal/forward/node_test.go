@@ -11,7 +11,7 @@ import (
 )
 
 func TestADeviceInDevIsOpenedAsSSHOpensIt(t *testing.T) {
-	t.Serial("the test brings up no interface")
+	t.Serial("raise is a package variable, and each test that opens a tunnel calls it")
 	real := raise
 	t.Cleanup(func() { raise = real })
 	var raised []string

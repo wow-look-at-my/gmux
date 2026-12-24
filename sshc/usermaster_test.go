@@ -2,6 +2,7 @@ package sshc
 
 import (
 	"bytes"
+	"io"
 	"net"
 	"os"
 	"os/exec"
@@ -40,10 +41,11 @@ func dialMaster(t *testing.T, config string, o Options) (*Conn, error) {
 }
 
 func TestSessionsRunOnTheConnectionOfTheUser(t *testing.T) {
-	sshd := sshtest.Start(t, "AcceptEnv GMUX_*")
+	sshd := sshtest.Start(t, "AcceptEnv GMUX_*", "X11Forwarding yes", "XAuthLocation /usr/bin/true")
+	t.Setenv("DISPLAY", ":7")
 	socket := lend(t, rawKey(t, sshd.Stranger()))
 	t.Setenv("SSH_AUTH_SOCK", socket)
-	config, runs := shares(t, sshd, "SetEnv GMUX_SET=configured", "ForwardAgent yes")
+	config, runs := shares(t, sshd, "SetEnv GMUX_SET=configured", "ForwardAgent yes", "ForwardX11 yes")
 	c, err := dialMaster(t, config, Options{Wait: wait})
 	require.NoError(t, err)
 	assert.True(t, c.Mastered())
@@ -58,11 +60,20 @@ func TestSessionsRunOnTheConnectionOfTheUser(t *testing.T) {
 	out, _, _ = run(t, c, "ssh-add -l", "")
 	assert.Contains(t, out, "SHA256:", "the agent answers through the master")
 
+	out, _, _ = run(t, c, `echo "$DISPLAY"`, "")
+	assert.Contains(t, out, ":", "the host has a display through the master")
+
 	var shown bytes.Buffer
-	s, err := c.Start("read line; stty size", strings.NewReader("go\n"), &shown, &shown, &Terminal{Name: "xterm", Cols: 91, Rows: 17})
+	typing, typed := io.Pipe()
+	s, err := c.Start("stty size; read line; stty size; echo \"$TERM $line\"; exit 4", typing, &shown, &shown, &Terminal{Name: "xterm", Cols: 91, Rows: 17})
 	require.NoError(t, err)
-	assert.Zero(t, s.Wait())
+	require.NoError(t, s.Resize(80, 25))
+	_, err = typed.Write([]byte("typed\n"))
+	require.NoError(t, err)
+	assert.Equal(t, 4, s.Wait())
 	assert.Contains(t, shown.String(), "17 91")
+	assert.Contains(t, shown.String(), "25 80")
+	assert.Contains(t, shown.String(), "xterm typed")
 
 	c.Close()
 	<-c.Done()
@@ -91,7 +102,7 @@ func TestWithNoMasterThereIsNoConnectionToShare(t *testing.T) {
 }
 
 func TestAHostThatTakesNoMoreSessionsLeavesTheMasterAlone(t *testing.T) {
-	sshd := sshtest.Start(t, "MaxSessions 1")
+	sshd := sshtest.Start(t, "MaxSessions 2")
 	config, runs := shares(t, sshd)
 	c, err := dialMaster(t, config, Options{Wait: wait})
 	require.NoError(t, err)
@@ -99,7 +110,7 @@ func TestAHostThatTakesNoMoreSessionsLeavesTheMasterAlone(t *testing.T) {
 	require.NoError(t, err)
 	_, err = dialMaster(t, config, Options{Wait: wait})
 	kindIs(t, err, Network)
-	assert.ErrorContains(t, err, "takes no session")
+	assert.ErrorContains(t, err, "opened no session")
 	_, err = c.Start("true", nil, nil, nil, nil)
 	assert.ErrorIs(t, err, ErrFull)
 	s.Close()
@@ -108,23 +119,35 @@ func TestAHostThatTakesNoMoreSessionsLeavesTheMasterAlone(t *testing.T) {
 
 func TestASharedConnectionEndsWhenItsHostGoesSilent(t *testing.T) {
 	sshd := sshtest.Start(t)
-	config, _ := shares(t, sshd)
+	config, runs := shares(t, sshd)
 	const alive = time.Second
 	c, err := dialMaster(t, config, Options{Wait: wait, Alive: alive})
 	require.NoError(t, err)
-	// Nothing runs, so nothing asks the host, and the connection stays.
-	time.Sleep(2 * alive)
+	// Nothing runs, and the host answers all the same.
+	time.Sleep(3 * alive)
 	require.True(t, c.Live())
-	_, err = c.Start("cat", neverEnds(t), &bytes.Buffer{}, &bytes.Buffer{}, nil)
+	s, err := c.Start("cat", neverEnds(t), &bytes.Buffer{}, &bytes.Buffer{}, nil)
 	require.NoError(t, err)
 	// The session writes nothing, and the host answers all the same.
-	time.Sleep(2 * alive)
+	time.Sleep(3 * alive)
 	require.True(t, c.Live())
-	sshd.Freeze()
+	wake := sshd.Stall()
 	select {
 	case <-c.Done():
 	case <-time.After(wait):
 		t.Fatal("the connection to a silent host never ended")
+	}
+	assert.Equal(t, lost, s.Wait())
+	// Clients that leave with a question that has no answer do the master no harm.
+	_, err = dialMaster(t, config, Options{Wait: 200 * time.Millisecond})
+	kindIs(t, err, Network)
+	assert.ErrorContains(t, err, "no answer in time")
+	wake()
+	require.Eventually(t, runs, wait, 50*time.Millisecond)
+	again, err := dialMaster(t, config, Options{Wait: wait})
+	if assert.NoError(t, err) {
+		out, _, _ := run(t, again, "echo here", "")
+		assert.Equal(t, "here\n", out)
 	}
 }
 

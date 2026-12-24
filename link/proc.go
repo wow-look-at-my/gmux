@@ -13,6 +13,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/wow-look-at-my/go-tmux/internal/sshmux"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"golang.org/x/sys/unix"
 )
@@ -26,6 +27,12 @@ type carried interface {
 	wait() int
 	close()
 }
+
+// ridden is a session on the control master of gmux.
+type ridden struct{ *sshmux.Session }
+
+func (r ridden) wait() int { return r.Wait() }
+func (r ridden) close()    { r.Close() }
 
 // proc is a running transport: a process, or a session on a connection there is already.
 type proc struct {
@@ -68,11 +75,11 @@ func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
 // startOnMaster runs a line of the host's shell in a session on a control master.
 func startOnMaster(ctx context.Context, socket, line string) (*proc, error) {
 	return wire(func(p *proc, stdin, stdout, console *os.File) error {
-		r, err := startRide(ctx, socket, line, [3]*os.File{stdin, stdout, console})
+		r, err := sshmux.Start(ctx, socket, sshmux.Command{Line: line, Files: [3]*os.File{stdin, stdout, console}})
 		if err != nil {
 			return err
 		}
-		p.ride = r
+		p.ride = ridden{r}
 		return nil
 	})
 }

@@ -141,13 +141,10 @@ type ownSocket struct {
 
 func (o *ownSocket) Close() error {
 	// The number of the file goes to no other one while the listener is open.
-	now, err := os.Lstat(o.path)
-	mine := err == nil && o.file != nil && os.SameFile(now, o.file)
-	err = o.UnixListener.Close()
-	if mine && err == nil {
+	if now, err := os.Lstat(o.path); err == nil && o.file != nil && os.SameFile(now, o.file) {
 		_ = syscall.Unlink(o.path)
 	}
-	return err
+	return o.UnixListener.Close()
 }
 
 // socketPath keeps package net from reading a path as an abstract name.

@@ -38,7 +38,7 @@ type Native struct {
 	args       []string
 	persist    time.Duration
 	Uses
-	logf     func(format string, args ...any)
+	logf func(format string, args ...any)
 
 	mu    sync.Mutex
 	conns []*shared

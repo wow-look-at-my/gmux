@@ -96,13 +96,8 @@ type Conn struct {
 	forwards *forward.Forwards
 	tunnel   *forward.Tunnel
 	logf     func(format string, args ...any)
-	// mastered is set for the connection of a control master of the user.
-	mastered bool
-
-	// mu guards the count of the uses, and the sessions that run.
-	mu       sync.Mutex
-	uses     int
-	sessions map[*Session]struct{}
+	// master is set for a connection that a control master of the user has.
+	master *overMaster
 }
 
 // maxHops ends a config whose jump hosts go in a circle.
@@ -329,11 +324,6 @@ func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 			return
 		case <-ticker.C:
 		}
-		question, quiet := c.ask()
-		if quiet {
-			c.heard.Store(int64(sinceStart()))
-			continue
-		}
 		if sinceStart()-time.Duration(c.heard.Load()) > limit {
 			c.wire.Close()
 			<-ended
@@ -342,7 +332,7 @@ func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 		select {
 		case asking <- struct{}{}:
 			go func() {
-				question()
+				_, _, _ = c.client.SendRequest("keepalive@openssh.com", true, nil)
 				<-asking
 			}()
 		default:
@@ -364,7 +354,13 @@ func (c *Conn) Live() bool {
 func (c *Conn) Done() <-chan struct{} { return c.done }
 
 // Close ends the connection and every session on it.
-func (c *Conn) Close() { c.wire.Close() }
+func (c *Conn) Close() {
+	if c.master != nil {
+		c.master.stop()
+		return
+	}
+	c.wire.Close()
+}
 
 // assemble works out a list of algorithms from what the config writes and from the names this client has. A list
 // starts with a sign when it changes the default.

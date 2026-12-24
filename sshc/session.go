@@ -23,10 +23,12 @@ var ErrFull = errors.New("the host opens no more sessions on this connection")
 
 // Session is a command that runs on a host.
 type Session struct {
-	channel ssh.Channel
-	ended   chan struct{}
-	status  int
-	once    sync.Once
+	// hang ends the session on the connection, and resize tells its terminal a size.
+	hang   func()
+	resize func(cols, rows int) error
+	ended  chan struct{}
+	status int
+	once   sync.Once
 	// closed is closed when this side ends the session. Nothing is written for it after that.
 	closed chan struct{}
 	out    sync.Mutex
@@ -41,17 +43,9 @@ type Terminal struct {
 // Start runs a line of the host's shell. The session reads stdin until it ends, and writes to stdout and stderr.
 // With no terminal it closes none of them.
 func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on *Terminal) (*Session, error) {
-	over := c.used()
-	s, err := c.start(line, stdin, stdout, stderr, on)
-	if err != nil {
-		over()
-		return nil, err
+	if c.master != nil {
+		return c.startOnMaster(line, stdin, stdout, stderr, on)
 	}
-	c.runs(s, over)
-	return s, nil
-}
-
-func (c *Conn) start(line string, stdin io.Reader, stdout, stderr io.Writer, on *Terminal) (*Session, error) {
 	channel, requests, err := c.client.OpenChannel("session", nil)
 	if err != nil {
 		var refused *ssh.OpenChannelError
@@ -60,7 +54,12 @@ func (c *Conn) start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 		}
 		return nil, err
 	}
-	s := &Session{channel: channel, ended: make(chan struct{}), closed: make(chan struct{}), status: lost}
+	s := &Session{hang: func() { channel.Close() }, ended: make(chan struct{}), closed: make(chan struct{}), status: lost}
+	s.resize = func(cols, rows int) error {
+		size := struct{ Cols, Rows, PixelsWide, PixelsHigh uint32 }{Cols: uint32(cols), Rows: uint32(rows)}
+		_, err := channel.SendRequest("window-change", false, ssh.Marshal(size))
+		return err
+	}
 	exited := make(chan struct{})
 	go func() {
 		defer close(exited)
@@ -176,7 +175,7 @@ func (s *Session) Wait() int {
 func (s *Session) Close() {
 	s.once.Do(func() {
 		close(s.closed)
-		s.channel.Close()
+		s.hang()
 	})
 }
 
@@ -198,8 +197,4 @@ func (g *gate) Write(b []byte) (int, error) {
 }
 
 // Resize tells the terminal of the command its size.
-func (s *Session) Resize(cols, rows int) error {
-	size := struct{ Cols, Rows, PixelsWide, PixelsHigh uint32 }{Cols: uint32(cols), Rows: uint32(rows)}
-	_, err := s.channel.SendRequest("window-change", false, ssh.Marshal(size))
-	return err
-}
+func (s *Session) Resize(cols, rows int) error { return s.resize(cols, rows) }

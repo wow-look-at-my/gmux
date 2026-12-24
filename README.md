@@ -190,7 +190,7 @@ gmux server kill --keep-remote            # leave the remote programs running fo
 ```
 
 - gmux has an ssh client of its own that reads your `~/.ssh/config` and follows each setting in it, as `ssh` does. One sign-in serves every connection of gmux to a host. A setting that only a newer `ssh` knows makes gmux run `ssh`, and its log says so.
-- gmux makes a connection of its own and leaves a `ControlMaster` of your config alone. `gmux host add NAME --share`, or the box in the settings of a host, runs gmux on that connection while it is open. gmux never ends it. X11 is not forwarded there.
+- gmux makes a connection of its own and leaves a `ControlMaster` of your config alone. `gmux host add NAME --share`, or the box in the settings of a host, runs gmux on that connection while it is open. gmux never ends it.
 - gmux leaves the port forwards and the tunnel of your config closed, because an `ssh` of yours can hold the same ports. `gmux host add NAME --forwards`, or the box in the settings of a host, opens them.
 - A link that goes dead is found in seconds, and gmux tries again every second. The programs keep running on the host meanwhile, and each pane comes back as it was.
 - A pane whose host is down keeps its last screen, faint. The pane says how long the host was gone. The pane also says why. gmux keeps trying to connect, whatever the failure. ssh's password, key and host-key questions show in the pane. You answer them there.
