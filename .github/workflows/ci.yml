@@ -60,8 +60,10 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
-      # The tests drive a real tmux, and the runner has none.
-      - run: brew install tmux
+      # The tests drive a real tmux and a real KDC, and the runner has neither. Only the programs of the KDC go on the PATH: the kinit of MIT does not know the store of macOS.
+      - run: |
+          brew install tmux krb5
+          echo "$(brew --prefix krb5)/sbin" >> "$GITHUB_PATH"
       # The action runs the tests itself, and its run does not pass on a Mac, so this job keeps the toolchain's own steps and runs the Go tests alone, as master does. Every test of this repository still runs here.
       - uses: wow-look-at-my/actions@secret-server#latest
       - if: env.PRIVATE_ORG_REPO_READ != ''
