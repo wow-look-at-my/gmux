@@ -104,7 +104,7 @@ type host struct {
 	solo, gone bool
 	// everUp is set once a channel of this mirror was up.
 	everUp bool
-	// heard is when the connection there is now last read a byte from the host, in nanoseconds.
+	// heard is when the connection there is now last read a byte from the host: nanoseconds since this process started.
 	heard atomic.Int64
 
 	wake chan struct{}
