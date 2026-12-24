@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/wow-look-at-my/go-containers/set"
 	"github.com/wow-look-at-my/go-tmux/internal/sshmux"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
@@ -38,8 +39,9 @@ type overMaster struct {
 	in, out *os.File
 
 	mu sync.Mutex
-	// sessions is nil once the use is over.
-	sessions map[*Session]struct{}
+	// over is set once the use is.
+	over bool
+	sessions set.Set[*Session]
 }
 
 // DialMaster gives a Conn on the connection that the master at the ControlPath of a config has. It starts no master,
@@ -53,7 +55,7 @@ func DialMaster(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, er
 	if err != nil {
 		return nil, failed(Program, "ControlPath: %w", err)
 	}
-	m := &overMaster{socket: path, wait: o.Wait, quit: make(chan struct{}), sessions: map[*Session]struct{}{}}
+	m := &overMaster{socket: path, wait: o.Wait, quit: make(chan struct{})}
 	m.stop = sync.OnceFunc(func() { close(m.quit) })
 	if err := m.begin(ctx); err != nil {
 		if errors.Is(err, sshmux.ErrGone) {
@@ -138,10 +140,10 @@ func (c *Conn) listen(limit time.Duration) {
 		m.end()
 		<-ended
 		m.mu.Lock()
-		for s := range m.sessions {
+		for s := range m.sessions.All() {
 			s.hang()
 		}
-		m.sessions = nil
+		m.over = true
 		m.mu.Unlock()
 		close(c.done)
 	}()
@@ -176,17 +178,17 @@ func (c *Conn) Mastered() bool { return c.master != nil }
 func (m *overMaster) add(s *Session) bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if m.sessions == nil {
+	if m.over {
 		return false
 	}
-	m.sessions[s] = struct{}{}
+	m.sessions.Add(s)
 	return true
 }
 
 func (m *overMaster) drop(s *Session) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	delete(m.sessions, s)
+	m.sessions.Remove(s)
 }
 
 // startOnMaster is Start on a control master.
