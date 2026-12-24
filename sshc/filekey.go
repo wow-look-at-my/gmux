@@ -5,6 +5,7 @@ package sshc
 import (
 	"cmp"
 	"context"
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"io"
@@ -106,8 +107,10 @@ func (k *fileKey) unlock() error {
 		if word == "" {
 			break
 		}
-		if k.try(text, word) == nil {
+		if err := k.try(text, word); err == nil {
 			return nil
+		} else if !errors.Is(err, x509.IncorrectPasswordError) {
+			return err
 		}
 	}
 	return fmt.Errorf("the passphrase of %s was not given", k.path)

@@ -52,6 +52,12 @@ func Fingerprints(ctx context.Context, host string) (records []Fingerprint, secu
 		if answer, err = exchange(ctx, server, query); err != nil {
 			continue
 		}
+		switch code := answer[3] & 0xf; code {
+		case 2, 4, 5:
+			// This server failed or refuses to look, and that says nothing about the name.
+			err = fmt.Errorf("the DNS server answered with error %d", code)
+			continue
+		}
 		records, secure, err := answered(answer)
 		return records, secure && trusted, err
 	}

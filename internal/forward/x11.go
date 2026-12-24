@@ -73,7 +73,12 @@ func (x *X11) authorize() error {
 		_, err = rand.Read(x.real.data)
 		return err
 	}
-	limit, err := sshconf.Seconds(x.conf.Value("forwardx11timeout"))
+	text := x.conf.Value("forwardx11timeout")
+	if strings.EqualFold(text, "none") {
+		// ssh reads this as no value, and that is its default.
+		text = "1200"
+	}
+	limit, err := sshconf.Seconds(text)
 	if err != nil {
 		return fmt.Errorf("forwardx11timeout: %w", err)
 	}

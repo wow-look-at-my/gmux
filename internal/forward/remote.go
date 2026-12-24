@@ -132,7 +132,7 @@ func (f *Forwards) inward(open wire.NewChannel) {
 
 func (f *Forwards) connect(rule Rule) (net.Conn, error) {
 	if rule.Path != "" {
-		return dialer(f.conf).DialContext(f.ctx, "unix", socketPath(rule.Path))
+		return (&net.Dialer{}).DialContext(f.ctx, "unix", socketPath(rule.Path))
 	}
 	return f.dial(rule.Host, rule.Port)
 }

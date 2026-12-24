@@ -93,12 +93,8 @@ func Rules(conf *sshconf.Config) ([]Rule, error) {
 
 // readRule reads one line as the first kind that fits it.
 func readRule(conf *sshconf.Config, entry string, kinds []Kind) (Rule, error) {
-	listen, target, two := strings.Cut(entry, " ")
-	if two {
-		listen += ":" + target
-	}
 	// The variables go in before the fields are read. A doubled % comes out as it was.
-	spec, err := conf.Expand(strings.ReplaceAll(listen, "%", "%%"), true, nil)
+	spec, err := conf.Expand(strings.ReplaceAll(entry, "%", "%%"), true, nil)
 	if err != nil {
 		return Rule{}, err
 	}

@@ -2,6 +2,7 @@ package sshhelper
 
 import (
 	"crypto/x509"
+	"encoding/pem"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/ssh"
 )
+
+var rc4Sealed = []byte{0x30, 0x10, 0x30, 0x0c, 0x06, 0x0a, 0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x0c, 0x01, 0x01, 0x04, 0x00}
 
 func TestEachSealedKeyFileOpensWithItsPassphrase(t *testing.T) {
 	run := func(name string, args ...string) {
@@ -30,7 +33,7 @@ func TestEachSealedKeyFileOpensWithItsPassphrase(t *testing.T) {
 	want := signer.PublicKey().Marshal()
 
 	files := map[string]string{}
-	for _, name := range []string{"pbkdf2-aes256", "pbkdf2-aes128-sha512", "pbkdf2-3des", "scrypt"} {
+	for _, name := range []string{"pbkdf2-aes256", "pbkdf2-aes128-sha512", "pbkdf2-3des", "scrypt", "pbe-sha1-3des", "pbe-sha1-2des"} {
 		files[name] = filepath.Join(made, name)
 	}
 	for _, cipher := range []string{"aes256-ctr", "aes128-cbc", "aes256-gcm@openssh.com", "chacha20-poly1305@openssh.com"} {
@@ -57,6 +60,10 @@ func TestEachSealedKeyFileOpensWithItsPassphrase(t *testing.T) {
 		var missing *ssh.PassphraseMissingError
 		assert.ErrorAs(t, err, &missing, name)
 	}
+	// No passphrase opens this, so nobody is asked for it.
+	block := pem.EncodeToMemory(&pem.Block{Type: "ENCRYPTED PRIVATE KEY", Bytes: rc4Sealed})
+	_, err = OpenFile(t.Context(), block, nil)
+	assert.ErrorContains(t, err, "not known here")
 	_, err = OpenFile(t.Context(), []byte("nothing"), nil)
 	assert.Error(t, err)
 }

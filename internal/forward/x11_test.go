@@ -243,6 +243,9 @@ func TestAnUntrustedDisplayTakesNoConnectionAfterItsTime(t *testing.T) {
 	require.ErrorAs(t, err, &refusal)
 	assert.Equal(t, host.Prohibited, refusal.Reason)
 	assert.Contains(t, shortLog.text(), "ForwardX11Timeout expired")
+	third, _ := peers(t)
+	usual, _ := newX11(t, third, ":7", "ForwardX11Trusted no", "ForwardX11Timeout none", "XAuthLocation "+program)
+	assert.WithinDuration(t, time.Now().Add(1201*time.Second), usual.until, patience)
 	_ = server
 }
 

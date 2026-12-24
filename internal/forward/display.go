@@ -101,7 +101,7 @@ func (d display) dial(ctx context.Context, conf *sshconf.Config) (net.Conn, erro
 		path = filepath.Join(xSockets, "X"+strconv.Itoa(d.number))
 	}
 	if path != "" {
-		return dialer(conf).DialContext(ctx, "unix", path)
+		return (&net.Dialer{}).DialContext(ctx, "unix", path)
 	}
-	return names.Dial(ctx, dialer(conf), conf.Network(), d.host, strconv.Itoa(xPort+d.number))
+	return names.Dial(ctx, &net.Dialer{}, conf.Network(), d.host, strconv.Itoa(xPort+d.number))
 }

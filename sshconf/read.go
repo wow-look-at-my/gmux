@@ -220,7 +220,14 @@ func (r *reader) set(keyword, raw string, words []string, active bool) error {
 		}
 		return fmt.Errorf("the setting %q is not known here", keyword)
 	}
-	if (k == one || k == every && !strings.HasSuffix(keyword, "forward") && keyword != "sendenv") && len(words) > 1 {
+	most := len(words)
+	switch {
+	case keyword == "localforward" || keyword == "remoteforward":
+		most = 2
+	case k == one || k == every && keyword != "sendenv":
+		most = 1
+	}
+	if len(words) > most {
 		return fmt.Errorf("%q has more than one argument", keyword)
 	}
 	if err := check(keyword, words); err != nil {
@@ -247,7 +254,8 @@ func (r *reader) set(keyword, raw string, words []string, active bool) error {
 			c.lists[keyword] = once(keyword, words)
 		}
 	case k == every:
-		if value := strings.Join(words, " "); !slices.Contains(c.lists[keyword], value) {
+		// ssh reads both words of a forward as one specification, with a colon between them.
+		if value := strings.Join(words, ":"); !slices.Contains(c.lists[keyword], value) {
 			c.lists[keyword] = append(c.lists[keyword], value)
 		}
 	}
@@ -303,7 +311,7 @@ func (r *reader) include(words []string, b block, depth int) error {
 		if !filepath.IsAbs(path) {
 			path = filepath.Join(base, path)
 		}
-		matches, err := filepath.Glob(path)
+		matches, err := glob(path)
 		if err != nil {
 			return err
 		}
@@ -314,6 +322,26 @@ func (r *reader) include(words []string, b block, depth int) error {
 		}
 	}
 	return nil
+}
+
+// glob finds the files of a pattern as glob(3) does: a star matches no dot at the start of a name. An exclamation
+// mark turns a set around. It leaves out directories, which hold no line.
+func glob(pattern string) ([]string, error) {
+	pattern = filepath.Clean(pattern)
+	found, err := filepath.Glob(strings.ReplaceAll(pattern, "[!", "[^"))
+	if err != nil {
+		return nil, err
+	}
+	parts := strings.Split(pattern, "/")
+	return slices.DeleteFunc(found, func(path string) bool {
+		for i, name := range strings.Split(path, "/") {
+			if strings.HasPrefix(name, ".") && i < len(parts) && !strings.HasPrefix(parts[i], ".") {
+				return true
+			}
+		}
+		info, err := os.Stat(path)
+		return err == nil && info.IsDir()
+	}), nil
 }
 
 // Words cuts a line as ssh cuts the arguments of a setting.

@@ -141,6 +141,21 @@ func TestEachOptionOfTheCommandLineCounts(t *testing.T) {
 	assert.True(t, c.Yes("forwardx11trusted"))
 }
 
+func TestAnIncludeTakesTheFilesThatSSHTakes(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "all"), 0o700))
+	for name, port := range map[string]string{"one": "11", ".parked": "12", "!x": "13", "apple": "14"} {
+		write(t, filepath.Join(dir, "all", name), "Host "+strings.Trim(name, ".!")+"\n  Port "+port+"\n")
+	}
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "all", "folder"), 0o700))
+	for _, pattern := range []string{"all/*", "all/.p*", "all/[!a]*", "all/[a]*", "*/one", "all/folder"} {
+		file := write(t, filepath.Join(dir, "config"), "Include "+filepath.Join(dir, pattern)+"\n")
+		for _, dest := range []string{"one", "parked", "x", "apple"} {
+			agrees(t, []string{"-F", file}, dest)
+		}
+	}
+}
+
 func TestTimesAreReadAsSSHReadsThem(t *testing.T) {
 	for text, want := range map[string]int64{"0": 0, "90": 90, "1h30m": 5400, "2W": 1209600, "1m5": 65} {
 		got, err := Seconds(text)

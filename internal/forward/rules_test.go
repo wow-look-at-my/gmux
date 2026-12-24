@@ -93,6 +93,25 @@ func TestTheForwardsOfAConfigAreTheOnesSSHReads(t *testing.T) {
 	assert.ElementsMatch(t, theirs, ours)
 }
 
+func TestAPathWithASpaceIsOnePath(t *testing.T) {
+	rules, err := Rules(resolve(t, `LocalForward "/tmp/a b.sock" /tmp/c`, `RemoteForward 9000 "/tmp/d e"`))
+	require.NoError(t, err)
+	assert.Equal(t, []Rule{
+		{Kind: Local, ListenPath: "/tmp/a b.sock", Path: "/tmp/c"}, {Kind: Remote, ListenPort: 9000, Path: "/tmp/d e"},
+	}, rules)
+	conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-L", "/tmp/a b.sock:db:80"}, "box")
+	require.NoError(t, err)
+	rules, err = Rules(conf)
+	require.NoError(t, err)
+	assert.Equal(t, []Rule{{Kind: Local, ListenPath: "/tmp/a b.sock", Host: "db", Port: 80}}, rules)
+	for _, line := range []string{"LocalForward 8080 db:80 more", "DynamicForward 1080 1081"} {
+		config := filepath.Join(t.TempDir(), "config")
+		write(t, config, line+"\n")
+		_, err := sshconf.Resolve(t.Context(), []string{"-F", config}, "box")
+		assert.Error(t, err, line)
+	}
+}
+
 func TestTheCommandLineAddsForwardsInOneWord(t *testing.T) {
 	conf, err := sshconf.Resolve(t.Context(), []string{
 		"-F", "none", "-L", "[::1]:8080:db:5432", "-L", "/tmp/%n.sock:/tmp/%%b", "-R", "9000:db:80", "-R", "9001", "-D", "*:1080",

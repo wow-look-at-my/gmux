@@ -33,6 +33,9 @@ func OpenFile(ctx context.Context, file, passphrase []byte) (any, error) {
 	}
 	switch {
 	case block.Type == "ENCRYPTED PRIVATE KEY":
+		if err := knownSeal(block.Bytes); err != nil {
+			return nil, err
+		}
 		if len(passphrase) == 0 {
 			return nil, &ssh.PassphraseMissingError{}
 		}
@@ -100,16 +103,34 @@ var aesSizes = map[string]int{
 	"2.16.840.1.101.3.4.1.2": 16, "2.16.840.1.101.3.4.1.22": 24, "2.16.840.1.101.3.4.1.42": 32,
 }
 
-func openPKCS8(sealed, passphrase []byte) (any, error) {
-	var info struct {
-		Algorithm pkix.AlgorithmIdentifier
-		Data      []byte
+type sealedKey struct {
+	Algorithm pkix.AlgorithmIdentifier
+	Data      []byte
+}
+
+// knownSeal is an error for a file that no passphrase opens here.
+func knownSeal(sealed []byte) error {
+	var info sealedKey
+	if _, err := asn1.Unmarshal(sealed, &info); err != nil {
+		return fmt.Errorf("the private key file: %w", err)
 	}
+	if how := info.Algorithm.Algorithm; !how.Equal(oidPBES2) && pkcs12Sizes[how.String()] == 0 {
+		return fmt.Errorf("a private key file sealed with %s, which is not known here", how)
+	}
+	return nil
+}
+
+func openPKCS8(sealed, passphrase []byte) (any, error) {
+	var info sealedKey
 	if _, err := asn1.Unmarshal(sealed, &info); err != nil {
 		return nil, fmt.Errorf("the private key file: %w", err)
 	}
-	if !info.Algorithm.Algorithm.Equal(oidPBES2) {
-		return nil, fmt.Errorf("a private key file sealed with %s, which is not known here", info.Algorithm.Algorithm)
+	if size := pkcs12Sizes[info.Algorithm.Algorithm.String()]; size > 0 {
+		key, iv, err := pkcs12Key(info.Algorithm, passphrase, size)
+		if err != nil {
+			return nil, err
+		}
+		return openPadded(des.NewTripleDESCipher, key, iv, info.Data)
 	}
 	var scheme struct{ KDF, Cipher pkix.AlgorithmIdentifier }
 	if _, err := asn1.Unmarshal(info.Algorithm.Parameters.FullBytes, &scheme); err != nil {
@@ -130,15 +151,19 @@ func openPKCS8(sealed, passphrase []byte) (any, error) {
 	if _, err := asn1.Unmarshal(scheme.Cipher.Parameters.FullBytes, &iv); err != nil {
 		return nil, fmt.Errorf("the private key file: %w", err)
 	}
+	return openPadded(block, key, iv, info.Data)
+}
+
+func openPadded(block func([]byte) (cipher.Block, error), key, iv, data []byte) (any, error) {
 	c, err := block(key)
 	if err != nil {
 		return nil, err
 	}
-	if len(iv) != c.BlockSize() || len(info.Data) == 0 || len(info.Data)%c.BlockSize() != 0 {
+	if len(iv) != c.BlockSize() || len(data) == 0 || len(data)%c.BlockSize() != 0 {
 		return nil, errors.New("the private key file is cut")
 	}
-	plain := make([]byte, len(info.Data))
-	cipher.NewCBCDecrypter(c, iv).CryptBlocks(plain, info.Data)
+	plain := make([]byte, len(data))
+	cipher.NewCBCDecrypter(c, iv).CryptBlocks(plain, data)
 	pad := int(plain[len(plain)-1])
 	if pad == 0 || pad > c.BlockSize() || !bytes.Equal(plain[len(plain)-pad:], bytes.Repeat([]byte{byte(pad)}, pad)) {
 		return nil, x509.IncorrectPasswordError

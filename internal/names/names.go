@@ -37,6 +37,9 @@ const (
 	noSuchRecord      = -65554
 	noSuchName        = -65538
 	noAuth            = -65555
+	// takeWait is how long the service has to take a question, which it does at once. answerWait bounds the answer.
+	takeWait   = 2 * time.Second
+	answerWait = 30 * time.Second
 	// secondFamily is how long the other kind of address may come after the first one.
 	secondFamily = 50 * time.Millisecond
 	// nextAddress is how long one address of a host has before the next is tried beside it.
@@ -50,12 +53,19 @@ var errNoResponder = errors.New("no mDNSResponder")
 
 // Dial connects to a host by its name.
 func Dial(ctx context.Context, dialer *net.Dialer, network, host, port string) (net.Conn, error) {
-	if _, err := netip.ParseAddr(host); err == nil {
-		return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
+	if address, ok := literal(host); ok {
+		return dialer.DialContext(ctx, network, net.JoinHostPort(address.String(), port))
 	}
 	found, err := asked(ctx, network, host)
 	if errors.Is(err, errNoResponder) {
-		return dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
+		conn, failure := dialer.DialContext(ctx, network, net.JoinHostPort(host, port))
+		var unknown *net.DNSError
+		if !errors.As(failure, &unknown) {
+			return conn, failure
+		}
+		if found, err = system(ctx, network, host); err != nil {
+			return nil, failure
+		}
 	}
 	if err != nil {
 		return nil, err
@@ -138,6 +148,7 @@ func asked(ctx context.Context, network, host string) (Host, error) {
 	binary.BigEndian.PutUint32(request, responderVersion)
 	binary.BigEndian.PutUint32(request[4:], uint32(len(body)))
 	binary.BigEndian.PutUint32(request[12:], addressRequest)
+	_ = conn.SetDeadline(time.Now().Add(takeWait))
 	if _, err := conn.Write(append(request, body...)); err != nil {
 		return Host{}, errNoResponder
 	}
@@ -145,6 +156,7 @@ func asked(ctx context.Context, network, host string) (Host, error) {
 	if err := binary.Read(conn, binary.BigEndian, &code); err != nil || code != 0 && code != noAuth {
 		return Host{}, errNoResponder
 	}
+	_ = conn.SetDeadline(time.Now().Add(answerWait))
 
 	var found Host
 	for waiting > 0 {
@@ -155,6 +167,9 @@ func asked(ctx context.Context, network, host string) (Host, error) {
 			}
 			if ctx.Err() != nil {
 				return Host{}, ctx.Err()
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) {
+				return Host{}, fmt.Errorf("could not resolve hostname %s: no answer in %s", host, answerWait)
 			}
 			return Host{}, errNoResponder
 		}

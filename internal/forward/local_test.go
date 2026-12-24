@@ -195,6 +195,26 @@ func TestTheMaskAndTheUnlinkOfASocketAreTheConfigs(t *testing.T) {
 	assert.ErrorContains(t, err, "not a mask")
 }
 
+func TestASocketThatAnotherForwardTookOverStays(t *testing.T) {
+	server := sshtest.Start(t)
+	dir := shortDir(t)
+	here := filepath.Join(dir, "here")
+	line := fmt.Sprintf("LocalForward %s localhost:%d", here, echoPort(t))
+	first, _ := opened(t, server, line)
+	second, _ := opened(t, server, line, "StreamLocalBindUnlink yes")
+	first.Close()
+	assert.Equal(t, "heard on", tell(t, reach(t, "unix", here), "on"))
+	second.Close()
+	assert.NoFileExists(t, here)
+
+	// What is in the way is not a file, and ssh takes only files away.
+	folder := filepath.Join(dir, "folder")
+	require.NoError(t, os.Mkdir(folder, 0o700))
+	_, log := opened(t, server, fmt.Sprintf("LocalForward %s localhost:80", folder), "StreamLocalBindUnlink yes")
+	assert.DirExists(t, folder)
+	assert.Contains(t, log.text(), "unlink "+folder)
+}
+
 func TestALocalSocksPortReachesWhatTheRequestNames(t *testing.T) {
 	server := sshtest.Start(t)
 	port, target := freePort(t), echoPort(t)

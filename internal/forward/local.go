@@ -107,8 +107,8 @@ func (f *Forwards) listenSocket(rule Rule) ([]net.Listener, error) {
 	}
 	mode := 0o777 &^ uint32(mask)
 	if f.conf.Yes("streamlocalbindunlink") {
-		if err := os.Remove(rule.ListenPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
-			f.logf("%v", err)
+		if err := syscall.Unlink(rule.ListenPath); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			f.logf("unlink %s: %v", rule.ListenPath, err)
 		}
 	}
 	// The umask is of the whole process. Linux makes the file with the mode the socket has before it gets its name.
@@ -119,11 +119,35 @@ func (f *Forwards) listenSocket(rule Rule) ([]net.Listener, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.Chmod(rule.ListenPath, fs.FileMode(mode)); err != nil {
-		listener.Close()
+	own := &ownSocket{UnixListener: listener.(*net.UnixListener), path: rule.ListenPath}
+	own.SetUnlinkOnClose(false)
+	err = os.Chmod(rule.ListenPath, fs.FileMode(mode))
+	if err == nil {
+		own.file, err = os.Lstat(rule.ListenPath)
+	}
+	if err != nil {
+		own.Close()
 		return nil, err
 	}
-	return []net.Listener{listener}, nil
+	return []net.Listener{own}, nil
+}
+
+// ownSocket is a listener that takes its file away when it closes. Another forward can have put its own there since.
+type ownSocket struct {
+	*net.UnixListener
+	path string
+	file fs.FileInfo
+}
+
+func (o *ownSocket) Close() error {
+	// The number of the file goes to no other one while the listener is open.
+	now, err := os.Lstat(o.path)
+	mine := err == nil && o.file != nil && os.SameFile(now, o.file)
+	err = o.UnixListener.Close()
+	if mine && err == nil {
+		_ = syscall.Unlink(o.path)
+	}
+	return err
 }
 
 // socketPath keeps package net from reading a path as an abstract name.

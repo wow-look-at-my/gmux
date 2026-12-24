@@ -18,7 +18,7 @@ type Host struct {
 
 // Lookup finds a host. network is tcp, tcp4 or tcp6, and says which kind of address counts.
 func Lookup(ctx context.Context, network, host string) (Host, error) {
-	if address, err := netip.ParseAddr(host); err == nil {
+	if address, ok := literal(host); ok {
 		return Host{Addresses: []netip.Addr{address}, Canonical: host}, nil
 	}
 	found, err := asked(ctx, network, host)
@@ -27,6 +27,9 @@ func Lookup(ctx context.Context, network, host string) (Host, error) {
 	}
 	kind := "ip" + strings.TrimPrefix(network, "tcp")
 	if found.Addresses, err = net.DefaultResolver.LookupNetIP(ctx, kind, host); err != nil {
+		if found, failure := system(ctx, network, host); failure == nil {
+			return found, nil
+		}
 		return Host{}, err
 	}
 	for i, address := range found.Addresses {
