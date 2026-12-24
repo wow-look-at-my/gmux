@@ -43,7 +43,8 @@ func TestNoPackageRunsAProgramThatDescribesProcesses(t *testing.T) {
 
 func TestProcArgsReadsTheArgumentsAndNotTheEnvironment(t *testing.T) {
 	raw := func(count uint32, text string) []byte {
-		return append(binary.LittleEndian.AppendUint32(nil, count), text...) }
+		return append(binary.LittleEndian.AppendUint32(nil, count), text...)
+	}
 	assert.Equal(t, []string{"-zsh"}, procArgs(raw(1, "/bin/zsh\x00\x00\x00\x00-zsh\x00HOME=/Users/me\x00")))
 	assert.Equal(t, []string{"ssh", "", "my box"}, procArgs(raw(3, "/usr/bin/ssh\x00\x00ssh\x00\x00my box\x00TERM=x\x00")),
 		"an empty argument and one with a blank stay as they are")

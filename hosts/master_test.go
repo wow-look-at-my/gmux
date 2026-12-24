@@ -236,7 +236,7 @@ func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins(), "each link signed in on its own")
 }
 
-// Each start of a program slows a machine that inspects them. A host that is connected costs none.
+// A host that is connected costs no start of a program.
 func TestAConnectedHostStartsNoMoreSSH(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])

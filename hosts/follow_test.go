@@ -89,11 +89,10 @@ func TestALookNobodyAskedForUsesNoKeyThatWaitsForATouch(t *testing.T) {
 	}
 	assert.Contains(t, look, "PubkeyAcceptedKeyTypes=-sk-*", "the first look left no key out")
 
-	// A look.
+	all := calls()
 	_, err = manager.Sessions("t")
 	require.NoError(t, err)
-	all := calls()
-	assert.NotContains(t, all[len(all)-1], "PubkeyAcceptedKeyTypes")
+	assert.Equal(t, all, calls(), "a look at a connected host started an ssh")
 	for _, call := range all {
 		if !strings.Contains(call, "BatchMode=yes") {
 			assert.NotContains(t, call, "PubkeyAcceptedKeyTypes", "a link left a key out")
