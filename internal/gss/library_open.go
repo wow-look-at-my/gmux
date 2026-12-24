@@ -1,6 +1,5 @@
-//go:build !cosmo.darwinlibrary
 
-// library_other.go holds openLibrary.
+// library_open.go holds openLibrary.
 
 package gss
 
