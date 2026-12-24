@@ -328,6 +328,15 @@ func TestAnotherTmuxServerOnAHostHasNoneOfTheViewsTheUserClosed(t *testing.T) {
 		again, err := manager.Follow(m, "t")
 		require.NoError(t, err)
 		require.Empty(t, again)
+		// A view that was in no session yet waits for its host, so the view that stays is in its session first.
+		require.Eventually(t, func() bool {
+			for _, s := range made {
+				if info, alive := m.Info(s); alive && info.Target == "work" {
+					return len(m.View(s).Panes) == 2
+				}
+			}
+			return false
+		}, wait, tick, "the view of work never showed its two panes")
 
 		// The host starts again. Its new tmux server has a session of the name the user closed a view of.
 		srv.Must("kill-server")
