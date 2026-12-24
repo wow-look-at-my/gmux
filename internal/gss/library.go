@@ -147,7 +147,7 @@ func (n *native) releaseName() {
 	}
 }
 
-// acquire takes the tickets of GSSAPIClientIdentity. With none, the library takes those of the default.
+// acquire takes the tickets of the user that the config names. The library picks the tickets for a config that names nobody.
 func (n *native) acquire() error {
 	if n.client == "" || n.w.credential != 0 {
 		return nil
