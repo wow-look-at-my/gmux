@@ -2,6 +2,7 @@ package sshc
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/internal/gss"
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"
@@ -241,8 +243,15 @@ func TestTicketsOnlyAnotherLibraryReadsAreLeftToTheProgram(t *testing.T) {
 		_, err := s.next(&ssh.ClientAuthContext{AllowedMethods: allowed})
 		return err
 	}
-	kindIs(t, next("exit 0", "gssapi-with-mic", "password"), Program)
-	kindIs(t, next("exit 0", "gssapi-with-mic"), Program)
+	if _, err := gss.New(gss.Options{}); errors.Is(err, gss.ErrUnsupportedCache) {
+		kindIs(t, next("exit 0", "gssapi-with-mic", "password"), Program)
+		kindIs(t, next("exit 0", "gssapi-with-mic"), Program)
+	} else {
+		// The library of macOS reads the store, which has no ticket for this host.
+		require.NoError(t, err)
+		assert.NoError(t, next("exit 0", "gssapi-with-mic", "password"))
+		kindIs(t, next("exit 0", "gssapi-with-mic"), Auth)
+	}
 	assert.NoError(t, next("exit 1", "gssapi-with-mic", "password"), "a user with no ticket types a password")
 	assert.NoError(t, next("exit 0", "password"), "the host takes no ticket")
 }
