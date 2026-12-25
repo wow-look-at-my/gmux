@@ -58,13 +58,16 @@ func (l *lender) bridge(asked ssh.NewChannel) {
 		_, _ = io.Copy(far, near)
 		_ = far.CloseWrite()
 	}()
-	var back sync.WaitGroup
-	back.Go(func() {
-		_, _ = io.Copy(near, far)
-		_ = near.CloseWrite()
-	})
-	back.Go(func() { _, _ = io.Copy(near.Stderr(), far.Stderr()) })
+	var output, back sync.WaitGroup
+	output.Go(func() { _, _ = io.Copy(near, far) })
+	output.Go(func() { _, _ = io.Copy(near.Stderr(), far.Stderr()) })
 	back.Go(func() { pass(answers, near) })
+	if asked.ChannelType() == "session" {
+		// An ssh takes no status after the end of the output, so the status goes first.
+		back.Wait()
+	}
+	output.Wait()
+	_ = near.CloseWrite()
 	back.Wait()
 }
 

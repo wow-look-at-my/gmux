@@ -75,6 +75,9 @@ func TestEachSSHOfTheUserRunsOnAConnectionThatIsLent(t *testing.T) {
 	assert.Equal(t, 5, status.ExitCode())
 	assert.Equal(t, "why\n", said.String())
 	assert.True(t, string(out) == long, "%d bytes of %d", len(out), len(long))
+	// The status comes long after the end of the output.
+	require.ErrorAs(t, ssh("-O", "proxy", "t", "exec >/dev/null 2>&1; sleep 0.3; exit 6").Run(), &status)
+	assert.Equal(t, 6, status.ExitCode())
 	// An older ssh does not know the word.
 	if out, err = ssh("-O", "conninfo", "t").CombinedOutput(); !strings.Contains(string(out), "Invalid multiplex command") {
 		require.NoError(t, err, string(out))
