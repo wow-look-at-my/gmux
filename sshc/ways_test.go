@@ -2,7 +2,6 @@ package sshc
 
 import (
 	"bytes"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -230,29 +229,31 @@ func TestThePortsOfTheConfigOpenOnlyWhereTheyAreAskedFor(t *testing.T) {
 	}, wait, 10*time.Millisecond, "the port outlives its connection")
 }
 
-func TestTicketsOnlyAnotherLibraryReadsAreLeftToTheProgram(t *testing.T) {
-	conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", "GSSAPIAuthentication=yes"}, "t")
-	require.NoError(t, err)
-	t.Setenv("KRB5CCNAME", "API:")
-	next := func(klist string, allowed ...string) error {
+func TestAUserWithAKerberosTicketGoesToTheProgram(t *testing.T) {
+	try := func(klist, setting string) *signIn {
+		conf, err := sshconf.Resolve(t.Context(), []string{"-F", "none", "-o", setting}, "t")
+		require.NoError(t, err)
 		dir := filepath.Dir(script(t, klist))
 		require.NoError(t, os.Rename(filepath.Join(dir, "file"), filepath.Join(dir, "klist")))
 		t.Setenv("PATH", dir)
-		s := &signIn{ctx: t.Context(), conf: conf, o: Options{Console: &typed{}, Logf: t.Logf}}
-		_, err := s.next(&ssh.ClientAuthContext{AllowedMethods: allowed})
+		return &signIn{ctx: t.Context(), conf: conf, o: Options{Console: &typed{}, Logf: t.Logf}}
+	}
+	next := func(klist, setting string, allowed ...string) error {
+		_, err := try(klist, setting).next(&ssh.ClientAuthContext{AllowedMethods: allowed})
 		return err
 	}
-	if _, err := gss.New(gss.Options{}); errors.Is(err, gss.ErrUnsupportedCache) {
-		kindIs(t, next("exit 0", "gssapi-with-mic", "password"), Program)
-		kindIs(t, next("exit 0", "gssapi-with-mic"), Program)
-	} else {
-		// The library of macOS reads the store, which has no ticket for this host.
-		require.NoError(t, err)
-		assert.NoError(t, next("exit 0", "gssapi-with-mic", "password"))
-		kindIs(t, next("exit 0", "gssapi-with-mic"), Auth)
-	}
-	assert.NoError(t, next("exit 1", "gssapi-with-mic", "password"), "a user with no ticket types a password")
-	assert.NoError(t, next("exit 0", "password"), "the host takes no ticket")
+	const asked = "GSSAPIAuthentication=yes"
+	kindIs(t, next("exit 0", asked, "gssapi-with-mic", "password"), Program)
+	kindIs(t, next("exit 0", asked, "gssapi-with-mic"), Program)
+	assert.NoError(t, next("exit 0", asked, "gssapi-with-mic", "publickey", "password"), "a key of the user goes first")
+	assert.NoError(t, next("exit 1", asked, "gssapi-with-mic", "password"), "a user with no ticket types a password")
+	assert.NoError(t, next("exit 0", asked, "password"), "the host takes no ticket")
+	assert.NoError(t, next("exit 0", "GSSAPIAuthentication=no", "gssapi-with-mic", "password"), "the config does not ask for it")
+
+	_, err := try("exit 0", "GSSAPIKeyExchange=yes").config()
+	kindIs(t, err, Program)
+	_, err = try("exit 1", "GSSAPIKeyExchange=yes").config()
+	assert.NoError(t, err)
 }
 
 func TestAHostWithAGraphicalSessionGetsADisplay(t *testing.T) {

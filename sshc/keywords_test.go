@@ -19,7 +19,7 @@ var elsewhere = map[string]string{
 	"gmux shares its own connections, not the user's":                  "controlmaster controlpersist",
 	"ssh-keysign reads it itself":                                      "enablesshkeysign",
 	"the reader is done with it":                                       "ignoreunknown refuseconnection",
-	"a connection keeps its keys when a ticket changes":                "gssapirenewalforcesrekey",
+	"only the ssh program uses a Kerberos ticket":                      "gssapiclientidentity gssapidelegatecredentials gssapikexalgorithms gssapirenewalforcesrekey gssapiserveridentity gssapitrustdns",
 }
 
 // A new setting of ssh goes to a use or to the list above. This fails for one that goes to neither.

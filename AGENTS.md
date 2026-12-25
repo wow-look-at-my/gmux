@@ -35,7 +35,7 @@ It tidies, vets, runs the Go tests with coverage, builds `build/gmux` and runs `
 - `terminfo/` — a pane's `TERM` and the richer copy of its entry that local programs read through `TERMINFO`.
 - `cli/` — cobra commands, one self-registering command per file. A command is `gmux <group> <verb>`. A file is named `<group>_<verb>.go`.
 - `internal/hostfile/` — `known_hosts` files, and the fingerprint and the picture of a key. `internal/krl/` — lists of revoked keys. `internal/names/` — the addresses of a host, and its key fingerprints in the DNS.
-- `internal/forward/` — the ports, X11 and the tunnel of an ssh config. `internal/sshhelper/` — security keys, PKCS#11 tokens and `ssh-keysign`. `internal/gss/` — Kerberos.
+- `internal/forward/` — the ports, X11 and the tunnel of an ssh config. `internal/sshhelper/` — security keys, PKCS#11 tokens and `ssh-keysign`.
 - `internal/sshmux/` — sessions on a control master of OpenSSH, over its socket.
 - `internal/ttytest/` — a pty as a client's terminal, read back through `vt`, for tests.
 - `internal/tmuxtest/`, `internal/sshtest/` — a tmux server on a private socket, and a loopback sshd, for tests.
