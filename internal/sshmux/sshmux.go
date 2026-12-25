@@ -17,8 +17,8 @@ import (
 	"syscall"
 )
 
-// The messages of the protocol. No session here uses the proxy mode. A master of OpenSSH ends, with every session on it, when a
-// client of that mode leaves while the host has not opened one of its channels.
+// The messages of the protocol. No session here uses the proxy mode. A master of OpenSSH ends, with every session on it. This
+// happens when a client of that mode leaves while the host has not opened one of its channels.
 const (
 	hello       = 0x00000001
 	newSession  = 0x10000002

@@ -162,6 +162,8 @@ func TestAConnectionThatIsLentStaysForTheSSHOnIt(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, cmd.Start())
 	require.Eventually(t, func() bool {
+		n.mu.Lock()
+		defer n.mu.Unlock()
 		up := n.live()
 		return len(up) == 1 && up[0].Lent() == 1
 	}, 10*time.Second, time.Millisecond)
