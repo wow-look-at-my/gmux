@@ -39,6 +39,9 @@ func TestAHostWithItsPortsHasAConnectionOfItsOwn(t *testing.T) {
 	shared := Host{Name: "db", Share: true}
 	assert.NotEqual(t, plain.masterKey(), shared.masterKey())
 	assert.Equal(t, "ssh db on your own connection", reachedBy(shared))
+	lent := Host{Name: "db", Lend: true}
+	assert.NotEqual(t, plain.masterKey(), lent.masterKey())
+	assert.Equal(t, "ssh db, lent to your ssh", reachedBy(lent))
 }
 
 func TestABrokenRegistryIsAnError(t *testing.T) {

@@ -33,6 +33,8 @@ type hostForm struct {
 	ports bool
 	// share is set for a host that gmux reaches on the connection of an ssh of the user.
 	share bool
+	// lend is set for a host whose connection each ssh of the user runs on.
+	lend bool
 	// failed is why the last save did not go through.
 	failed string
 }
@@ -46,7 +48,7 @@ func (c *Client) openHostForm(name string) {
 	if entry, ok := c.hosts.Entry(name); ok {
 		h = entry
 	}
-	f := &hostForm{editing: name, fields: map[string]*formField{}, local: h.Kind == "local", gmux: h.Gmux, ports: h.Forwards, share: h.Share}
+	f := &hostForm{editing: name, fields: map[string]*formField{}, local: h.Kind == "local", gmux: h.Gmux, ports: h.Forwards, share: h.Share, lend: h.Lend}
 	values := map[string]string{
 		"name": h.Name, "dest": h.Dest, "via": strings.Join(h.Via, " "), "tmux": strings.Join(h.Tmux, " "),
 		"session": h.Session, "ssh": strings.Join(h.SSH, " "),
@@ -80,6 +82,7 @@ func (c *Client) formProps(props tml.Props) {
 	props["formGmux"] = sema.BoolValue(f.gmux)
 	props["formPorts"] = sema.BoolValue(f.ports)
 	props["formShare"] = sema.BoolValue(f.share)
+	props["formLend"] = sema.BoolValue(f.lend)
 }
 
 // formChanged takes an edit of one of the form's fields.
@@ -110,6 +113,8 @@ func (c *Client) formActivated(p *tml.Program, event tml.Event) {
 			f.ports = !f.ports
 		case "form-share":
 			f.share = !f.share
+		case "form-lend":
+			f.lend = !f.lend
 		}
 	}
 }
@@ -120,7 +125,7 @@ func (c *Client) saveHost(p *tml.Program) {
 	f := c.form
 	text := func(key string) string { return strings.TrimSpace(f.fields[key].value) }
 	h := hosts.Host{
-		Name: text("name"), Dest: text("dest"), Session: text("session"), Gmux: f.gmux, Forwards: f.ports, Share: f.share,
+		Name: text("name"), Dest: text("dest"), Session: text("session"), Gmux: f.gmux, Forwards: f.ports, Share: f.share, Lend: f.lend,
 		Tmux: words(text("tmux")), SSH: words(text("ssh")),
 	}
 	via := words(text("via"))

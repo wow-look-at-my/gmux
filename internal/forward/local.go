@@ -21,14 +21,14 @@ import (
 )
 
 // listen starts one local forward.
-func (f *Forwards) listen(rule Rule) error {
+func (f *Forwards) listen(rule Rule) (Rule, error) {
 	open := f.listenPort
 	if rule.ListenPath != "" {
 		open = f.listenSocket
 	}
 	listeners, err := open(rule)
 	if err != nil {
-		return failed("local", rule, err)
+		return rule, failed("local", rule, err)
 	}
 	for _, listener := range listeners {
 		context.AfterFunc(f.ctx, func() { listener.Close() })
@@ -36,8 +36,9 @@ func (f *Forwards) listen(rule Rule) error {
 	}
 	f.mu.Lock()
 	f.bound = append(f.bound, rule)
+	f.listeners[rule] = listeners
 	f.mu.Unlock()
-	return nil
+	return rule, nil
 }
 
 // addresses are what a local forward listens on. ssh takes localhost as no address, for each family.
@@ -162,7 +163,7 @@ func (f *Forwards) accept(listener net.Listener, rule Rule) {
 		switch {
 		case err == nil:
 			f.work.Go(func() { f.outward(conn, rule) })
-		case f.ctx.Err() != nil:
+		case f.ctx.Err() != nil, errors.Is(err, net.ErrClosed):
 			return
 		default:
 			f.logf("%v", err)

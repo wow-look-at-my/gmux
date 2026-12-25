@@ -46,6 +46,23 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 	if c.master != nil {
 		return c.startOnMaster(line, stdin, stdout, stderr, on)
 	}
+	set, err := environment(c.conf)
+	if err != nil {
+		return nil, err
+	}
+	return c.start(wanted{"exec", line, on, true, true, set}, stdin, stdout, stderr)
+}
+
+// wanted is what a session asks the host for.
+type wanted struct {
+	// kind is exec, shell or subsystem, and line what it runs.
+	kind, line string
+	on         *Terminal
+	agent, x11 bool
+	variables  []string
+}
+
+func (c *Conn) start(want wanted, stdin io.Reader, stdout, stderr io.Writer) (*Session, error) {
 	channel, requests, err := c.client.OpenChannel("session", nil)
 	if err != nil {
 		var refused *ssh.OpenChannelError
@@ -75,12 +92,12 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 			}
 		}
 	}()
-	if err := c.prepare(channel, line, on); err != nil {
+	if err := c.prepare(channel, want); err != nil {
 		channel.Close()
 		return nil, err
 	}
 	go func() {
-		if every := pace(c.conf); on != nil && every > 0 && c.client.Ping(nil) == nil {
+		if every := pace(c.conf); want.on != nil && every > 0 && c.client.Ping(nil) == nil {
 			paced(channel, stdin, every, func() error { return c.client.Ping([]byte("PING!")) })
 		} else {
 			_, _ = io.Copy(channel, stdin)
@@ -103,13 +120,13 @@ func (c *Conn) Start(line string, stdin io.Reader, stdout, stderr io.Writer, on 
 	return s, nil
 }
 
-func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
-	if c.agent != "" {
+func (c *Conn) prepare(channel ssh.Channel, want wanted) error {
+	if c.agent != "" && want.agent {
 		if _, err := channel.SendRequest(c.client.AgentForwardRequest(), false, nil); err != nil {
 			return err
 		}
 	}
-	if c.x11 != nil {
+	if c.x11 != nil && want.x11 {
 		err := c.x11.Request(channel)
 		if errors.Is(err, forward.ErrRefused) {
 			c.logf("%s: %v", c.conf.Name, err)
@@ -117,7 +134,7 @@ func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 			return err
 		}
 	}
-	if on != nil {
+	if on := want.on; on != nil {
 		request := struct {
 			Name                   string
 			Cols, Rows             uint32
@@ -128,17 +145,17 @@ func (c *Conn) prepare(channel ssh.Channel, line string, on *Terminal) error {
 			return errors.Join(errors.New("the host gives no terminal"), err)
 		}
 	}
-	variables, err := environment(c.conf)
-	if err != nil {
-		return err
-	}
-	for _, entry := range variables {
+	for _, entry := range want.variables {
 		name, value, _ := strings.Cut(entry, "=")
 		if _, err := channel.SendRequest("env", false, ssh.Marshal(struct{ Name, Value string }{name, value})); err != nil {
 			return err
 		}
 	}
-	ok, err := channel.SendRequest("exec", true, ssh.Marshal(struct{ Line string }{line}))
+	var line []byte
+	if want.kind != "shell" {
+		line = ssh.Marshal(struct{ Line string }{want.line})
+	}
+	ok, err := channel.SendRequest(want.kind, true, line)
 	if err == nil && !ok {
 		err = errors.New("the host does not run the command")
 	}

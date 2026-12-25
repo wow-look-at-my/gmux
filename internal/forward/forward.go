@@ -57,34 +57,29 @@ type Forwards struct {
 	// mu guards bound. A remote forward holds it while the host is asked, so its first connection finds it.
 	mu    sync.Mutex
 	bound []Rule
+	// listeners are those of each local forward.
+	listeners map[Rule][]net.Listener
+	// kinds are the channels of the host that an answer waits for.
+	kinds map[string]bool
 }
 
 // Open starts the forwards on a connection. A forward that fails is an error only with ExitOnForwardFailure.
 // Otherwise a forward that fails is a line of the log, as in ssh. Close ends the listeners and takes the remote ones
 // back. A connection takes one Open.
 func Open(client *ssh.Client, conf *sshconf.Config, rules []Rule, o Options) (*Forwards, error) {
-	f := &Forwards{logf: o.logf, client: client, conf: conf, quit: make(chan struct{})}
+	f := &Forwards{logf: o.logf, client: client, conf: conf, quit: make(chan struct{}), listeners: map[Rule][]net.Listener{}, kinds: map[string]bool{}}
 	f.ctx, f.end = context.WithCancel(context.Background())
-	if len(rules) == 0 {
-		return f, nil
-	}
 	var err error
 	if f.permits, f.everywhere, err = permits(conf); err != nil {
 		f.end()
 		return nil, err
 	}
-	// This type is taken for local forwards too: its end is how they learn that the connection is over.
-	types := []string{"forwarded-tcpip"}
-	if slices.ContainsFunc(rules, func(r Rule) bool { return r.remote() && r.ListenPath != "" }) {
-		types = append(types, "forwarded-streamlocal@openssh.com")
+	if len(rules) == 0 {
+		return f, nil
 	}
-	for _, kind := range types {
-		opens := client.HandleChannelOpen(kind)
-		if opens == nil {
-			f.Close()
-			return nil, errors.New("the connection has its forwards already")
-		}
-		f.work.Go(func() { f.answer(opens) })
+	if err := f.hear(rules...); err != nil {
+		f.Close()
+		return nil, err
 	}
 	var failures []error
 	for _, remote := range []bool{false, true} {
@@ -96,7 +91,7 @@ func Open(client *ssh.Client, conf *sshconf.Config, rules []Rule, o Options) (*F
 			if remote {
 				start = f.ask
 			}
-			if err := start(rule); err != nil {
+			if _, err := start(rule); err != nil {
 				failures = append(failures, err)
 			}
 		}

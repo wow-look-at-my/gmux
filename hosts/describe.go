@@ -100,6 +100,9 @@ func reachedBy(cfg Host) string {
 		if cfg.Forwards {
 			way += " with its ports"
 		}
+		if cfg.Lend {
+			way += ", lent to your ssh"
+		}
 		return way
 	}
 }
