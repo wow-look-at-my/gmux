@@ -73,7 +73,8 @@ func TestEachSSHOfTheUserRunsOnAConnectionThatIsLent(t *testing.T) {
 	out, err = cmd.Output()
 	require.ErrorAs(t, err, &status)
 	assert.Equal(t, 5, status.ExitCode())
-	assert.Equal(t, "why\n", said.String())
+	// The ssh of a Mac says first that its socket takes no option of TCP.
+	assert.True(t, strings.HasSuffix(said.String(), "why\n"), said.String())
 	assert.True(t, string(out) == long, "%d bytes of %d", len(out), len(long))
 	// The status comes long after the end of the output.
 	require.ErrorAs(t, ssh("-O", "proxy", "t", "exec >/dev/null 2>&1; sleep 0.3; exit 6").Run(), &status)
