@@ -275,7 +275,8 @@ func gmuxAnswered(out string) bool { return slices.Contains(strings.Split(out, "
 func (m *Manager) tmuxSaid(name string, answered bool, failed *link.OnceError) {
 	why := ""
 	if !answered {
-		why = failed.Message
+		// A shell line puts the name of the program before its words.
+		why = strings.TrimPrefix(failed.Message, "tmux: ")
 	}
 	m.follow.mu.Lock()
 	news := m.follow.silent[name] != why
