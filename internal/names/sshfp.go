@@ -15,6 +15,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // Fingerprint is one SSHFP record.
@@ -24,11 +26,7 @@ type Fingerprint struct {
 }
 
 const (
-	typeOPT   = 41
-	typeSSHFP = 44
-	classIN   = 1
-	// dnssecOK asks the server to say whether it checked the answer.
-	dnssecOK = 0x8000
+	typeSSHFP = dnsmessage.Type(44)
 	// udpSize is the longest answer over udp.
 	udpSize = 4096
 	// dnsTry bounds one question to one server.
@@ -89,23 +87,26 @@ func servers() (out []string, trusted bool) {
 }
 
 func question(host string) ([]byte, error) {
-	query := make([]byte, 12, 64)
-	if _, err := rand.Read(query[:2]); err != nil {
+	name, err := dnsmessage.NewName(strings.TrimSuffix(host, ".") + ".")
+	if err != nil {
+		return nil, fmt.Errorf("%q is no name of the DNS: %w", host, err)
+	}
+	var id [2]byte
+	if _, err := rand.Read(id[:]); err != nil {
 		return nil, err
 	}
-	// The question wants recursion, and holds itself and the record that carries dnssecOK.
-	query[2], query[5], query[11] = 1, 1, 1
-	for _, label := range strings.Split(strings.TrimSuffix(host, "."), ".") {
-		if label == "" || len(label) > 63 {
-			return nil, fmt.Errorf("%q is no name of the DNS", host)
-		}
-		query = append(append(query, byte(len(label))), label...)
+	var extra dnsmessage.ResourceHeader
+	if err := extra.SetEDNS0(udpSize, dnsmessage.RCodeSuccess, true); err != nil {
+		return nil, err
 	}
-	query = append(query, 0, 0, typeSSHFP, 0, classIN)
-	query = append(query, 0, 0, typeOPT)
-	query = binary.BigEndian.AppendUint16(query, udpSize)
-	query = binary.BigEndian.AppendUint32(query, dnssecOK)
-	return append(query, 0, 0), nil
+	b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: binary.BigEndian.Uint16(id[:]), RecursionDesired: true})
+	if err := errors.Join(
+		b.StartQuestions(), b.Question(dnsmessage.Question{Name: name, Type: typeSSHFP, Class: dnsmessage.ClassINET}),
+		b.StartAdditionals(), b.OPTResource(extra, dnsmessage.OPTResource{}),
+	); err != nil {
+		return nil, fmt.Errorf("%q is no name of the DNS: %w", host, err)
+	}
+	return b.Finish()
 }
 
 func exchange(ctx context.Context, server string, query []byte) ([]byte, error) {
@@ -167,53 +168,32 @@ func ask(conn net.Conn, network string, query []byte) ([]byte, error) {
 	}
 }
 
-// answered reads the records out of an answer. The third byte of flags has the mark of an answer that was checked.
-func answered(answer []byte) ([]Fingerprint, bool, error) {
-	if code := answer[3] & 0xf; code != 0 {
-		return nil, false, fmt.Errorf("the DNS server answered with error %d", code)
+// answered reads the records out of an answer. secure is set in one that the server checked.
+func answered(answer []byte) (out []Fingerprint, secure bool, err error) {
+	var p dnsmessage.Parser
+	head, err := p.Start(answer)
+	if err == nil && head.RCode != dnsmessage.RCodeSuccess {
+		return nil, false, fmt.Errorf("the DNS server answered with error %d", head.RCode)
 	}
-	rest := answer[12:]
-	bad := errors.New("the answer of the DNS server is cut")
-	skip := func() bool {
-		for len(rest) > 0 {
-			size := int(rest[0])
-			switch {
-			case size == 0:
-				rest = rest[1:]
-				return true
-			case size >= 0xc0:
-				if len(rest) < 2 {
-					return false
-				}
-				rest = rest[2:]
-				return true
-			case len(rest) < 1+size:
-				return false
-			}
-			rest = rest[1+size:]
-		}
-		return false
+	if err == nil {
+		err = p.SkipAllQuestions()
 	}
-	for range binary.BigEndian.Uint16(answer[4:]) {
-		if !skip() || len(rest) < 4 {
-			return nil, false, bad
+	for err == nil {
+		var record dnsmessage.ResourceHeader
+		if record, err = p.AnswerHeader(); err != nil {
+			break
 		}
-		rest = rest[4:]
-	}
-	var out []Fingerprint
-	for range binary.BigEndian.Uint16(answer[6:]) {
-		if !skip() || len(rest) < 10 {
-			return nil, false, bad
+		if record.Type != typeSSHFP {
+			err = p.SkipAnswer()
+			continue
 		}
-		kind, size := binary.BigEndian.Uint16(rest), int(binary.BigEndian.Uint16(rest[8:]))
-		if len(rest) < 10+size {
-			return nil, false, bad
-		}
-		data := rest[10 : 10+size]
-		rest = rest[10+size:]
-		if kind == typeSSHFP && size > 2 {
-			out = append(out, Fingerprint{Algorithm: data[0], Hash: data[1], Digest: data[2:]})
+		var body dnsmessage.UnknownResource
+		if body, err = p.UnknownResource(); err == nil && len(body.Data) > 2 {
+			out = append(out, Fingerprint{Algorithm: body.Data[0], Hash: body.Data[1], Digest: body.Data[2:]})
 		}
 	}
-	return out, answer[3]&0x20 != 0, nil
+	if !errors.Is(err, dnsmessage.ErrSectionDone) {
+		return nil, false, fmt.Errorf("the answer of the DNS server cannot be read: %w", err)
+	}
+	return out, head.AuthenticData, nil
 }

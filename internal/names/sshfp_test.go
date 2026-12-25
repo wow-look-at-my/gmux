@@ -92,7 +92,7 @@ func serveDNS(t *testing.T, flags uint16, cut bool, records ...[]byte) {
 func TestTheDNSNamesTheKeysOfAHost(t *testing.T) {
 	t.Serial("resolv.conf of this process is one variable, and the last case here names a file that is not there")
 	for _, cut := range []bool{false, true} {
-		serveDNS(t, 0x20, cut, record(5, []byte("alias")), record(typeSSHFP, []byte{4, 2, 7, 8, 9}), record(typeSSHFP, []byte{1}))
+		serveDNS(t, 0x20, cut, record(5, []byte("alias")), record(uint16(typeSSHFP), []byte{4, 2, 7, 8, 9}), record(typeSSHFP, []byte{1}))
 		got, secure, err := Fingerprints(t.Context(), "box.example.")
 		require.NoError(t, err)
 		assert.True(t, secure)

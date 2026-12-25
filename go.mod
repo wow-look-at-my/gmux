@@ -28,7 +28,7 @@ require (
 	github.com/wow-look-at-my/xml-validator/reader v0.0.0 // indirect
 	github.com/wow-look-at-my/xml-validator/validator v0.0.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/net v0.65.0 // indirect
+	golang.org/x/net v0.65.0
 )
 
 // The ssh protocol under sshc is the fork's, and only its master carries it: v0.0.0 follows master, not a release.
