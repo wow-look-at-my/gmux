@@ -140,7 +140,7 @@ func prove(on ssh.Conn, plan *hostfile.Update) error {
 			Kind          string
 			Session, Blob []byte
 		}{proveRequest, on.SessionID(), key.Marshal()})
-		if err := key.Verify(signed, &signature); err != nil {
+		if err := ssh.WithoutUserPresence(key).Verify(signed, &signature); err != nil {
 			return err
 		}
 	}

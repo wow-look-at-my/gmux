@@ -151,8 +151,12 @@ func (s *signIn) readIdentity(path string, named bool) *identity {
 	if err != nil && id.public == nil {
 		return nil
 	}
-	file.public = id.public
-	id.signer = file
+	file.public, id.signer = id.public, file
+	// ssh offers what the public file holds, so a certificate there stands for the key.
+	if cert, ok := public(path + ".pub").(*ssh.Certificate); ok && (hostfile.Same(id.public, cert) || hostfile.Same(id.public, cert.Key)) {
+		file.public = cert.Key
+		id.public, id.signer = cert, certified{cert, file}
+	}
 	return id
 }
 

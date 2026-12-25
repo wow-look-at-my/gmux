@@ -137,6 +137,20 @@ func TestAnAnswerOfSSHKeysignThatIsNoSignatureIsAnError(t *testing.T) {
 	}
 }
 
+func TestNobodyTouchesTheSecurityKeyOfThisMachine(t *testing.T) {
+	key, data := sshtest.Untouched(t), []byte("data")
+	signature, err := key.Sign(nil, data)
+	require.NoError(t, err)
+	helper, _ := use(t, plan{Kind: keysignHelper, Answer: append([]byte{2}, str(ssh.Marshal(signature))...)})
+	conn, _ := connected(t)
+	raw, err := conn.SyscallConn()
+	require.NoError(t, err)
+	require.NoError(t, raw.Control(func(fd uintptr) {
+		_, err = SignHostbased(t.Context(), helper, int(fd), key.PublicKey(), data)
+	}))
+	require.NoError(t, err)
+}
+
 func TestFindTakesTheVariableOfSSHFirst(t *testing.T) {
 	own, err := os.Executable()
 	require.NoError(t, err)

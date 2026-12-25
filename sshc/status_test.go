@@ -75,3 +75,20 @@ func TestACommandHasItsStatusOnlyOnceTheHostClosedItsChannel(t *testing.T) {
 		assert.Equal(t, c.want, s.Wait(), name)
 	}
 }
+
+func TestTheLogSaysWhatEndedAConnection(t *testing.T) {
+	lines := make(chan string, 9)
+	conn, err := dial(t, sessions(t, func(conn net.Conn, _ ssh.Channel) { _, _ = conn.Write(make([]byte, 4096)) }), "t",
+		Options{Logf: func(format string, args ...any) { lines <- fmt.Sprintf(format, args...) }})
+	require.NoError(t, err)
+	_, _, status := run(t, conn, "true", "")
+	assert.Equal(t, lost, status)
+	<-conn.Done()
+	assert.Contains(t, <-lines, "t: the connection ended: ")
+
+	conn, err = dial(t, sessions(t, nil), "t", Options{Logf: func(format string, args ...any) { lines <- fmt.Sprintf(format, args...) }})
+	require.NoError(t, err)
+	conn.Close()
+	<-conn.Done()
+	assert.Empty(t, lines, "this side ended it")
+}
