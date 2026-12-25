@@ -31,6 +31,7 @@ require (
 	golang.org/x/net v0.65.0 // indirect
 )
 
+// The ssh protocol under sshc is the fork's, and only its master carries it: v0.0.0 follows master, not a release.
 replace golang.org/x/crypto => github.com/wow-look-at-my/go-crypto v0.0.0
 
 godebug requires-go-toolchain=1 // upstream go cannot build this module: run go-toolchain
