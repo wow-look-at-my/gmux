@@ -1,6 +1,7 @@
 package mux
 
 import (
+	"strings"
 	"testing"
 	"time"
 
@@ -241,6 +242,24 @@ func TestOutputBehindATabMarksTheTab(t *testing.T) {
 	assert.False(t, m.View(s).Panes[0].Tabs[1].Activity)
 	m.SelectTab(s, first)
 	assert.False(t, m.View(s).Panes[0].Tabs[0].Activity, "a tab that comes to the front loses its mark")
+}
+
+// A tab beside a pane takes a row from it, and a shell such as bash draws its prompt again for the new size.
+func TestARedrawForANewSizeDoesNotMarkTheTab(t *testing.T) {
+	m := newTabbedMux(t)
+	script := "trap 'echo redrawn; sleep 1.5; echo news' WINCH; echo ready; while :; do sleep 0.05; done"
+	s := newSession(t, m, SessionOptions{Cols: 80, Rows: 24, Spawn: Spawn{Command: []string{"/bin/sh", "-c", script}}})
+	m.Attach(s, 1, 80, 24)
+	shows(t, m, s, "ready")
+	first := m.ActivePane(s)
+	require.NoError(t, m.NewTab(s, nil, Spawn{}))
+	holds := func(text string) func() bool {
+		return func() bool { return strings.Contains(first.Capture(), text) }
+	}
+	require.Eventually(t, holds("redrawn"), wait, 5*time.Millisecond)
+	assert.Never(t, func() bool { return m.View(s).Panes[0].Tabs[0].Activity }, 300*time.Millisecond, 5*time.Millisecond)
+	require.Eventually(t, holds("news"), wait, 5*time.Millisecond)
+	require.Eventually(t, func() bool { return m.View(s).Panes[0].Tabs[0].Activity }, wait, 5*time.Millisecond, "later output is news")
 }
 
 func TestTabsAreSavedAndComeBack(t *testing.T) {
