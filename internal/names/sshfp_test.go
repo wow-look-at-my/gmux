@@ -12,11 +12,12 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/net/dns/dnsmessage"
 )
 
 // record is one record of an answer, for the name the question asked about.
-func record(kind uint16, data []byte) []byte {
-	out := binary.BigEndian.AppendUint16([]byte{0xc0, 12}, kind)
+func record(kind dnsmessage.Type, data []byte) []byte {
+	out := binary.BigEndian.AppendUint16([]byte{0xc0, 12}, uint16(kind))
 	out = append(out, 0, 1, 0, 0, 0, 9)
 	return append(binary.BigEndian.AppendUint16(out, uint16(len(data))), data...)
 }
@@ -92,7 +93,7 @@ func serveDNS(t *testing.T, flags uint16, cut bool, records ...[]byte) {
 func TestTheDNSNamesTheKeysOfAHost(t *testing.T) {
 	t.Serial("resolv.conf of this process is one variable, and the last case here names a file that is not there")
 	for _, cut := range []bool{false, true} {
-		serveDNS(t, 0x20, cut, record(5, []byte("alias")), record(uint16(typeSSHFP), []byte{4, 2, 7, 8, 9}), record(typeSSHFP, []byte{1}))
+		serveDNS(t, 0x20, cut, record(5, []byte("alias")), record(typeSSHFP, []byte{4, 2, 7, 8, 9}), record(typeSSHFP, []byte{1}))
 		got, secure, err := Fingerprints(t.Context(), "box.example.")
 		require.NoError(t, err)
 		assert.True(t, secure)
