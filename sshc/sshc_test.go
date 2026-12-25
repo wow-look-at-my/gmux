@@ -425,7 +425,7 @@ func TestCertificatesSignInAndNameHosts(t *testing.T) {
 	_, err = dial(t, sshd.Config(), "t", Options{})
 	assert.NoError(t, err, "a host with a certificate still has its plain key")
 
-	// The public file of a key can be the certificate itself. A host can ask for two keys, too.
+	// The public file of a key can be the certificate itself. A host can ask for keys, too.
 	both := sshtest.Start(t, "TrustedUserCAKeys "+ca+".pub", "AuthenticationMethods publickey,publickey")
 	only := filepath.Join(dir, "only")
 	require.NoError(t, os.WriteFile(only, []byte(read(t, sshd.Stranger())), 0o600))
