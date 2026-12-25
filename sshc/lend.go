@@ -88,8 +88,11 @@ func (c *Conn) Lent() int {
 	return count
 }
 
-// Lends reports whether this connection is a control master.
-func (c *Conn) Lends() bool { return c.lent.Load() != nil }
+// Lends reports whether this connection is a control master. After an ssh -O stop it is one until the last use ends.
+func (c *Conn) Lends() bool {
+	l := c.lent.Load()
+	return l != nil && (l.server.Listens() || c.Lent() > 0)
+}
 
 // allow asks the user, where the config wants that. The program that ssh has for it asks.
 func (l *lender) allow(format string, args ...any) error {

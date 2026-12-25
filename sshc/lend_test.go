@@ -33,7 +33,7 @@ func lentTo(t *testing.T, sshd *sshtest.Server, lines ...string) (c *Conn, socke
 
 func TestEachSSHOfTheUserRunsOnAConnectionThatIsLent(t *testing.T) {
 	sshd := sshtest.Start(t, "AcceptEnv GMUX_*", "Subsystem upper /usr/bin/tr a-z A-Z")
-	c, socket, ssh := lentTo(t, sshd, "SetEnv GMUX_SET=configured", "SendEnv GMUX_SENT")
+	c, socket, ssh := lentTo(t, sshd, "Compression yes", "SetEnv GMUX_SET=configured", "SendEnv GMUX_SENT")
 	t.Setenv("GMUX_SENT", "sent")
 
 	cmd := ssh("t", `cat; echo "$GMUX_SET $GMUX_SENT"; echo why >&2; exit 3`)
@@ -75,9 +75,12 @@ func TestEachSSHOfTheUserRunsOnAConnectionThatIsLent(t *testing.T) {
 	assert.Equal(t, 5, status.ExitCode())
 	assert.Equal(t, "why\n", said.String())
 	assert.True(t, string(out) == long, "%d bytes of %d", len(out), len(long))
-	if out, err = ssh("-O", "conninfo", "t").CombinedOutput(); err == nil {
-		// An older ssh does not know the word.
+	// An older ssh does not know the word.
+	if out, err = ssh("-O", "conninfo", "t").CombinedOutput(); !strings.Contains(string(out), "Invalid multiplex command") {
+		require.NoError(t, err, string(out))
 		assert.Contains(t, string(out), fmt.Sprintf("-> 127.0.0.1:%d", sshd.Port))
+		assert.Contains(t, string(out), "compression zlib@openssh.com")
+		assert.Contains(t, string(out), "compressed ")
 	}
 
 	info, err := os.Stat(socket)
@@ -170,6 +173,7 @@ func TestAnSSHOpensAndEndsPortsOnALentConnection(t *testing.T) {
 	assert.Zero(t, c.Lent())
 	require.NoError(t, ssh("-O", "stop", "t").Run())
 	require.Error(t, ssh("-O", "check", "t").Run())
+	assert.False(t, c.Lends())
 	assert.True(t, c.Live())
 }
 

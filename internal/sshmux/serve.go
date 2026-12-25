@@ -88,6 +88,7 @@ type Server struct {
 	mu    sync.Mutex
 	conns map[*Session]bool
 	over  bool
+	quiet bool
 }
 
 // Serve listens on a path. It takes the place of a socket that nothing listens on. Any other file stays.
@@ -129,10 +130,20 @@ func Serve(path string, lender Lender) (*Server, error) {
 
 // leave ends the listener, and takes away the socket if it is still this.
 func (s *Server) leave() {
+	s.mu.Lock()
+	s.quiet = true
+	s.mu.Unlock()
 	if now, err := os.Lstat(s.path); err == nil && s.file != nil && os.SameFile(now, s.file) {
 		_ = os.Remove(s.path)
 	}
 	s.listener.Close()
+}
+
+// Listens reports whether the master takes one more ssh.
+func (s *Server) Listens() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !s.quiet
 }
 
 // Close ends the master with all that runs on it.
@@ -177,7 +188,8 @@ func (s *Server) accept() {
 
 // serve answers one ssh until it leaves.
 func (s *Server) serve(conn *Session) {
-	if err := conn.send(hello, words(version)); err != nil {
+	// The extension is for the information about the connection.
+	if err := conn.send(hello, text(text(words(version), "info"), "0")); err != nil {
 		return
 	}
 	_ = conn.conn.SetReadDeadline(time.Now().Add(greetWait))

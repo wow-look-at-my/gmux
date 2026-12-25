@@ -105,6 +105,12 @@ func (l *lender) connection() string {
 		say("  hostkeyalgorithm %s", algorithms.HostKey)
 		say("  cipher %s", both(algorithms.Read.Cipher, algorithms.Write.Cipher))
 		say("  mac %s", both(implicit(algorithms.Read.MAC), implicit(algorithms.Write.MAC)))
+		say("  compression %s", both(algorithms.Read.Compression(), algorithms.Write.Compression()))
+	}
+	if with, ok := l.c.client.Conn.(ssh.CompressionStatsConnMetadata); ok {
+		if s := with.CompressionStats(); s.ReadPlain+s.WrittenPlain > 0 {
+			say("    compressed %d/%d in, %d/%d out", s.Read, s.ReadPlain, s.Written, s.WrittenPlain)
+		}
 	}
 	return out.String()
 }
