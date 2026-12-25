@@ -104,7 +104,7 @@ func parseKey(blob []byte) (ssh.PublicKey, error) {
 	// The signature covers all but its own field, which is a length of zero here.
 	signed := unsigned.Marshal()
 	signed = signed[:len(signed)-4]
-	return key, cert.SignatureKey.Verify(signed, cert.Signature)
+	return key, ssh.WithoutUserPresence(cert.SignatureKey).Verify(signed, cert.Signature)
 }
 
 // plain returns the key of a certificate, and any other key as it is.

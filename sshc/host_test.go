@@ -140,11 +140,15 @@ func TestACertificateThatDoesNotFitFallsBackToTheKey(t *testing.T) {
 		Signature: &ssh.Signature{Format: ssh.KeyAlgoED25519},
 	}
 	assert.NoError(t, h.vouches(&good))
+	wild := good
+	wild.ValidPrincipals = []string{"other", "127.*"}
+	assert.NoError(t, h.vouches(&wild))
 	for want, change := range map[string]func(*ssh.Certificate){
 		"not a host":     func(c *ssh.Certificate) { c.CertType = ssh.UserCert },
 		"not yet":        func(c *ssh.Certificate) { c.ValidAfter = now + 50 },
 		"expired":        func(c *ssh.Certificate) { c.ValidBefore = now - 1 },
-		"not a listed":   func(c *ssh.Certificate) { c.ValidPrincipals = []string{"other"} },
+		"not a listed":   func(c *ssh.Certificate) { c.ValidPrincipals = []string{"other", "128.*"} },
+		"lacks":          func(c *ssh.Certificate) { c.ValidPrincipals = nil },
 		"critical":       func(c *ssh.Certificate) { c.CriticalOptions = map[string]string{"x": ""} },
 		"disallowed alg": func(c *ssh.Certificate) { c.Signature = &ssh.Signature{Format: ssh.KeyAlgoRSASHA512} },
 	} {

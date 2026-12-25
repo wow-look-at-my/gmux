@@ -99,7 +99,7 @@ func SignHostbased(ctx context.Context, helper string, socket int, key ssh.Publi
 	if err := ssh.Unmarshal(body.Signature, &sig); err != nil {
 		return nil, p.fail(fmt.Errorf("the signature: %w", err))
 	}
-	if err := key.Verify(data, &sig); err != nil {
+	if err := ssh.WithoutUserPresence(key).Verify(data, &sig); err != nil {
 		return nil, p.fail(fmt.Errorf("the signature is not of the host key %s: %w", ssh.FingerprintSHA256(key), err))
 	}
 	if err := p.end(); err != nil {

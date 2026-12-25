@@ -210,7 +210,9 @@ func (h *hostKeys) vouches(cert *ssh.Certificate) error {
 		return errors.New("Certificate invalid: not yet valid")
 	case now >= cert.ValidBefore:
 		return errors.New("Certificate invalid: expired")
-	case len(cert.ValidPrincipals) > 0 && !slices.Contains(cert.ValidPrincipals, name):
+	case len(cert.ValidPrincipals) == 0:
+		return errors.New("Certificate lacks principal list")
+	case !slices.ContainsFunc(cert.ValidPrincipals, func(pattern string) bool { return sshconf.MatchPattern(name, pattern) }):
 		return errors.New("Certificate invalid: name is not a listed principal")
 	case len(cert.CriticalOptions) > 0:
 		return errors.New("Certificate contains unsupported critical options")

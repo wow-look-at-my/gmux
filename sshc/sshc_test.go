@@ -68,7 +68,14 @@ func dial(t *testing.T, config, dest string, o Options) (*Conn, error) {
 		o.Wait = wait
 	}
 	o.ProxyWait = o.Wait
-	o.Logf = t.Logf
+	if o.Logf == nil {
+		// A connection can end after its test.
+		o.Logf = func(format string, args ...any) {
+			if t.Context().Err() == nil {
+				t.Logf(format, args...)
+			}
+		}
+	}
 	ctx, cancel := context.WithTimeout(t.Context(), 2*wait)
 	defer cancel()
 	c, err := Dial(ctx, conf, o)
@@ -417,6 +424,16 @@ func TestCertificatesSignInAndNameHosts(t *testing.T) {
 	assert.Contains(t, string(c.client.ServerVersion()), "SSH-2.0")
 	_, err = dial(t, sshd.Config(), "t", Options{})
 	assert.NoError(t, err, "a host with a certificate still has its plain key")
+
+	// The public file of a key can be the certificate itself. A host can ask for two keys, too.
+	both := sshtest.Start(t, "TrustedUserCAKeys "+ca+".pub", "AuthenticationMethods publickey,publickey")
+	only := filepath.Join(dir, "only")
+	require.NoError(t, os.WriteFile(only, []byte(read(t, sshd.Stranger())), 0o600))
+	require.NoError(t, os.WriteFile(only+".pub", []byte(read(t, sshd.Stranger()+"-cert.pub")), 0o600))
+	_, err = dial(t, both.Config("IdentityFile "+only, "IdentityFile "+sshd.Stranger(), "IdentityFile "+both.Key), "t", Options{})
+	assert.NoError(t, err)
+	_, err = dial(t, both.Config("IdentityFile "+only), "t", Options{})
+	kindIs(t, err, Auth)
 }
 
 func TestWhatOnlyTheSSHProgramHasIsLeftToIt(t *testing.T) {

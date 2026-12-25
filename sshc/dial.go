@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"os"
 	"path"
 	"slices"
 	"strconv"
@@ -298,7 +299,11 @@ func sinceStart() time.Duration { return time.Since(started) }
 func (c *Conn) watch(limit time.Duration, shared <-chan struct{}) {
 	ended := make(chan struct{})
 	go func() {
-		_ = c.client.Wait()
+		// The words of the host, or what broke the stream. This side closes with one of the plain errors.
+		err := c.client.Wait()
+		if !slices.ContainsFunc([]error{nil, io.EOF, io.ErrClosedPipe, net.ErrClosed, os.ErrClosed}, func(plain error) bool { return errors.Is(err, plain) }) {
+			c.logf("%s: the connection ended: %v", c.conf.Name, err)
+		}
 		close(ended)
 	}()
 	defer close(c.done)

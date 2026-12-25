@@ -17,6 +17,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"golang.org/x/crypto/ssh/agent"
 
+	"github.com/wow-look-at-my/go-tmux/internal/hostfile"
 	"github.com/wow-look-at-my/go-tmux/internal/names"
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
@@ -237,4 +238,44 @@ func TestTheAgentIsLentByTheNameTheHostKnows(t *testing.T) {
 	out, said, status := run(t, c, "ssh-add -L", "")
 	assert.Zero(t, status, said)
 	assert.Contains(t, out, strings.Fields(read(t, sshd.Key+".pub"))[1])
+}
+
+// proving is a host that signs for the keys it says it has.
+type proving struct {
+	ssh.Conn
+	keys []ssh.Signer
+}
+
+func (proving) SessionID() []byte { return []byte("one") }
+
+func (p proving) SendRequest(name string, _ bool, _ []byte) (bool, []byte, error) {
+	var answer []byte
+	for _, key := range p.keys {
+		signature, err := key.Sign(nil, ssh.Marshal(struct {
+			Kind          string
+			Session, Blob []byte
+		}{name, p.SessionID(), key.PublicKey().Marshal()}))
+		if err != nil {
+			return false, nil, err
+		}
+		answer = append(answer, ssh.Marshal(struct{ Blob []byte }{ssh.Marshal(signature)})...)
+	}
+	return true, answer, nil
+}
+
+func TestNobodyTouchesTheSecurityKeyOfAHost(t *testing.T) {
+	key, other := sshtest.Untouched(t), sshtest.Untouched(t)
+	config := &ssh.ServerConfig{NoClientAuth: true}
+	config.AddHostKey(key)
+	port := host(t, config, nil)
+	known := keep(t, fmt.Sprintf("[127.0.0.1]:%d %s", port, ssh.MarshalAuthorizedKey(key.PublicKey())))
+	c, err := dial(t, keep(t, fmt.Sprintf(
+		"Host t\nHostName 127.0.0.1\nPort %d\nUser me\nStrictHostKeyChecking yes\nUserKnownHostsFile %s\nIdentityAgent none\nIdentityFile none\n",
+		port, known)), "t", Options{})
+	require.NoError(t, err)
+	assert.Equal(t, ssh.KeyAlgoSKED25519, shownKey(c))
+
+	plan := &hostfile.Update{New: []ssh.PublicKey{key.PublicKey(), other.PublicKey()}}
+	assert.NoError(t, prove(proving{keys: []ssh.Signer{key, other}}, plan))
+	assert.Error(t, prove(proving{keys: []ssh.Signer{key, key}}, plan))
 }

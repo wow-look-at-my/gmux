@@ -1,11 +1,13 @@
 package krl
 
 import (
+	"crypto/rand"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"golang.org/x/crypto/ssh"
 
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 )
@@ -40,4 +42,13 @@ func TestTheNewKindsOfKeyAreRevoked(t *testing.T) {
 	}
 	_, err = Parse([]byte("webauthn-" + strings.Replace(string(sshtest.Made(t, "ecdsa384_sk.pub")), "nistp384", "nistp256", 1)))
 	assert.Error(t, err)
+}
+
+func TestNobodyTouchesTheSecurityKeyOfAnAuthority(t *testing.T) {
+	key := sshtest.MadeKey(t, "mldsa44_ed25519.pub")
+	cert := &ssh.Certificate{Key: key, CertType: ssh.UserCert, ValidPrincipals: []string{"me"}, ValidBefore: ssh.CertTimeInfinity}
+	require.NoError(t, cert.SignCert(rand.Reader, sshtest.Untouched(t)))
+	list, err := Parse(ssh.MarshalAuthorizedKey(cert))
+	require.NoError(t, err)
+	assert.True(t, list.Revoked(cert))
 }
