@@ -41,6 +41,8 @@ type Host struct {
 	Forwards bool `json:"forwards,omitempty"`
 	// Share has gmux run on the connection that the control master of the ssh config has, while it runs.
 	Share bool `json:"share,omitempty"`
+	// Lend has each ssh of the user run on the connection of gmux, where the ssh config has a ControlMaster.
+	Lend bool `json:"lend,omitempty"`
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
@@ -95,6 +97,9 @@ func (h Host) masterKey() string {
 	}
 	if h.Share {
 		words = append(words, "share")
+	}
+	if h.Lend {
+		words = append(words, "lend")
 	}
 	return strings.Join(words, "\x00")
 }

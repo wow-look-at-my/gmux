@@ -30,6 +30,8 @@ type Uses struct {
 	Forwards bool
 	// Share runs everything on the connection of the control master of the config, while that master runs.
 	Share bool
+	// Lend has each ssh of the user run on a connection of gmux, where the config has a ControlMaster.
+	Lend bool
 }
 
 // Native is gmux's own ssh to one host.
@@ -153,6 +155,9 @@ func (n *Native) release(c *shared) {
 		defer n.mu.Unlock()
 		switch {
 		case c.users > 0:
+		case c.Lent() > 0:
+			// An ssh of the user is on the connection.
+			c.idle.Reset(n.persist)
 		case c.ports && slices.ContainsFunc(n.live(), func(other *shared) bool { return other.users > 0 }):
 			// The ports stay open while anything of gmux uses the host.
 			c.idle.Reset(n.persist)
@@ -160,6 +165,13 @@ func (n *Native) release(c *shared) {
 			c.Close()
 		}
 	})
+}
+
+// lends reports whether the next connection is for each ssh of the user too. One at a time is.
+func (n *Native) lends() bool {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.Lend && !slices.ContainsFunc(n.live(), func(c *shared) bool { return c.Lends() })
 }
 
 // open makes a connection to the host and signs in. errProgram is for a host that needs the ssh program.
@@ -174,7 +186,7 @@ func (n *Native) open(ctx context.Context, console sshc.Console, noTouch, ports 
 	var conn *sshc.Conn
 	o := sshc.Options{
 		Console: console, NoTouch: noTouch, Wait: ConnectWait * time.Second, ProxyWait: ProxyWait * time.Second,
-		Alive: alive, Forwards: ports, Logf: n.logf,
+		Alive: alive, Forwards: ports, Lend: n.lends(), Logf: n.logf,
 	}
 	if err == nil && n.Share {
 		if conn := n.share(ctx, conf, o); conn != nil {
