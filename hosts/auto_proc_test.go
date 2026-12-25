@@ -187,7 +187,7 @@ func TestASessionOfTheUsersIsNeverTheKeepers(t *testing.T) {
 		assert.ElementsMatch(t, []string{"work", "gmux"}, names, "a session named gmux is the user's, and is listed")
 
 		// A pane of this server holds the program of that window, so the keeper goes where the program is.
-		keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true)
+		keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true, false)
 		line(t, path, dir, keeper)
 		clients, err := tmux("list-clients", "-F", "#{client_control_mode}")
 		require.NoError(t, err)

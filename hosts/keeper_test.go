@@ -1,6 +1,8 @@
 package hosts
 
 import (
+	"os"
+	"os/exec"
 	"slices"
 	"sort"
 	"strings"
@@ -106,6 +108,65 @@ func TestAHostWhoseTmuxRunsNoServerHasNoSessions(t *testing.T) {
 		_, err = srv.Run("list-sessions")
 		assert.Error(t, err, "looking at the host started no tmux server there")
 		assert.Empty(t, manager.Status())
+	})
+}
+
+// idle starts a tmux server on the socket that flags name, and ends its last session. The server stays.
+func idle(t *testing.T, bin string, flags ...string) {
+	t.Helper()
+	tm := func(args ...string) {
+		cmd := exec.Command(bin, append(slices.Clone(flags), args...)...)
+		cmd.Env = tmuxtest.Environ()
+		out, err := cmd.CombinedOutput()
+		require.NoError(t, err, "%v: %s", args, out)
+	}
+	t.Cleanup(func() { tm("kill-server") })
+	tm("-f", "/dev/null", "new-session", "-d", "-s", "old", ";", "set-option", "-s", "exit-empty", "off")
+	tm("kill-session", "-t", "old")
+	tm("list-sessions")
+}
+
+func TestAHostWhoseTmuxServerHasNoSessionRunsPrograms(t *testing.T) {
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		srv := tmuxtest.NewServer(t, bin)
+		idle(t, bin, "-S", srv.Socket)
+		manager := newManager(t, srv, "one", 0)
+		names, err := manager.Sessions("t")
+		require.NoError(t, err)
+		assert.Empty(t, names)
+		require.NoError(t, manager.Connect("t"))
+		_, p := remoteSession(t, newMux(t, manager), "echo it-runs; exec cat")
+		shows(t, p, "it-runs")
+	})
+}
+
+// A host can run gmux with sessions, beside a tmux server whose last session ended.
+func TestATmuxServerWithNoSessionHidesNoSessionOfTheGmuxBesideIt(t *testing.T) {
+	t.Serial("every tmux this process starts reads TMUX_TMPDIR, and the test puts servers of its own there")
+	tmuxtest.Each(t, func(t *testing.T, bin string) {
+		path, said := farPath(t, map[string]string{"gmux": farGmux, "tmux": "exec " + bin + ` "$@"`})
+		manager := autoManager(t, path)
+		// The path of a socket has a small limit.
+		dir, err := os.MkdirTemp("/tmp", "tm")
+		require.NoError(t, err)
+		t.Cleanup(func() { os.RemoveAll(dir) })
+		t.Setenv("TMUX_TMPDIR", dir)
+		for _, socket := range []string{"default", sharedSocket, keeperPrefix + "one"} {
+			idle(t, bin, "-L", socket)
+		}
+		names, err := manager.Sessions("far")
+		require.NoError(t, err)
+		assert.Equal(t, []string{"work", "both"}, names)
+		require.NoError(t, manager.Connect("far"))
+
+		// The keeper of a pane whose program ran on this host goes on to the gmux.
+		keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true, false)
+		out, err := exec.Command(keeper[0], keeper[1:]...).CombinedOutput()
+		require.NoError(t, err, "%s", out)
+		calls, err := os.ReadFile(said)
+		require.NoError(t, err)
+		assert.Contains(t, string(calls), "gmux server control\n")
+		assert.Empty(t, string(out), "nothing failed")
 	})
 }
 

@@ -106,6 +106,8 @@ const (
 	gmuxNamesFunc = `names() { "$g" session list --names 2>/dev/null || "$g" session list 2>/dev/null | ` +
 		`sed -n 's/^\(.*\): [0-9][0-9]* windows (created .*/\1/p'; }; `
 	gmuxMark, tmuxMark = "g ", "t "
+	// gmuxHere is the line that says the host has a gmux. It comes before anything the tmux of the host is asked.
+	gmuxHere = "G"
 
 	// needTmux ends a line on a host with no tmux. w says what the line found before it looked for one.
 	needTmux = `if [ -z "$t" ]; then echo "${w:+$w, and }no tmux was found on the host" >&2; exit 127; fi; `
@@ -140,13 +142,18 @@ func tmuxBin() string { return tmuxFunc + inBinDirs("tmux") + `}; t=$(tmuxbin de
 // keeps a program with script stays with it. The first argument of the line names the server.
 // skip is how many of them the line passes by: the gmux, then the tmux too. The client counts up when one of them
 // started and did not come up.
-func autoKeeper(session, owner string, skip int, keys []string, alone bool) []string {
+// inGmux says that the programs of this server are in the gmux of the host. Its tmux is then not asked for them.
+func autoKeeper(session, owner string, skip int, keys []string, alone, inGmux bool) []string {
 	attach := `exec "$tb" -L "$tl" -u -C attach-session -t "$ts"`
 	// The session of this server has no client but its keeper. One that a lost connection left behind goes.
 	mine := `exec "$tb" -L "$tl" -u -C attach-session` + detach(alone) + ` -t "$ts"`
+	first := ""
+	if inGmux {
+		first = `if [ -n "$g" ]; then exec "$g" server control; fi; `
+	}
 	// A tmux that holds programs of this server is tried on every connection: its programs are there. The socket
 	// of this server comes first, then the one every server shared, then the user's for a program a pane holds.
-	return append(sh(shLib+gmuxBin()+tmuxBin()+autoTm+tmuxSh+
+	return append(sh(shLib+gmuxBin()+first+tmuxBin()+autoTm+tmuxSh+
 		`if spot "$own" "$1" mark; then `+mine+`; fi; `+
 		// The user's server is asked only for a program a pane holds. A server that fails holds none to look for.
 		`if spot `+sharedSocket+` "$1" tag || { [ -n "$3" ] && spot default "$1" keys "$3"; }; then `+attach+`; fi; `+
@@ -216,13 +223,13 @@ func autoMirror(target string) []string {
 		`exec "$t" -u -C attach-session -t ` + shQuote("="+target))
 }
 
-// autoSessions prints the sessions of a host, a line each: those of its gmux after gmuxMark, those of its tmux
-// after tmuxMark. A host with neither program fails. A tmux that fails ends the line with its status, and its
-// own words stay on the standard error.
+// autoSessions prints the sessions of a host, a line each: those of its gmux after gmuxMark, then gmuxHere, then
+// those of its tmux after tmuxMark. A tmux that fails ends the line with its status, and its own words stay on the
+// standard error.
 func autoSessions() []string {
-	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() + "found=; " +
-		`if [ -n "$g" ]; then found=1; names | sed "s/^/` + gmuxMark + `/"; fi; ` +
-		`if [ -n "$t" ]; then found=1; if out=$("$t" -u display-message -p "` + serverLine + `" \; list-windows -a -F "` + listFormat + `"); then ` +
+	return sh(gmuxBin() + gmuxNamesFunc +
+		`if [ -n "$g" ]; then names | sed "s/^/` + gmuxMark + `/"; echo ` + gmuxHere + `; fi; ` +
+		tmuxBin() + `if [ -n "$t" ]; then if out=$("$t" -u display-message -p "` + serverLine + `" \; list-windows -a -F "` + listFormat + `"); then ` +
 		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)
 }
 
@@ -240,11 +247,11 @@ func autoProbe() []string {
 		`if [ -n "$t" ]; then v=$("$t" -V) || exit $?; echo "tmux ${v#* }"; else echo ` + probedShell + `; fi; fi`)
 }
 
-// autoWindows prints the tag of each window on the sockets of gmux in the tmux of a host. Then one for each
-// program the host keeps with script. A tmux that fails ends the line with a status. The first argument of the
-// line names the server.
+// autoWindows prints gmuxHere on a host with a gmux. Then comes the tag of each window on the sockets of gmux in the
+// tmux of the host. One for each program the host keeps with script. A tmux that fails ends the line with a status.
+// The first argument of the line names the server.
 func autoWindows(owner string) []string {
-	return append(sh(shLib+tmuxBin()+autoTm+tmuxSh+
+	return append(sh(shLib+gmuxBin()+`if [ -n "$g" ]; then echo `+gmuxHere+`; fi; `+tmuxBin()+autoTm+tmuxSh+
 		`r=0; for tl in "$own" `+sharedSocket+`; do tb=$(srvbin "$tl") || tb=$t; if [ -n "$tb" ]; then tags || r=1; fi; done; `+
 		`keptdir "$1"; for d in "$b"/*/; do if [ -d "$d" ]; then k=${d%/}; k=${k##*/}; `+
 		`case $k in *.*) ;; *) echo "$1/$k" ;; esac; fi; done; exit $r`), "gmux", owner)

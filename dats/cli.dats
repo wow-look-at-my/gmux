@@ -540,6 +540,20 @@ tests:
 		stdout:
 			- "far holds 1\n1\ntmux holds 0\n"
 
+	- desc: a tmux whose last session ended hides no session of the gmux beside it
+	  cmd: dats/with-socket.sh 'farhost far && "$work/bin/gmux" session new -d -s work -- sh -c "echo far-work; exec cat" && tmux -f /dev/null new-session -d -s old \; set-option -s exit-empty off && tmux kill-session -t old && gmux session list --host far && gmux host connect far && gmux host mirror far && shows work far-work | grep -c far-work'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "work\nwork\n1\n"
+
+	- desc: a pane on a host with a gmux comes back while the tmux of that host fails
+	  cmd: dats/with-socket.sh 'farhost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo ready; exec cat" && shows r ready >/dev/null && listed "· connected ·" >/dev/null && printf "#!/bin/sh\n[ \"\$1\" = -V ] && exec echo tmux 3.4\necho server exited unexpectedly >&2\nexit 1\n" >"$work/bin/tmux" && gmux host disconnect far && listed disconnected >/dev/null && gmux host connect far && listed "· connected ·" >/dev/null && gmux pane send -t r -l "still here" && gmux pane send -t r Enter && shows r "still here" | grep -c "still here"'
+	  exit: 0
+	  outputs:
+		stdout:
+			- "1\n"
+
 	- desc: a host whose gmux and tmux do not start keeps a program with script, and a new server finds it again
 	  cmd: dats/with-socket.sh 'barehost far && gmux session new -d -s r --host far -- sh -c "stty -echo; echo on-far; exec cat" && shows r on-far >/dev/null && listed "far · this machine · no gmux and no tmux: script keeps the programs · connected · 1 program" | grep -c "1 program" && gmux server kill --keep-remote && gmux server start && shows r on-far >/dev/null && listed "· connected ·" >/dev/null && gmux pane send -t r -l back && gmux pane send -t r Enter && shows r back | grep -c "^back"'
 	  exit: 0

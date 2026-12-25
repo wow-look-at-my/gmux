@@ -3,10 +3,11 @@
 # place prints the id of the session that holds the programs of the server $1. $2 says how the session is known.
 # mark is the session this server marked as its own. tag is a session with a window of this server.
 # keys is a session with the window of a program of $3. A tmux that fails gives the status 2.
+# A server with no session says that it has no current target.
 place() {
 	po=$(tm list-windows -a -F "#{session_id} k#{@gmux_keeper} w#{@gmux}" 2>&1) || {
 		case $po in
-		*no?server?running*|*error?connecting?to*)
+		*no?server?running*|*error?connecting?to*|*no?current?target*)
 			return 1
 			;;
 		esac
@@ -118,7 +119,7 @@ fresh() {
 	esac
 }
 
-# tags prints the tag of each window in the tmux in hand. A tmux with no server has none.
+# tags prints the tag of each window in the tmux in hand. A tmux with no server has none, and neither has one with no session.
 tags() {
 	to=$(tm list-windows -a -F "#{@gmux}" 2>&1) && {
 		case $to in
@@ -131,7 +132,7 @@ tags() {
 		return 0
 	}
 	case $to in
-	*no?server?running*|*error?connecting?to*)
+	*no?server?running*|*error?connecting?to*|*no?current?target*)
 		return 0
 		;;
 	esac

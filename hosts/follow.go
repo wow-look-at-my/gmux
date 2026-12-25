@@ -23,6 +23,8 @@ type follower struct {
 	left map[string]int
 	// servers is the process of the tmux server each host had at the last look.
 	servers map[string]string
+	// silent is why the tmux of each host gave no answer at the last look. Empty is a tmux that did.
+	silent map[string]string
 }
 
 // serverLine is the line of a listing that names the process of the tmux server. No line of a window starts so.
@@ -97,7 +99,7 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	m.follow.mu.Lock()
 	left := m.follow.left[name]
 	m.follow.mu.Unlock()
-	names, err := m.sessions(name, true)
+	names, whole, err := m.sessions(name, true)
 	if errors.Is(err, errSignIn) {
 		// The link that signs in may wait for the user. A later look finds what the host has.
 		return nil, nil
@@ -121,6 +123,10 @@ func (m *Manager) Follow(mx *mux.Mux, name string) ([]*mux.Session, error) {
 	m.follow.mu.Lock()
 	had, known := m.follow.had[name]
 	now := set.New[string]()
+	if !whole {
+		// A session of the tmux that gave no answer can still be there, and a view of it the user closed stays closed.
+		now = now.Union(had)
+	}
 	for _, target := range names {
 		now.Add(target)
 	}

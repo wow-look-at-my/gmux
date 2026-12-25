@@ -74,6 +74,8 @@ type host struct {
 	kind string
 	// skip is how many kinds of keeper a host that picks for itself passes by: its gmux, then its tmux too.
 	skip int
+	// inGmux is set once a keeper of such a host spoke to its gmux, which then holds the programs of this server.
+	inGmux bool
 	// spoke is set once the keeper of this connection answered as a keeper gmux can use.
 	spoke bool
 	// misses counts the connections in a row that ended before their keeper answered.
@@ -140,7 +142,7 @@ func (h *host) Command() []string {
 			return autoMirror(h.mirror.target)
 		}
 		h.mu.Lock()
-		skip := h.skip
+		skip, inGmux := h.skip, h.inGmux
 		// A keeper with nothing to keep is there for its mirrors, and starts nothing on the host.
 		h.carrying = len(h.riders) > 0 && len(h.remotes) == 0 && len(h.kills) == 0
 		carrying := h.carrying
@@ -148,7 +150,7 @@ func (h *host) Command() []string {
 		if carrying {
 			return autoCarrier()
 		}
-		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys(), h.m.lone(h))
+		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys(), h.m.lone(h), inGmux)
 	}
 	tmux := h.cfg.tmux()
 	if h.cfg.Gmux {
@@ -327,6 +329,9 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
 		if h.mirror == nil {
 			h.anchor, h.own, h.shared, h.seat = session, own, shared, seat
+			if !h.carrying {
+				h.inGmux = gmux
+			}
 		}
 		// The connection that carries a channel compresses it.
 		riding := h.riding != nil

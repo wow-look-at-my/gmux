@@ -197,14 +197,17 @@ func lookError(name string, err *link.OnceError) error {
 	return fmt.Errorf("%s did not answer: %s", name, err.Message)
 }
 
-// noServer reports a tmux that found no server: a host with no sessions.
-func noServer(stderr string) bool {
-	return strings.Contains(stderr, "no server running") ||
+// noSessions reports the words of a tmux with no session: no server runs, or the one that runs has none left.
+func noSessions(stderr string) bool {
+	return strings.Contains(stderr, "no server running") || strings.Contains(stderr, "no current target") ||
 		strings.Contains(stderr, "error connecting to") && strings.Contains(stderr, "No such file or directory")
 }
 
 // Sessions lists the sessions on a host, those of its gmux and those of its tmux.
-func (m *Manager) Sessions(name string) ([]string, error) { return m.sessions(name, false) }
+func (m *Manager) Sessions(name string) ([]string, error) {
+	names, _, err := m.sessions(name, false)
+	return names, err
+}
 
 // signInWait is the message of a look that never got its turn: a link signs in to the host, and may wait for the user.
 const signInWait = "a link signs in to the host: answer it in a pane of the host"
@@ -213,24 +216,26 @@ const signInWait = "a link signs in to the host: answer it in a pane of the host
 var errSignIn = errors.New(signInWait)
 
 // sessions is Sessions. A look nobody asked for asks the user for nothing: it uses no key that waits for a touch.
-// It gives way to a link that signs in to the host.
-func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
+// It gives way to a link that signs in to the host. whole is false when the tmux of the host gave no answer, so the
+// host can have more than names.
+func (m *Manager) sessions(name string, unasked bool) (names []string, whole bool, err error) {
 	cfg, err := m.lookHost(name)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	cfg.unasked = unasked
 	if cfg.auto() {
 		out, failed := once(cfg, sessionsWait, autoSessions())
 		if unasked && failed != nil && failed.Message == signInWait {
-			return nil, errSignIn
+			return nil, false, errSignIn
 		}
-		// A tmux with no server has no sessions, and the gmux there listed its own before it.
-		if failed != nil && !noServer(failed.Stderr) {
-			return nil, lookError(name, failed)
+		whole = failed == nil || noSessions(failed.Stderr)
+		if !whole && !gmuxAnswered(out) {
+			return nil, false, lookError(name, failed)
 		}
+		m.tmuxSaid(name, whole, failed)
 		m.serverSeen(name, serverOf(out, tmuxMark))
-		return autoNames(out, m.holder(name)), nil
+		return autoNames(out, m.holder(name)), whole, nil
 	}
 	var out string
 	var failed *link.OnceError
@@ -240,28 +245,48 @@ func (m *Manager) sessions(name string, unasked bool) ([]string, error) {
 	} else {
 		// A tmux that is not told to write UTF-8 writes another character for each a plain locale has not.
 		out, failed = look(cfg, sessionsWait, "-u", "display-message", "-p", serverLine, ";", "list-windows", "-a", "-F", listFormat)
-		if failed != nil && noServer(failed.Stderr) {
-			return nil, nil
+		if failed != nil && noSessions(failed.Stderr) {
+			return nil, true, nil
 		}
 	}
 	if unasked && failed != nil && failed.Message == signInWait {
-		return nil, errSignIn
+		return nil, false, errSignIn
 	}
 	if failed != nil {
-		return nil, lookError(name, failed)
+		return nil, false, lookError(name, failed)
 	}
 	lines := strings.Split(out, "\n")
 	if !cfg.Gmux {
 		m.serverSeen(name, serverOf(out, ""))
-		return tmuxNames(lines, m.holder(name)), nil
+		return tmuxNames(lines, m.holder(name)), true, nil
 	}
-	var names []string
 	for _, line := range lines {
 		if line != "" {
 			names = append(names, line)
 		}
 	}
-	return names, nil
+	return names, true, nil
+}
+
+// gmuxAnswered reports a line whose host has a gmux, which answered before the tmux there was asked.
+func gmuxAnswered(out string) bool { return slices.Contains(strings.Split(out, "\n"), gmuxHere) }
+
+// tmuxSaid keeps whether the tmux of a host answered, and logs each new reason of one that did not.
+func (m *Manager) tmuxSaid(name string, answered bool, failed *link.OnceError) {
+	why := ""
+	if !answered {
+		why = failed.Message
+	}
+	m.follow.mu.Lock()
+	news := m.follow.silent[name] != why
+	if m.follow.silent == nil {
+		m.follow.silent = map[string]string{}
+	}
+	m.follow.silent[name] = why
+	m.follow.mu.Unlock()
+	if news && why != "" {
+		m.o.Logf("%s: its tmux did not answer, so gmux shows no session of that tmux: %s", name, why)
+	}
 }
 
 // holder reports, for a host, the tag of a window that a pane of this server shows as a program of its own.
@@ -405,10 +430,12 @@ func (m *Manager) holdsOurs(cfg Host) (bool, error) {
 		marked = m.o.Owner + " "
 		out, failed = look(cfg, sessionsWait, "list-windows", "-a", "-F", "#{"+keeperMark+"} #{"+tagOption+"}")
 	}
-	// A tmux with no server holds no window. The line still listed the rest.
-	if failed != nil && !noServer(failed.Stderr) {
+	// A tmux with no session holds no window. The line still listed the rest.
+	answered := failed == nil || noSessions(failed.Stderr)
+	if !answered && !gmuxAnswered(out) {
 		return false, lookError(cfg.Name, failed)
 	}
+	m.tmuxSaid(cfg.Name, answered, failed)
 	for _, tag := range strings.Split(out, "\n") {
 		if strings.HasPrefix(tag, marked+m.o.Owner+"/") {
 			return true, nil
@@ -437,7 +464,7 @@ func unanchor(cfg Host, owner, id string, wait time.Duration) error {
 	} else {
 		_, failed = look(cfg, wait, "if-shell", "-F", "-t", id+":", anchorGuard(owner), "kill-session -t "+quoted)
 	}
-	if failed != nil && !noServer(failed.Stderr) {
+	if failed != nil && !noSessions(failed.Stderr) {
 		return lookError(cfg.Name, failed)
 	}
 	return nil
