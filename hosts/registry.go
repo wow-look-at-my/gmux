@@ -37,6 +37,10 @@ type Host struct {
 	SSH []string `json:"ssh,omitempty"`
 	// Gmux says the host keeps the programs with a gmux of its own rather than with tmux.
 	Gmux bool `json:"gmux,omitempty"`
+	// Forwards has gmux open the ports and the tunnel of the ssh config.
+	Forwards bool `json:"forwards,omitempty"`
+	// Share has gmux run on the connection that the control master of the ssh config has, while it runs.
+	Share bool `json:"share,omitempty"`
 
 	// controlDir is where gmux keeps the sockets of the masters it owns. The manager sets it.
 	controlDir string
@@ -47,6 +51,8 @@ type Host struct {
 	unasked bool
 	// gate is the gate of the host's ssh destination, for a one-shot command. The manager sets it.
 	gate *link.Gate
+	// native is gmux's own ssh to the host. The manager sets it.
+	native *link.Native
 }
 
 // Transport is how a link reaches the host.
@@ -61,7 +67,7 @@ func (h Host) Transport() link.Transport {
 	if dest == "" {
 		dest = h.Name
 	}
-	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Config: h.config, Probe: h.probe}
+	t := link.Transport{Kind: "ssh", Dest: dest, SSH: h.SSH, Config: h.config, Probe: h.probe, Native: h.native, Forwards: h.Forwards}
 	if h.Gmux {
 		// The gmux there compresses the stream itself, so ssh must not compress it a second time.
 		t.Options = []string{"-o", "Compression=no"}
@@ -83,7 +89,14 @@ const masterPersist = time.Minute
 // masterKey names the master gmux owns for the host: the host's name, and how
 // ssh reaches it.
 func (h Host) masterKey() string {
-	return strings.Join(append([]string{h.Name, h.Dest}, h.SSH...), "\x00")
+	words := append([]string{h.Name, h.Dest}, h.SSH...)
+	if h.Forwards {
+		words = append(words, "forwards")
+	}
+	if h.Share {
+		words = append(words, "share")
+	}
+	return strings.Join(words, "\x00")
 }
 
 // maxMasterSocket is the longest path gmux gives ssh for the socket of a master.

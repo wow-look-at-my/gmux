@@ -1,0 +1,152 @@
+// methods.go picks the ways to sign in, in the order of the config.
+
+package sshc
+
+import (
+	"context"
+	"errors"
+	"net"
+	"os"
+	"os/exec"
+	"os/user"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+
+	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
+	"github.com/wow-look-at-my/go-tmux/pty"
+	"golang.org/x/crypto/ssh"
+)
+
+// usualOrder is the order ssh tries its ways to sign in.
+const usualOrder = "gssapi-keyex,gssapi-with-mic,hostbased,publickey,keyboard-interactive,password"
+
+// next picks the way to try next.
+func (s *signIn) next(now *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
+	s.meta = now.Metadata
+	order := s.conf.Value("preferredauthentications")
+	if order == "" {
+		order = usualOrder
+	}
+	tries, err := strconv.Atoi(s.conf.Value("numberofpasswordprompts"))
+	if err != nil {
+		return nil, s.refuse(Program, "NumberOfPasswordPrompts: %w", err)
+	}
+	for _, way := range strings.Split(order, ",") {
+		way = strings.TrimSpace(way)
+		if !slices.Contains(now.AllowedMethods, way) {
+			continue
+		}
+		if slices.Contains(now.TriedMethods, way) {
+			if way == "publickey" {
+				if method := s.openClosed(); method != nil {
+					return method, nil
+				}
+			}
+			continue
+		}
+		if s.program != "" && (way == "keyboard-interactive" || way == "password") {
+			// The program can come in without a question, so it goes first.
+			return nil, s.refuse(Program, "%s", s.program)
+		}
+		if method := s.method(way, tries); method != nil {
+			return method, nil
+		}
+	}
+	if s.program != "" {
+		return nil, s.refuse(Program, "%s", s.program)
+	}
+	return nil, s.refuse(Auth, "%s@%s: Permission denied (%s).", s.conf.User, s.conf.HostName, strings.Join(now.AllowedMethods, ","))
+}
+
+// method is one way to sign in, or nil when the config or the machine leaves it out.
+func (s *signIn) method(way string, tries int) ssh.AuthMethod {
+	switch way {
+	case "gssapi-with-mic":
+		if s.conf.Yes("gssapiauthentication") && hasTicket(s.ctx) {
+			s.program = "the user has a Kerberos ticket, which only the ssh program uses"
+		}
+	case "hostbased":
+		if s.conf.Yes("hostbasedauthentication") {
+			return ssh.HostbasedCallback(s.hostbased)
+		}
+	case "publickey":
+		switch strings.ToLower(s.conf.Value("pubkeyauthentication")) {
+		case "no", "false":
+			return nil
+		}
+		return ssh.PublicKeysCallback(s.signers)
+	case "keyboard-interactive":
+		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("kbdinteractiveauthentication") {
+			devices := s.conf.Value("kbdinteractivedevices")
+			return ssh.RetryableAuthMethod(ssh.KeyboardInteractiveDevices(s.challenge, devices), tries)
+		}
+	case "password":
+		if tries > 0 && s.asks() && !s.unsafe && s.conf.Yes("passwordauthentication") {
+			return ssh.RetryableAuthMethod(ssh.PasswordCallback(s.password), tries)
+		}
+	}
+	return nil
+}
+
+// hasTicket asks the klist of the machine for a Kerberos ticket that is good now.
+func hasTicket(ctx context.Context) bool {
+	return pty.Run(exec.CommandContext(ctx, "klist", "-s")) == nil
+}
+
+// hostbased are the host keys of this machine, which vouch for the user through ssh-keysign.
+func (s *signIn) hostbased() ([]ssh.HostbasedKey, error) {
+	raw, ok := s.wire.(syscall.Conn)
+	if !ok {
+		return nil, errors.New("hostbased sign-in needs a socket of its own to the host")
+	}
+	control, err := raw.SyscallConn()
+	if err != nil {
+		return nil, err
+	}
+	keys, err := sshhelper.HostKeys("")
+	if err != nil {
+		s.o.logf("%s: %v", s.conf.Name, err)
+	}
+	names, err := s.algorithms("hostbasedacceptedalgorithms", hostKeyNames)
+	if err != nil {
+		return nil, s.refuse(Program, "HostbasedAcceptedAlgorithms: %w", err)
+	}
+	me, err := user.Current()
+	if err != nil {
+		return nil, err
+	}
+	var out []ssh.HostbasedKey
+	for _, name := range names {
+		for _, key := range keys {
+			if !fits(name, key) {
+				continue
+			}
+			out = append(out, ssh.HostbasedKey{
+				Algorithm: name, PublicKey: key, ClientHost: localName(s.wire.LocalAddr()) + ".", ClientUser: me.Username,
+				Sign: func(data []byte) (signature *ssh.Signature, err error) {
+					failure := control.Control(func(fd uintptr) {
+						signature, err = sshhelper.SignHostbased(s.ctx, "", int(fd), key, data)
+					})
+					return signature, errors.Join(err, failure)
+				},
+			})
+		}
+	}
+	return out, nil
+}
+
+// localName is the name of this machine as the host sees its address.
+func localName(address net.Addr) string {
+	if host, _, err := net.SplitHostPort(address.String()); err == nil {
+		if found, err := net.LookupAddr(host); err == nil && len(found) > 0 {
+			return strings.TrimSuffix(found[0], ".")
+		}
+	}
+	name, err := os.Hostname()
+	if err != nil {
+		return "UNKNOWN"
+	}
+	return name
+}

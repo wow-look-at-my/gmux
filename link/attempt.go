@@ -7,18 +7,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"strings"
 	"sync"
-	"sync/atomic"
-	"syscall"
 	"time"
-
-	"github.com/wow-look-at-my/go-tmux/pty"
-	"golang.org/x/sys/unix"
 )
 
 const (
@@ -95,7 +89,17 @@ func (a *attempt) connect() (Failure, string) {
 	l.walks.Store(rides)
 	command := l.o.Driver.Command()
 	var begin func() (*proc, error)
-	if rides && transport.Master != "" {
+	l.console.separate()
+	native, err := a.native(transport, remoteLine(command), rides)
+	if err != nil {
+		if a.ctx.Err() != nil {
+			return None, ""
+		}
+		return nativeFailure(err)
+	}
+	if native != nil {
+		begin = func() (*proc, error) { return native, nil }
+	} else if rides && transport.Master != "" {
 		begin = func() (*proc, error) {
 			ctx, cancel := context.WithTimeout(a.ctx, l.o.Patience)
 			defer cancel()
@@ -111,7 +115,6 @@ func (a *attempt) connect() (Failure, string) {
 		}
 		begin = func() (*proc, error) { return start(argv, l.awaitExit) }
 	}
-	l.console.separate()
 	p, err := begin()
 	if err != nil {
 		if rides {
@@ -259,10 +262,10 @@ const (
 	signInMessage = "ssh has not answered: it may wait for a security key"
 )
 
-// signsIn reports whether the silent transport of an attempt is an ssh that makes a connection of its own. No
-// control master carries it, so ssh signs in. The console then says that ssh may wait for the user, and the link
-// waits with it. An ssh that is ended here leaves the question of its key agent open, and the next try waits
-// behind that question.
+// signsIn reports whether the silent transport of an attempt is an ssh that
+// makes a connection of its own. No control master carries it, so ssh signs
+// in. The console then says that ssh may wait for the user, and the link
+// waits with it.
 func (l *Link) signsIn(a *attempt) bool {
 	t := l.o.Transport
 	if t.Kind != "ssh" {
@@ -273,6 +276,12 @@ func (l *Link) signsIn(a *attempt) bool {
 	if t.MasterRuns(ctx) {
 		return false
 	}
+	l.maySignIn(a)
+	return true
+}
+
+// maySignIn says on the console and in the state that a silent sign-in may wait for the user.
+func (l *Link) maySignIn(a *attempt) {
 	l.console.separate()
 	l.console.write([]byte(signInNotice + "\r\n"))
 	l.mu.Lock()
@@ -282,7 +291,6 @@ func (l *Link) signsIn(a *attempt) bool {
 		s.Prompt, s.Message = true, signInMessage
 		l.setLocked(s)
 	}
-	return true
 }
 
 // failureText is the message of a failure the transport wrote nothing about.
@@ -361,173 +369,4 @@ func (a *attempt) queue(b []byte) {
 	case a.inSignal <- struct{}{}:
 	default:
 	}
-}
-
-// ctrlC is what the console gets for that key.
-const ctrlC = 3
-
-// proc is a running transport: a process, or a session on a control master.
-type proc struct {
-	// cmd is the process. A session has none, and has ride.
-	cmd  *exec.Cmd
-	ride *ride
-	// master is the console end of the transport's terminal.
-	master *os.File
-	// stdin is the transport's input and stdout its output. in reads stdout for the driver.
-	stdin, stdout *os.File
-	in            *watched
-
-	// awaitExit returns once the leader has exited and is not reaped yet.
-	awaitExit func(pid int) error
-
-	exited chan struct{}
-	// status and waitErr are valid once exited is closed. waitErr is why the host could not wait for the leader.
-	status  int
-	waitErr error
-	// reaped is set before the leader is reaped. Its process id is free after the reap, so nothing signals it.
-	reapMu sync.Mutex
-	reaped bool
-}
-
-// start runs argv with pipes for its input and output, and a terminal of its own for everything else.
-func start(argv []string, awaitExit func(pid int) error) (*proc, error) {
-	return wire(func(p *proc, stdin, stdout, console *os.File) error {
-		cmd := exec.Command(argv[0], argv[1:]...)
-		cmd.Stdin, cmd.Stdout, cmd.Stderr = stdin, stdout, console
-		// The child leads a session whose terminal is the console. Ctty names the child's standard error.
-		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true, Setctty: true, Ctty: 2}
-		p.cmd, p.awaitExit = cmd, awaitExit
-		return pty.Begin(cmd)
-	})
-}
-
-// startOnMaster runs a line of the host's shell in a session on a control master.
-func startOnMaster(ctx context.Context, socket, line string) (*proc, error) {
-	return wire(func(p *proc, stdin, stdout, console *os.File) (err error) {
-		p.ride, err = startRide(ctx, socket, line, [3]*os.File{stdin, stdout, console})
-		return err
-	})
-}
-
-// wire makes the pipes and the terminal of a transport, and gives begin the ends of the transport.
-func wire(begin func(p *proc, stdin, stdout, console *os.File) error) (*proc, error) {
-	master, slave, err := pty.Open(consoleCols, consoleRows)
-	if err != nil {
-		return nil, err
-	}
-	defer slave.Close()
-	stdinR, stdinW, err := os.Pipe()
-	if err != nil {
-		master.Close()
-		return nil, err
-	}
-	defer stdinR.Close()
-	stdoutR, stdoutW, err := os.Pipe()
-	if err != nil {
-		master.Close()
-		stdinW.Close()
-		return nil, err
-	}
-	defer stdoutW.Close()
-
-	p := &proc{master: master, stdin: stdinW, stdout: stdoutR, in: &watched{r: stdoutR}, exited: make(chan struct{})}
-	if err := begin(p, stdinR, stdoutW, slave); err != nil {
-		master.Close()
-		stdinW.Close()
-		stdoutR.Close()
-		return nil, err
-	}
-	go p.wait()
-	return p, nil
-}
-
-// pid is the process of the transport. A session on a control master has none here.
-func (p *proc) pid() int {
-	if p.cmd == nil {
-		return 0
-	}
-	return p.cmd.Process.Pid
-}
-
-// awaitExit returns once the process has exited, and leaves it a zombie. An error means the host cannot tell.
-func awaitExit(pid int) error {
-	var info unix.Siginfo
-	for {
-		err := unix.Waitid(unix.P_PID, pid, &info, unix.WEXITED|unix.WNOWAIT, nil)
-		if err != unix.EINTR {
-			return err
-		}
-	}
-}
-
-// wait reaps the leader and records its status.
-func (p *proc) wait() {
-	if p.ride != nil {
-		p.status = p.ride.wait()
-		close(p.exited)
-		return
-	}
-	// The leader stays a zombie until it is reaped below, so its process group cannot be another's meanwhile.
-	waitErr := p.awaitExit(p.cmd.Process.Pid)
-	p.reapMu.Lock()
-	if waitErr != nil {
-		// Nothing tells when the leader exits, so the group ends now, while the leader is not reaped.
-		p.waitErr = waitErr
-		_ = syscall.Kill(-p.cmd.Process.Pid, syscall.SIGKILL)
-	}
-	p.reaped = true
-	p.reapMu.Unlock()
-	err := p.cmd.Wait()
-	var exit *exec.ExitError
-	switch {
-	case err == nil:
-		p.status = 0
-	case errors.As(err, &exit):
-		p.status = exit.ExitCode()
-	default:
-		p.status = -1
-	}
-	close(p.exited)
-}
-
-// signal sends sig to the transport's process group while its leader is not reaped.
-func (p *proc) signal(sig syscall.Signal) {
-	if p.ride != nil {
-		p.ride.close()
-		return
-	}
-	p.reapMu.Lock()
-	defer p.reapMu.Unlock()
-	if !p.reaped {
-		_ = syscall.Kill(-p.cmd.Process.Pid, sig)
-	}
-}
-
-// stop ends the transport's process group: SIGTERM, then SIGKILL when it does not go. It returns once the leader is
-// reaped.
-func (p *proc) stop() {
-	p.signal(syscall.SIGTERM)
-	select {
-	case <-p.exited:
-	case <-time.After(killGrace):
-		p.signal(syscall.SIGKILL)
-		<-p.exited
-	}
-}
-
-// watched reads the transport's output for the driver, and records whether anything came and whether it ended.
-type watched struct {
-	r              io.Reader
-	traffic, ended atomic.Bool
-}
-
-func (w *watched) Read(b []byte) (int, error) {
-	n, err := w.r.Read(b)
-	if n > 0 {
-		w.traffic.Store(true)
-	}
-	if err != nil {
-		w.ended.Store(true)
-	}
-	return n, err
 }

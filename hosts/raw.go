@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wow-look-at-my/go-tmux/link"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/pty"
 )
@@ -23,9 +24,10 @@ const sshFailed = 255
 // raw is the carrier of a program that runs on the terminal of its connection.
 type raw struct {
 	r *remote
-	// mu guards pty, which start sets.
-	mu  sync.Mutex
-	pty *pty.Pty
+	// mu guards the carrier, which start sets: gmux's own ssh, or the terminal of a program of this machine.
+	mu     sync.Mutex
+	native *link.Program
+	pty    *pty.Pty
 }
 
 func newRaw(r *remote) *raw { return &raw{r: r} }
@@ -47,7 +49,49 @@ func (w *raw) start() {
 	r.queued = nil
 	r.mu.Unlock()
 	env := spawnEnv(r.spawn.Env)
-	argv := r.h.cfg.Transport().Terminal(rawLine(r.spawn.Dir, env, r.spawn.Command))
+	line := rawLine(r.spawn.Dir, env, r.spawn.Command)
+	native := r.h.cfg.Transport().Native
+	if native == nil {
+		w.outside(line, env, cols, rows, queued)
+		return
+	}
+	program, ctx := link.NewProgram(terminalName(env), cols, rows, r.sink.Output)
+	w.mu.Lock()
+	w.native = program
+	w.mu.Unlock()
+	w.begun(cols, rows)
+	if len(queued) > 0 {
+		program.Queue(queued)
+	}
+	go func() {
+		status, err := program.Run(ctx, native, line)
+		if errors.Is(err, link.ErrProgram) {
+			w.mu.Lock()
+			w.native = nil
+			w.mu.Unlock()
+			w.outside(line, env, cols, rows, queued)
+			return
+		}
+		why := ""
+		if err != nil {
+			why = err.Error()
+		}
+		w.over(status, why)
+	}()
+}
+
+// begun marks the program as started. The pane's own screen answers the program from here on.
+func (w *raw) begun(cols, rows int) {
+	w.r.mu.Lock()
+	w.r.started = true
+	w.r.mu.Unlock()
+	w.r.sink.Replace(mux.Snapshot{Cols: cols, Rows: rows})
+}
+
+// outside runs the transport as a program of this machine, on a terminal of its own.
+func (w *raw) outside(line, env []string, cols, rows int, queued []byte) {
+	r := w.r
+	argv := r.h.cfg.Transport().Terminal(line)
 	if len(argv) == 0 {
 		r.finish(-1, "no command reaches "+r.h.cfg.Name)
 		return
@@ -60,11 +104,7 @@ func (w *raw) start() {
 	w.mu.Lock()
 	w.pty = started
 	w.mu.Unlock()
-	r.mu.Lock()
-	r.started = true
-	r.mu.Unlock()
-	// The pane's own screen answers the program from here on.
-	r.sink.Replace(mux.Snapshot{Cols: cols, Rows: rows})
+	w.begun(cols, rows)
 	if len(queued) > 0 {
 		_, _ = started.Write(queued)
 	}
@@ -77,15 +117,21 @@ func (w *raw) start() {
 	go w.read()
 }
 
-// localEnv is the environment of the transport: this server's, with the name of the pane's terminal. ssh gives
-// that name to the host.
-func localEnv(spawn []string) []string {
+// terminalName is the TERM of an environment, or empty.
+func terminalName(env []string) string {
 	term := ""
-	for _, entry := range spawn {
+	for _, entry := range env {
 		if value, ok := strings.CutPrefix(entry, "TERM="); ok {
 			term = value
 		}
 	}
+	return term
+}
+
+// localEnv is the environment of the transport: this server's, with the name of the pane's terminal. ssh gives
+// that name to the host.
+func localEnv(spawn []string) []string {
+	term := terminalName(spawn)
 	env := make([]string, 0, len(os.Environ())+1)
 	for _, entry := range os.Environ() {
 		if term == "" || !strings.HasPrefix(entry, "TERM=") {
@@ -113,14 +159,29 @@ func (w *raw) read() {
 	}
 	<-term.Done()
 	term.Close()
-	status, why := term.ExitCode(), ""
-	if status == sshFailed && w.r.h.cfg.Transport().Kind == "ssh" {
+	w.over(term.ExitCode(), "")
+}
+
+// over ends the program with its status. A status with no reason can be that of the connection.
+func (w *raw) over(status int, why string) {
+	if why == "" && status == sshFailed && w.r.h.cfg.Transport().Kind == "ssh" {
 		why = "the connection to " + w.r.h.cfg.Name + " ended, and the program with it"
 	}
 	w.r.finish(status, why)
 }
 
+// own is the program over gmux's own ssh, or nil.
+func (w *raw) own() *link.Program {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.native
+}
+
 func (w *raw) write(b []byte) error {
+	if program := w.own(); program != nil {
+		_, err := program.Write(b)
+		return err
+	}
 	term := w.term()
 	if term == nil {
 		return nil
@@ -130,6 +191,10 @@ func (w *raw) write(b []byte) error {
 }
 
 func (w *raw) resize(cols, rows int) {
+	if program := w.own(); program != nil {
+		_ = program.Resize(cols, rows)
+		return
+	}
 	if term := w.term(); term != nil {
 		_ = term.Resize(cols, rows, 0, 0)
 	}
@@ -137,6 +202,10 @@ func (w *raw) resize(cols, rows int) {
 
 // end hangs the terminal up, which ends the connection and the program.
 func (w *raw) end() {
+	if program := w.own(); program != nil {
+		program.Close()
+		return
+	}
 	term := w.term()
 	if term == nil {
 		return
@@ -156,6 +225,9 @@ func (w *raw) stop() { w.end() }
 
 // process reads what the terminal runs in its foreground, which is the transport.
 func (w *raw) process() mux.Process {
+	if w.own() != nil {
+		return mux.Process{Name: "ssh"}
+	}
 	term := w.term()
 	if term == nil {
 		return mux.Process{}

@@ -79,7 +79,7 @@ var started = set.Of("Start", "Run", "Output", "CombinedOutput")
 // A server the killer never takes gives that score to all it starts with a plain start, and to all those start.
 // Each package of the server starts its programs through Begin, Run, Output or Combined of this package.
 func TestNoPackageOfTheServerStartsAProgramWithAPlainStart(t *testing.T) {
-	dirs := []string{"../link", "../hosts", "../prs", "../terminfo", "../server", "../mux", "../stats", "../ui", "../cli", "."}
+	dirs := []string{"../link", "../hosts", "../prs", "../terminfo", "../server", "../mux", "../stats", "../ui", "../cli", "../sshconf", "../sshc", "."}
 	for _, dir := range dirs {
 		files, err := filepath.Glob(filepath.Join(dir, "*.go"))
 		require.NoError(t, err)

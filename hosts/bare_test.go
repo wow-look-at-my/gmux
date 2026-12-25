@@ -526,7 +526,7 @@ func TestAHostGoesOnPastAKeeperThatStartsAndDoesNotComeUp(t *testing.T) {
 
 func TestTheScriptsOfAHostAreOneLineThatAShellReads(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0, nil, true), "windows": autoWindows("one"), "kept": keptLine("one"),
+		"keeper": autoKeeper("gmux", "one", 0, nil, true, false), "windows": autoWindows("one"), "kept": keptLine("one"),
 		"raw": rawLine("/tmp", []string{"A=b"}, []string{"sh"}),
 	}
 	for name, argv := range lines {

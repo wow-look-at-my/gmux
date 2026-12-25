@@ -11,7 +11,8 @@ require (
 	github.com/wow-look-at-my/go-containers v0.0.0
 	github.com/wow-look-at-my/simple-stats-api v0.0.0
 	github.com/wow-look-at-my/tml v0.0.0
-	golang.org/x/sys v0.49.0
+	golang.org/x/crypto v0.62.0
+	golang.org/x/sys v0.51.0
 )
 
 require (
@@ -21,6 +22,10 @@ require (
 	github.com/wow-look-at-my/xml-validator/reader v0.0.0 // indirect
 	github.com/wow-look-at-my/xml-validator/validator v0.0.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
+	golang.org/x/net v0.65.0
 )
+
+// The ssh protocol under sshc is the fork's, and only its master carries it: v0.0.0 follows master, not a release.
+replace golang.org/x/crypto => github.com/wow-look-at-my/go-crypto v0.0.0
 
 godebug requires-go-toolchain=1 // upstream go cannot build this module: run go-toolchain

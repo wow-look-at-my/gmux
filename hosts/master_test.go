@@ -116,6 +116,31 @@ func TestGmuxRidesNoMasterTheUserOpened(t *testing.T) {
 	assert.True(t, runs())
 }
 
+func TestAHostThatSharesRunsOnTheConnectionOfTheUser(t *testing.T) {
+	sshd := sshtest.Start(t)
+	config, port, runs := usersMaster(t, sshd)
+	key, err := os.ReadFile(sshd.Key)
+	require.NoError(t, err)
+	require.NoError(t, os.Remove(sshd.Key))
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), config, func(h *Host, _ *Options) { h.Share, h.Forwards = true, true })
+	_, p := remoteSession(t, newMux(t, manager), "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp }, wait, tick)
+	assert.Equal(t, 1, sshd.Logins(), "gmux signed in for itself")
+	assert.True(t, forwards(port))
+
+	// The user ends the connection. gmux then signs in for itself, and the port is its own to open.
+	require.NoError(t, os.WriteFile(sshd.Key, key, 0o600))
+	before := p.Info().Since
+	require.True(t, runs())
+	require.NoError(t, exec.Command("ssh", "-F", config, "-O", "exit", "t").Run())
+	require.Eventually(t, func() bool { return p.Info().Link == mux.LinkUp && p.Info().Since.After(before) }, wait, tick)
+	assert.Equal(t, 2, sshd.Logins())
+	assert.True(t, forwards(port), "gmux opens the port now")
+	p.Input([]byte("back\r"))
+	shows(t, p, "back")
+}
+
 func TestALinkComesBackWithinSecondsOfItsHost(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
@@ -236,6 +261,55 @@ func TestLinksToOneHostThatStartTogetherSignInOnce(t *testing.T) {
 	assert.Equal(t, 1, sshd.Logins(), "each link signed in on its own")
 }
 
+// sshProgram is the path of the ssh program. A host whose command names it is reached by the program, and not by
+// gmux's own ssh.
+func sshProgram(t *testing.T) string {
+	t.Helper()
+	path, err := exec.LookPath("ssh")
+	require.NoError(t, err)
+	return path
+}
+
+func TestGmuxReachesAHostWithNoSSHProgram(t *testing.T) {
+	t.Serial("the test takes ssh off the PATH of this process to prove that nothing starts it")
+	sshd := sshtest.Start(t)
+	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
+	userSession(t, srv)
+	config := sshd.Config()
+	dir := t.TempDir()
+	starts := filepath.Join(dir, "starts")
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ssh"), []byte("#!/bin/sh\necho \"$@\" >>'"+starts+"'\nexit 255\n"), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+
+	manager, _ := sshManager(t, srv, config, nil)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	_, err := manager.Follow(m, "t")
+	require.NoError(t, err)
+	require.Eventually(t, func() bool { return manager.Status()[0].MirrorUp }, wait, tick)
+	p.Input([]byte("typed\n"))
+	shows(t, p, "typed")
+	assert.NoFileExists(t, starts, "gmux started the ssh program")
+	assert.Equal(t, 1, sshd.Logins())
+}
+
+func TestAHostOnlyTheSSHProgramCanReachIsReachedByIt(t *testing.T) {
+	sshd := sshtest.Start(t)
+	real, err := exec.LookPath("ssh")
+	require.NoError(t, err)
+	// The ssh on the PATH is a later release: it knows a setting that this client does not.
+	dir := t.TempDir()
+	later := "#!/bin/sh\nexec '" + real + "' -o IgnoreUnknown=LaterSetting \"$@\"\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "ssh"), []byte(later), 0o700))
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	manager, l := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config("LaterSetting yes"), nil)
+	m := newMux(t, manager)
+	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
+	shows(t, p, "ready")
+	assert.True(t, l.said("the ssh program reaches it"), "the log does not say which ssh is used")
+}
+
 // A host that is connected costs no start of a program.
 func TestAConnectedHostStartsNoMoreSSH(t *testing.T) {
 	sshd := sshtest.Start(t)
@@ -272,7 +346,8 @@ func TestAConnectedHostStartsNoMoreSSH(t *testing.T) {
 func TestTheMasterOfGmuxIsInGmuxsOwnDirectory(t *testing.T) {
 	sshd := sshtest.Start(t)
 	control := filepath.Join(sshd.Dir, "cm")
-	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config(), func(_ *Host, o *Options) {
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config(), func(h *Host, o *Options) {
+		h.SSH[0] = sshProgram(t)
 		o.ControlDir = control
 	})
 	m := newMux(t, manager)
@@ -290,12 +365,13 @@ func TestTheMasterOfGmuxIsInGmuxsOwnDirectory(t *testing.T) {
 // longest path gmux accepts has to work on every host the tests run on.
 func TestAMasterSocketAtTheLongestPathWorks(t *testing.T) {
 	sshd := sshtest.Start(t)
-	key := Host{Name: "t", SSH: []string{"ssh", "-F", sshd.Config()}}.masterKey()
+	key := Host{Name: "t", SSH: []string{sshProgram(t), "-F", sshd.Config()}}.masterKey()
 	room := maxMasterSocket - len(masterSocket(sshd.Dir, key)) - 1
 	require.Positive(t, room, "the directory of the test leaves no room for a longer one")
 	control := filepath.Join(sshd.Dir, strings.Repeat("d", room))
 	require.Len(t, masterSocket(control, key), maxMasterSocket)
-	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config(), func(_ *Host, o *Options) {
+	manager, _ := sshManager(t, tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0]), sshd.Config(), func(h *Host, o *Options) {
+		h.SSH[0] = sshProgram(t)
 		o.ControlDir = control
 	})
 	m := newMux(t, manager)
@@ -310,7 +386,9 @@ func TestAHostWhoseMasterSocketIsTooLongSignsInForEachConnection(t *testing.T) {
 	sshd := sshtest.Start(t)
 	srv := tmuxtest.NewServer(t, tmuxtest.Binaries(t)[0])
 	dir := filepath.Join(sshd.Dir, strings.Repeat("d", maxMasterSocket))
-	manager, l := sshManager(t, srv, sshd.Config(), func(_ *Host, o *Options) { o.ControlDir = dir })
+	manager, l := sshManager(t, srv, sshd.Config(), func(h *Host, o *Options) {
+		h.SSH[0], o.ControlDir = sshProgram(t), dir
+	})
 	m := newMux(t, manager)
 	_, p := remoteSession(t, m, "stty -echo; echo ready; exec cat")
 	shows(t, p, "ready")

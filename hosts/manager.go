@@ -82,6 +82,8 @@ type Manager struct {
 	gates  map[string]*link.Gate
 	// owned holds the master key of each ssh host that was looked at, with what the user's ssh config said of it.
 	owned map[string]configAnswer
+	// natives holds gmux's own ssh to each of those hosts, by the same key.
+	natives map[string]*link.Native
 
 	// follow is the hosts whose sessions show with nobody asking.
 	follow follower
@@ -107,7 +109,7 @@ func New(o Options) *Manager {
 	if o.PauseAfter <= 0 {
 		o.PauseAfter = pauseAfter
 	}
-	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]configAnswer{}}
+	return &Manager{o: o, hosts: map[string]*host{}, gates: map[string]*link.Gate{}, owned: map[string]configAnswer{}, natives: map[string]*link.Native{}}
 }
 
 // gate is the gate the links to one ssh destination share, so that one of them signs in at a time. A keeper and a

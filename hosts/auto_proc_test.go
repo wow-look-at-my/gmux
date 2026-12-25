@@ -187,7 +187,7 @@ func TestASessionOfTheUsersIsNeverTheKeepers(t *testing.T) {
 		assert.ElementsMatch(t, []string{"work", "gmux"}, names, "a session named gmux is the user's, and is listed")
 
 		// A pane of this server holds the program of that window, so the keeper goes where the program is.
-		keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true)
+		keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true, false)
 		line(t, path, dir, keeper)
 		clients, err := tmux("list-clients", "-F", "#{client_control_mode}")
 		require.NoError(t, err)
@@ -231,7 +231,17 @@ func TestTheProgramOfASocketIsTheFileItsProcessWasStartedAs(t *testing.T) {
 	dir, err := os.MkdirTemp("", "sb")
 	require.NoError(t, err)
 	t.Cleanup(func() { os.RemoveAll(dir) })
-	socket := filepath.Join(dir, "s.sock")
+	link := filepath.Join(dir, "link")
+	require.NoError(t, os.Symlink(dir, link))
+	// One socket has its own path, and the other was made through a link.
+	for _, socket := range []string{filepath.Join(dir, "s.sock"), filepath.Join(link, "l.sock")} {
+		socketNamesUs(t, socket)
+	}
+}
+
+// socketNamesUs listens on a socket and checks that this process is found by it.
+func socketNamesUs(t *testing.T, socket string) {
+	t.Helper()
 	ln, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 	require.NoError(t, err)
 	t.Cleanup(func() { ln.Close() })

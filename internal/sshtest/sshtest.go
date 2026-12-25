@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"os/user"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -19,8 +20,36 @@ import (
 	"github.com/wow-look-at-my/go-containers/set"
 )
 
-// sshd is where the OpenSSH server is.
-const sshd = "/usr/sbin/sshd"
+// program is the OpenSSH server on the PATH, or else where the packages put it. sshd wants its whole path.
+func program(t testing.TB) string {
+	if path, err := exec.LookPath("sshd"); err == nil {
+		return path
+	}
+	const path = "/usr/sbin/sshd"
+	_, err := os.Stat(path)
+	require.NoError(t, err, "this test drives a real sshd: install openssh-server")
+	return path
+}
+
+// patience is the line that lets a test fail many sign-ins. Without it, a newer sshd refuses this machine for a while.
+// An older one has no such limit, and does not start with the line.
+func patience(sshd string) []string {
+	const line = "PerSourcePenalties no"
+	if exec.Command(sshd, "-G", "-f", os.DevNull, "-o", line).Run() != nil {
+		return nil
+	}
+	return []string{line}
+}
+
+// Kinds are the kinds of plain key that the installed ssh makes with no device.
+func Kinds(t testing.TB) []string {
+	t.Helper()
+	out, err := exec.Command("ssh", "-Q", "key-plain").Output()
+	require.NoError(t, err, "this test drives a real ssh: install openssh-client")
+	return slices.DeleteFunc(strings.Fields(string(out)), func(name string) bool {
+		return name == "ssh-dss" || name == "ssh-mldsa44-ed25519@openssh.com" || strings.HasPrefix(name, "sk-")
+	})
+}
 
 // Server is an sshd of the test's own. The test's end stops it and every session it serves.
 type Server struct {
@@ -37,9 +66,8 @@ type Server struct {
 // given goes into the server's config, such as a SetEnv that gives its sessions a PATH of the test's own.
 func Start(t testing.TB, lines ...string) *Server {
 	t.Helper()
-	_, err := os.Stat(sshd)
-	require.NoError(t, err, "this test drives a real sshd: install openssh-server")
-	_, err = exec.LookPath("ssh")
+	sshd := program(t)
+	_, err := exec.LookPath("ssh")
 	require.NoError(t, err, "this test drives a real ssh: install openssh-client")
 	// A control socket's path has a small limit, so the directory is short rather than the test's own.
 	dir, err := os.MkdirTemp("", "ss")
@@ -59,12 +87,13 @@ func Start(t testing.TB, lines ...string) *Server {
 	known := fmt.Sprintf("[127.0.0.1]:%d %s", s.Port, hostPub)
 	require.NoError(t, os.WriteFile(s.KnownHosts, []byte(known), 0o600))
 	config := filepath.Join(dir, "sshd_config")
-	require.NoError(t, os.WriteFile(config, []byte(strings.Join(append(append([]string{
-		"Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
+	require.NoError(t, os.WriteFile(config, []byte(strings.Join(slices.Concat([]string{
+		// A port the host picks is then free on the address the tests connect to, and not only on that of IPv6.
+		"AddressFamily inet", "Port " + strconv.Itoa(s.Port), "ListenAddress 127.0.0.1", "HostKey " + filepath.Join(dir, "host"),
 		"AuthorizedKeysFile " + filepath.Join(dir, "authorized_keys"), "PidFile " + filepath.Join(dir, "sshd.pid"),
 		"PasswordAuthentication no", "KbdInteractiveAuthentication no", "PermitRootLogin yes", "StrictModes no",
 		"UsePAM no",
-	}, lines...), ""), "\n")), 0o600))
+	}, patience(sshd), lines, []string{""}), "\n")), 0o600))
 	// sshd run by root needs its privilege separation directory. Run by anyone else, it serves only that user.
 	if os.Getuid() == 0 {
 		_ = os.MkdirAll("/run/sshd", 0o755)
@@ -128,6 +157,14 @@ func (s *Server) Config(lines ...string) string {
 	require.NoError(s.t, os.WriteFile(path, []byte(strings.Join(block, "\n")+"\n"), 0o600))
 	s.configs = append(s.configs, path)
 	return path
+}
+
+// Reload makes the server read its files again.
+func (s *Server) Reload() {
+	s.t.Helper()
+	require.NoError(s.t, s.cmd.Process.Signal(syscall.SIGHUP))
+	require.Eventually(s.t, func() bool { return strings.Count(s.log(), "Server listening") > 1 }, 10*time.Second, 10*time.Millisecond,
+		"sshd never came back: %s", s.log())
 }
 
 // Stranger is a key the server does not take.

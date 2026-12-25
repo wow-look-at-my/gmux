@@ -99,8 +99,8 @@ func TestTwoNamesOfOneMachineDoNotTakeEachOtherOffTheirSession(t *testing.T) {
 	assert.True(t, m.lone(other))
 	assert.True(t, m.lone(&host{m: m}), "a keeper that was nowhere yet is alone")
 
-	alone := strings.Join(autoKeeper("gmux", "one", 0, nil, true), " ")
-	both := strings.Join(autoKeeper("gmux", "one", 0, nil, false), " ")
+	alone := strings.Join(autoKeeper("gmux", "one", 0, nil, true, false), " ")
+	both := strings.Join(autoKeeper("gmux", "one", 0, nil, false, false), " ")
 	assert.Contains(t, alone, `attach-session -d -t "$ts"`, "a keeper alone in its session takes off a client a lost connection left")
 	assert.NotContains(t, both, "attach-session -d")
 	named := strings.Join(tmuxKeeper([]string{"tmux"}, "gmux", "one", nil, false), " ")
@@ -132,7 +132,7 @@ func TestAKeeperStartsWhereTheUsersConfEndsWhatHasNoClient(t *testing.T) {
 			os.RemoveAll(dir)
 		})
 
-		keeper := autoKeeper("gmux", "one", 0, nil, true)
+		keeper := autoKeeper("gmux", "one", 0, nil, true, false)
 		run := func() string {
 			cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
 			cmd.Env = env
@@ -159,7 +159,7 @@ func TestAServerTooOldForTheTmuxOfAHostIsNoHostWithoutPrograms(t *testing.T) {
 	tooOld := `case "$*" in -V) echo tmux 3.8;; *list-windows*) echo "server version is too old for client" >&2; exit 0;; *) exit 1;; esac`
 	path, said := farPath(t, map[string]string{"tmux": tooOld, "gmux": farGmux})
 	outsideBinDirs(t)
-	keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true)
+	keeper := autoKeeper("gmux", "one", 0, []string{"abc"}, true, false)
 	cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
 	cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
 	out, err := cmd.CombinedOutput()
@@ -176,7 +176,7 @@ func TestTheUsersServerThatFailsDoesNotCostAHostItsTmux(t *testing.T) {
 		`*"-L gmux-one "*) exit 0;; *list-windows*) echo "server exited unexpectedly" >&2; exit 1;; *) exit 1;; esac`
 	path, said := farPath(t, map[string]string{"tmux": fussy})
 	outsideBinDirs(t)
-	keeper := autoKeeper("gmux", "one", 0, nil, true)
+	keeper := autoKeeper("gmux", "one", 0, nil, true, false)
 	cmd := exec.Command(filepath.Join(path, keeper[0]), keeper[1:]...)
 	cmd.Env = []string{"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(), "XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir()}
 	out, err := cmd.CombinedOutput()

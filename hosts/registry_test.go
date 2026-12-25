@@ -30,6 +30,17 @@ func TestARegistryKeepsItsHosts(t *testing.T) {
 	assert.Equal(t, Host{Name: "elsewhere"}, back.Find("elsewhere"), "a name nobody registered is an ssh destination")
 }
 
+func TestAHostWithItsPortsHasAConnectionOfItsOwn(t *testing.T) {
+	plain, ports := Host{Name: "db"}, Host{Name: "db", Forwards: true}
+	assert.NotEqual(t, plain.masterKey(), ports.masterKey())
+	assert.True(t, ports.Transport().Forwards)
+	assert.Equal(t, "ssh db", reachedBy(plain))
+	assert.Equal(t, "ssh db with its ports", reachedBy(ports))
+	shared := Host{Name: "db", Share: true}
+	assert.NotEqual(t, plain.masterKey(), shared.masterKey())
+	assert.Equal(t, "ssh db on your own connection", reachedBy(shared))
+}
+
 func TestABrokenRegistryIsAnError(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "hosts.json")
 	require.NoError(t, os.WriteFile(path, []byte("{"), 0o600))

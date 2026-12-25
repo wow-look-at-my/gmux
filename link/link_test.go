@@ -212,6 +212,10 @@ func TestAnSSHTransportTakesTheUsersSSHCommand(t *testing.T) {
 	assert.NotContains(t, strings.Join(set.Command([]string{"true"}), " "), "ConnectTimeout", "the user's own limit stands")
 	assert.Contains(t, set.Command([]string{"true"}), "RemoteCommand=none", "ssh runs no command beside a RemoteCommand of the config")
 	assert.NotContains(t, own.Command([]string{"true"}), "RemoteCommand=none", "an old ssh does not know the option")
+	ports := own
+	ports.Forwards = true
+	assert.NotContains(t, ports.Command([]string{"true"}), "ClearAllForwardings=yes")
+	assert.Contains(t, ports.Terminal([]string{"true"}), "ClearAllForwardings=yes")
 	// A program that ends with its connection has a connection of its own, which only the user's config ends.
 	assert.Equal(t, []string{"ssh", "-F", "/etc/work", "-o", "ClearAllForwardings=yes", "-o", "ConnectTimeout=10",
 		"-o", "ControlPath=none", "-tt", "-e", "none", "box", "--", "top"}, own.Terminal([]string{"top"}))

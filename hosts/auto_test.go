@@ -1,6 +1,7 @@
 package hosts
 
 import (
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -140,7 +141,7 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 	} {
 		fake := `L=` + c.socket + `; W="` + c.window + `"; case "$*" in ` + windows + `-V) echo tmux 3.4;; esac`
 		kept, said := farPath(t, map[string]string{"gmux": farGmux, "tmux": fake})
-		assert.Equal(t, c.want, last(runs(t, kept, said, autoKeeper("gmux", "one", 0, []string{"abc"}, true))),
+		assert.Equal(t, c.want, last(runs(t, kept, said, autoKeeper("gmux", "one", 0, []string{"abc"}, true, false))),
 			"tmux keeps the programs of this server that are in %s", place)
 	}
 	// The user's socket holds a window of this server that no pane holds. It stays the user's, and the gmux keeps.
@@ -165,7 +166,7 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0, []string{"abc"}, true), "mirror": autoMirror("it's"), "sessions": autoSessions(),
+		"keeper": autoKeeper("gmux", "one", 0, []string{"abc"}, true, false), "mirror": autoMirror("it's"), "sessions": autoSessions(),
 		"probe": autoProbe(), "windows": autoWindows("one"),
 		"unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
 		"carrier":  autoCarrier(), "named": tmuxKeeper([]string{"tmux", "-L", "it's"}, "gmux", "one", nil, true),
@@ -182,9 +183,21 @@ func TestATmuxThatFailsIsAnErrorAndATmuxWithNoServerHasNoSessions(t *testing.T) 
 	broken := `case "$*" in *list-windows*) echo "server exited unexpectedly" >&2; exit 1;; esac`
 	idle := `case "$*" in *list-windows*) echo "no server running on /tmp/tmux-1/default" >&2; exit 1;; esac`
 
-	path, _ := farPath(t, map[string]string{"gmux": farGmux, "tmux": broken})
+	path, _ := farPath(t, map[string]string{"tmux": broken})
 	_, err := autoManager(t, path).Sessions("far")
 	require.ErrorContains(t, err, "server exited unexpectedly", "a tmux that fails is not a tmux with no sessions")
+
+	path, _ = farPath(t, map[string]string{"gmux": farGmux, "tmux": broken})
+	manager := autoManager(t, path)
+	var log []string
+	manager.o.Logf = func(format string, args ...any) { log = append(log, fmt.Sprintf(format, args...)) }
+	for range 2 {
+		names, err := manager.Sessions("far")
+		require.NoError(t, err, "the gmux of a host comes first")
+		assert.Equal(t, []string{"work", "both"}, names)
+		require.NoError(t, manager.Connect("far"))
+	}
+	assert.Equal(t, []string{"far: its tmux did not answer, so gmux shows no session of that tmux: server exited unexpectedly"}, log, "the log says it one time")
 
 	path, _ = farPath(t, map[string]string{"tmux": idle})
 	names, err := autoManager(t, path).Sessions("far")
@@ -195,6 +208,45 @@ func TestATmuxThatFailsIsAnErrorAndATmuxWithNoServerHasNoSessions(t *testing.T) 
 	names, err = autoManager(t, path).Sessions("far")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"work", "both"}, names, "the gmux there still lists its own")
+}
+
+// A tmux session the user closed here is still there while its tmux gives no answer.
+func TestAViewTheUserClosedStaysClosedWhileTheTmuxOfItsHostIsSilent(t *testing.T) {
+	t.Serial("the fake tmux of the host fails while a file exists, and the shell lines find that tmux by the PATH of the process")
+	broken := filepath.Join(t.TempDir(), "broken")
+	path, _ := farPath(t, map[string]string{
+		"gmux": farGmux,
+		"tmux": `case "$*" in *list-windows*) if [ -e ` + broken + ` ]; then echo "server exited unexpectedly" >&2; exit 1; fi; echo "- 0 w logs";; esac`,
+	})
+	manager := autoManager(t, path)
+	m := newMux(t, manager)
+	targets := func() []string {
+		t.Helper()
+		made, err := manager.Follow(m, "far")
+		require.NoError(t, err)
+		var names []string
+		for _, s := range made {
+			info, ok := m.Info(s)
+			require.True(t, ok)
+			names = append(names, info.Target)
+			m.KillSession(s)
+		}
+		return names
+	}
+	assert.Equal(t, []string{"work", "both", "logs"}, targets())
+	require.NoError(t, os.WriteFile(broken, nil, 0o600))
+	assert.Empty(t, targets(), "the tmux went silent")
+	require.NoError(t, os.Remove(broken))
+	assert.Empty(t, targets(), "the tmux answers again, with a session the user closed")
+}
+
+// The programs of a server are where its keeper last found them. A tmux that fails there does not keep it from them.
+func TestAKeeperWhoseProgramsAreInTheGmuxAsksNoTmux(t *testing.T) {
+	path, said := farPath(t, map[string]string{"gmux": farGmux, "tmux": `echo "server exited unexpectedly" >&2; exit 1`})
+	outsideBinDirs(t)
+	manager := New(Options{Owner: "one", Logf: t.Logf})
+	h := &host{m: manager, cfg: Host{Name: "far", Kind: "local"}, inGmux: true, remotes: []*remote{{key: "abc", started: true}}}
+	assert.Equal(t, []string{"gmux server control"}, runs(t, path, said, h.Command())[1:], "the first call asks the gmux whether it starts")
 }
 
 func TestAHostWithACommandOfItsOwnRunsThatCommand(t *testing.T) {
@@ -327,7 +379,7 @@ func TestAHostRunsTheNewestGmuxItHas(t *testing.T) {
 		return `case "$1" in version) echo "gmux version ` + release + ` (0123abc)";; esac`
 	}
 	path, said := farPath(t, map[string]string{"gmux": version("283")})
-	keeper := autoKeeper("gmux", "one", 0, nil, true)
+	keeper := autoKeeper("gmux", "one", 0, nil, true, false)
 
 	// The server there started from the gmux on the PATH. A newer one is installed where the PATH does not look.
 	home := t.TempDir()
@@ -356,7 +408,7 @@ func TestAHostRunsTheNewestGmuxItHas(t *testing.T) {
 // a scope of the user's systemd, in a group with no memory figures. This happens when the user has a scope that
 // lasts.
 func TestATmuxTheKeeperStartsKeepsApartFromSystemdOomd(t *testing.T) {
-	keeper := autoKeeper("gmux", "one", 0, nil, true)
+	keeper := autoKeeper("gmux", "one", 0, nil, true, false)
 	// This systemd-run gives no scope: it runs the command where it is, which is the group of the test.
 	scope := `case "$*" in *" true") exit 0;; esac; for a in "$@"; do shift; if [ "$a" = "--" ]; then break; fi; done; exec "$@"`
 	host := func(oomd, lingers string) (calls []string, said string, groups string) {
@@ -432,7 +484,7 @@ func farLogin(lingers string, manager ...string) string {
 
 // Some hosts end the processes of a user who signs out. A tmux started over a connection would end with it.
 func TestATmuxTheKeeperStartsOutlastsASignOutThatEndsProcesses(t *testing.T) {
-	keeper := autoKeeper("gmux", "one", 0, nil, true)
+	keeper := autoKeeper("gmux", "one", 0, nil, true, false)
 	me, err := user.Current()
 	require.NoError(t, err)
 	// This systemd-run gives no scope: it runs the command where it is.
@@ -480,7 +532,7 @@ func TestATmuxTheKeeperStartsOutlastsASignOutThatEndsProcesses(t *testing.T) {
 func TestALineLeavesNoFileOnAHost(t *testing.T) {
 	path, said := farPath(t, map[string]string{"tmux": farTmux})
 	for name, argv := range map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0, nil, true), "sessions": autoSessions(), "probe": autoProbe(), "windows": autoWindows("one"),
+		"keeper": autoKeeper("gmux", "one", 0, nil, true, false), "sessions": autoSessions(), "probe": autoProbe(), "windows": autoWindows("one"),
 		"mirror": autoMirror("logs"), "unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
 	} {
 		calls, dirs := far(t, path, said, t.TempDir(), argv)

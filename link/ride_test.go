@@ -113,7 +113,8 @@ func fakeMaster(t *testing.T, greeting []byte) (socket string) {
 	return socket
 }
 
-var greeting = words(8, muxHello, muxVersion)
+// greeting is a hello with the version of the protocol.
+var greeting = []byte{0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 4}
 
 func TestAMasterThatGivesNoAnswerRunsAndCarriesNothing(t *testing.T) {
 	for name, c := range map[string]struct {
@@ -122,7 +123,7 @@ func TestAMasterThatGivesNoAnswerRunsAndCarriesNothing(t *testing.T) {
 	}{
 		"greets":           {greeting, true},
 		"silent":           {nil, true},
-		"another protocol": {words(8, muxHello, 9), false},
+		"another protocol": {[]byte{0, 0, 0, 8, 0, 0, 0, 1, 0, 0, 0, 9}, false},
 	} {
 		transport := Transport{Kind: "ssh", Dest: "t", Master: fakeMaster(t, c.greeting)}
 		ctx, cancel := context.WithTimeout(t.Context(), 200*time.Millisecond)
