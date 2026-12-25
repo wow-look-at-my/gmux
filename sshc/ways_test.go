@@ -17,7 +17,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/wow-look-at-my/go-tmux/internal/gss"
 	"github.com/wow-look-at-my/go-tmux/internal/sshtest"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh"

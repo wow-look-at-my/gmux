@@ -12,7 +12,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/wow-look-at-my/go-tmux/internal/gss"
 	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
 	"github.com/wow-look-at-my/go-tmux/sshconf"
 	"golang.org/x/crypto/ssh/agent"
@@ -44,8 +43,6 @@ type signIn struct {
 	// words counts the passwords that were asked for.
 	words int
 
-	tickets   *gss.Client
-	noTickets bool
 	// program is why the ssh program can sign in where this client cannot.
 	program string
 }
@@ -100,6 +97,10 @@ func rekey(words []string) (size uint64, last time.Duration, err error) {
 func (s *signIn) config() (*ssh.ClientConfig, error) {
 	conf := s.conf
 	s.address = net.JoinHostPort(conf.HostName, strconv.Itoa(conf.Port))
+	if conf.Yes("gssapikeyexchange") && hasTicket(s.ctx) {
+		// The ticket then proves the host too, before any host key does.
+		return nil, failed(Program, "GSSAPIKeyExchange: the user has a Kerberos ticket, which only the ssh program uses")
+	}
 	keys, err := s.hostKeys()
 	if err != nil {
 		return nil, err
@@ -108,7 +109,7 @@ func (s *signIn) config() (*ssh.ClientConfig, error) {
 	config := &ssh.ClientConfig{
 		Config: ssh.Config{OpenSSHCompat: true}, ClientVersion: "SSH-2.0-gmux",
 		User: conf.User, HostKeyCallback: keys.verify, AuthCallback: s.next,
-		PasswordChangeCallback: s.newPassword, GSSAPIKeyExchange: s.kerberosExchange(),
+		PasswordChangeCallback: s.newPassword,
 		BannerCallback: func(message string) error {
 			if s.o.Console != nil && !s.quiet() {
 				_, _ = io.WriteString(s.o.Console, message)

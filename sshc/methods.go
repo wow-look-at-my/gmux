@@ -14,7 +14,6 @@ import (
 	"strings"
 	"syscall"
 
-	"github.com/wow-look-at-my/go-tmux/internal/gss"
 	"github.com/wow-look-at-my/go-tmux/internal/sshhelper"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"golang.org/x/crypto/ssh"
@@ -64,19 +63,9 @@ func (s *signIn) next(now *ssh.ClientAuthContext) (ssh.AuthMethod, error) {
 // method is one way to sign in, or nil when the config or the machine leaves it out.
 func (s *signIn) method(way string, tries int) ssh.AuthMethod {
 	switch way {
-	case "gssapi-keyex":
-		if s.conf.Yes("gssapikeyexchange") && s.tickets != nil {
-			return ssh.GSSAPIKeyexAuthMethod()
-		}
 	case "gssapi-with-mic":
-		if !s.conf.Yes("gssapiauthentication") {
-			return nil
-		}
-		if client := s.kerberos(); client != nil {
-			if s.unsafe {
-				client.KeepTickets()
-			}
-			return ssh.GSSAPIWithMICAuthMethod(client, s.conf.HostName)
+		if s.conf.Yes("gssapiauthentication") && hasTicket(s.ctx) {
+			s.program = "the user has a Kerberos ticket, which only the ssh program uses"
 		}
 	case "hostbased":
 		if s.conf.Yes("hostbasedauthentication") {
@@ -101,55 +90,9 @@ func (s *signIn) method(way string, tries int) ssh.AuthMethod {
 	return nil
 }
 
-// kerberos is the user's tickets for the host, or nil when the user has none that is good for it.
-func (s *signIn) kerberos() *gss.Client {
-	if s.tickets != nil || s.noTickets {
-		return s.tickets
-	}
-	s.noTickets = true
-	client, err := gss.New(gss.Options{
-		Delegate: s.conf.Yes("gssapidelegatecredentials"), Client: s.conf.Value("gssapiclientidentity"),
-		Server: s.conf.Value("gssapiserveridentity"), TrustDNS: s.conf.Yes("gssapitrustdns"),
-	})
-	if err == nil {
-		err = client.Check("host@" + s.conf.HostName)
-	}
-	if err != nil {
-		if errors.Is(err, gss.ErrUnsupportedCache) && hasTickets(s.ctx) {
-			s.program = "only the Kerberos library of this machine reads the tickets of the user"
-		}
-		if !errors.Is(err, gss.ErrNoTickets) {
-			s.o.logf("%s: Kerberos: %v", s.conf.Name, err)
-		}
-		return nil
-	}
-	s.tickets = client
-	return client
-}
-
-// hasTickets asks the klist of the machine for a ticket that is good now.
-func hasTickets(ctx context.Context) bool {
+// hasTicket asks the klist of the machine for a Kerberos ticket that is good now.
+func hasTicket(ctx context.Context) bool {
 	return pty.Run(exec.CommandContext(ctx, "klist", "-s")) == nil
-}
-
-// kerberosExchange is the key exchange with the tickets of the user, for a config that asks for it.
-func (s *signIn) kerberosExchange() *ssh.GSSAPIKeyExchange {
-	if !s.conf.Yes("gssapikeyexchange") {
-		return nil
-	}
-	client := s.kerberos()
-	if client == nil {
-		return nil
-	}
-	exchange := &ssh.GSSAPIKeyExchange{Client: client, Target: s.conf.HostName, Delegate: s.conf.Yes("gssapidelegatecredentials")}
-	if names := s.conf.Value("gssapikexalgorithms"); names != "" {
-		for _, name := range strings.Split(names, ",") {
-			if slices.Contains(ssh.GSSAPIKeyExchanges(), name) {
-				exchange.Algorithms = append(exchange.Algorithms, name)
-			}
-		}
-	}
-	return exchange
 }
 
 // hostbased are the host keys of this machine, which vouch for the user through ssh-keysign.

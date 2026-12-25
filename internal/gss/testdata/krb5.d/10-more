@@ -1,7 +1,0 @@
-[realms]
-	EXAMPLE.TEST = {
-		kdc = third
-	}
-
-[libdefaults]
-	default_realm = LATE
