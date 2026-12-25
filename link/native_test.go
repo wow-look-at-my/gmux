@@ -149,6 +149,31 @@ func TestAConnectionNobodyUsesCloses(t *testing.T) {
 	assert.Equal(t, 2, sshd.Logins())
 }
 
+func TestAConnectionThatIsLentStaysForTheSSHOnIt(t *testing.T) {
+	sshd := sshtest.Start(t)
+	socket := filepath.Join(sshd.Dir, "cm")
+	config := sshd.Config("ControlMaster auto", "ControlPath "+socket)
+	n := NewNative("t", []string{"ssh", "-F", config}, "t", Uses{Lend: true}, 50*time.Millisecond, t.Logf)
+	transport := Transport{Kind: "ssh", Dest: "t", Native: n}
+	_, err := transport.Once(t.Context(), []string{"true"}, "")
+	require.NoError(t, err)
+	cmd := exec.Command("ssh", "-F", config, "t", "cat")
+	typing, err := cmd.StdinPipe()
+	require.NoError(t, err)
+	require.NoError(t, cmd.Start())
+	require.Eventually(t, func() bool {
+		up := n.live()
+		return len(up) == 1 && up[0].Lent() == 1
+	}, 10*time.Second, time.Millisecond)
+	time.Sleep(1500 * time.Millisecond)
+	assert.True(t, n.Live(), "an ssh is on the connection")
+	assert.Equal(t, 1, sshd.Logins())
+	require.NoError(t, typing.Close())
+	require.NoError(t, cmd.Wait())
+	assert.Eventually(t, func() bool { return !n.Live() }, 10*time.Second, 10*time.Millisecond, "nobody uses it")
+	assert.NoFileExists(t, socket)
+}
+
 func TestAHostThatTakesFewSessionsGetsAnotherConnection(t *testing.T) {
 	sshd := sshtest.Start(t, "MaxSessions 1")
 	transport := ownSSH(t, sshd.Config(), time.Minute)

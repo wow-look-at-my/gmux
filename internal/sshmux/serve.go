@@ -22,6 +22,10 @@ const (
 	closeForward  = 0x10000007
 	stdioForward  = 0x10000008
 	stopListening = 0x10000009
+	proxyMode     = 0x1000000f
+	information   = 0x20000001
+	proxied       = 0x8000000f
+	informed      = 0x90000001
 )
 
 // greetWait bounds how long an ssh takes for its greeting.
@@ -63,6 +67,12 @@ type Lender interface {
 	// Forward opens a forward. port is the one the host picked for a remote forward that names none.
 	Forward(kind uint32, listen, target Place) (port int, err error)
 	Cancel(kind uint32, listen, target Place) error
+	// Proxy serves an ssh that speaks the protocol of the channels itself, until it leaves.
+	Proxy(conn net.Conn)
+	// Allow asks the user about the use of that mode.
+	Allow() error
+	// About says what a master knows: connection or channels.
+	About(what string) (text string, ok bool)
 	// Exit is the wish of the user that the master ends.
 	Exit() error
 }
@@ -212,6 +222,22 @@ func (s *Server) serve(conn *Session) {
 				return
 			}
 			err = answer(s.lender.Cancel(kind, listen, target))
+		case proxyMode:
+			if err := s.lender.Allow(); err != nil {
+				_ = answer(err)
+				return
+			}
+			if conn.send(proxied, words(id)) == nil {
+				s.lender.Proxy(conn.conn)
+			}
+			return
+		case information:
+			said, ok := s.lender.About(ask.text())
+			fine := uint32(0)
+			if ok {
+				fine = 1
+			}
+			err = conn.send(informed, text(words(id, fine), said))
 		case stopListening:
 			s.stop()
 			err = answer(nil)

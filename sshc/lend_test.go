@@ -66,6 +66,20 @@ func TestEachSSHOfTheUserRunsOnAConnectionThatIsLent(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, string(out), "SSH-2.0-")
 
+	cmd = ssh("-O", "proxy", "t", `cat; echo why >&2; exit 5`)
+	cmd.Stdin = strings.NewReader(long)
+	said.Reset()
+	cmd.Stderr = &said
+	out, err = cmd.Output()
+	require.ErrorAs(t, err, &status)
+	assert.Equal(t, 5, status.ExitCode())
+	assert.Equal(t, "why\n", said.String())
+	assert.True(t, string(out) == long, "%d bytes of %d", len(out), len(long))
+	if out, err = ssh("-O", "conninfo", "t").CombinedOutput(); err == nil {
+		// An older ssh does not know the word.
+		assert.Contains(t, string(out), fmt.Sprintf("-> 127.0.0.1:%d", sshd.Port))
+	}
+
 	info, err := os.Stat(socket)
 	require.NoError(t, err)
 	assert.EqualValues(t, 0o600, info.Mode().Perm())

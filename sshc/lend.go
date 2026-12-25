@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/wow-look-at-my/go-tmux/internal/forward"
 	"github.com/wow-look-at-my/go-tmux/internal/sshmux"
@@ -26,8 +27,9 @@ type lender struct {
 	c      *Conn
 	server *sshmux.Server
 	// asks is set for a config where the user allows each use.
-	asks bool
-	logf func(format string, args ...any)
+	asks  bool
+	logf  func(format string, args ...any)
+	since time.Time
 
 	mu       sync.Mutex
 	forwards *forward.Forwards
@@ -51,7 +53,7 @@ func (c *Conn) lend() error {
 	if err != nil {
 		return fmt.Errorf("ControlPath: %w", err)
 	}
-	l := &lender{c: c, asks: strings.Contains(how, "ask"), logf: func(format string, args ...any) {
+	l := &lender{c: c, since: time.Now(), asks: strings.Contains(how, "ask"), logf: func(format string, args ...any) {
 		c.logf(c.conf.Name+": "+format, args...)
 	}}
 	if l.forwards = c.forwards; l.forwards != nil {
