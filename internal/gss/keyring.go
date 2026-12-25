@@ -115,8 +115,7 @@ func primaryName(keys keyctl, ring int, collection string) string {
 	if id, err := keys.search(ring, "user", ringPrimary); err == nil {
 		content, err := keys.read(id)
 		if err == nil && len(content) >= 8 && binary.BigEndian.Uint32(content) == 1 {
-			r := reader{data: content[4:]}
-			if name := r.data32(); r.err == nil {
+			if name := content[8:]; uint64(binary.BigEndian.Uint32(content[4:])) == uint64(len(name)) {
 				return string(name)
 			}
 		}
@@ -149,8 +148,7 @@ func keyringCache(keys keyctl, ring int, name string) (*cache, error) {
 		case ringPrincipal:
 			c.owner, err = parsePrincipal(data)
 		case ringOffsets:
-			r := reader{data: data}
-			c.offset, err = r.offset(), r.err
+			c.offset, err = clockOffset(data)
 		default:
 			cred, err = parseCredential(data)
 		}

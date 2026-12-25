@@ -160,5 +160,4 @@ func (s *signIn) securityKey(key *ssh.SKPrivateKey) (ssh.AlgorithmSigner, error)
 			return func() {}
 		},
 	})
-	return key, err
 }

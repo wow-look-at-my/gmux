@@ -58,8 +58,8 @@ func TestAFileThatIsNoCacheIsAnError(t *testing.T) {
 			assert.LessOrEqual(t, len(c.creds), 1, "a cut file has no more than its whole entries")
 		}
 	}
-	_, err := parseCache("x", []byte{5, 2, 0})
-	assert.ErrorContains(t, err, "version 2")
+	_, err := parseCache("x", []byte{5, 9, 0})
+	assert.ErrorContains(t, err, "not within 1 to 4")
 	_, err = parseCache("x", []byte("text"))
 	assert.ErrorContains(t, err, "no credential cache")
 

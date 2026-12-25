@@ -145,8 +145,7 @@ func lends(conf *sshconf.Config) lending {
 	return lending{adds: err == nil, life: life}
 }
 
-// lend gives a key that was opened to the agent, when the config says to. raw is the key, or the handle of a security
-// key.
+// lend gives a key that was opened to the agent, when the config says to.
 func (s *signIn) lend(raw any, public ssh.PublicKey, path string) {
 	how := lends(s.conf)
 	if !how.adds {
@@ -180,8 +179,8 @@ func (s *signIn) lend(raw any, public ssh.PublicKey, path string) {
 			return
 		}
 	}
-	if handle, ok := raw.([]byte); ok {
-		err = s.lendHandle(conn, handle, path, how)
+	if key, ok := raw.(*ssh.SKPrivateKey); ok {
+		err = s.lendHandle(conn, key.Marshal(), path, how)
 	} else {
 		err = ring.Add(agent.AddedKey{
 			PrivateKey: raw, Comment: path, LifetimeSecs: uint32(how.life / time.Second), ConfirmBeforeUse: how.confirms,

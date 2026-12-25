@@ -132,7 +132,7 @@ func (s *signIn) readIdentity(path string, named bool) *identity {
 		return id
 	}
 	file := &fileKey{s: s, path: path}
-	raw, err := sshhelper.OpenFile(s.ctx, text, nil)
+	raw, err := ssh.ParseRawPrivateKey(text)
 	var locked *ssh.PassphraseMissingError
 	switch {
 	case err == nil:
@@ -141,14 +141,6 @@ func (s *signIn) readIdentity(path string, named bool) *identity {
 		}
 	case errors.As(err, &locked):
 		id.public, err = locked.PublicKey, nil
-	default:
-		// A security key has a file that only its helper reads.
-		err = file.device(text, nil)
-		if errors.As(err, &locked) {
-			id.public, err = locked.PublicKey, nil
-		} else if err == nil {
-			id.public = file.open.PublicKey()
-		}
 	}
 	if err != nil {
 		s.tell("Load key \"%s\": %v\n", path, err)
