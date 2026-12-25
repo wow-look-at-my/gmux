@@ -48,8 +48,13 @@ func newSKKey(t *testing.T, kind string, flags byte) skKey {
 	return k
 }
 
-// file is an unencrypted key file with the key.
-func (k skKey) file() []byte { return keyFile(k.public, k.private) }
+// parsed is the key out of a key file.
+func (k skKey) parsed(t *testing.T) *ssh.SKPrivateKey {
+	t.Helper()
+	key, err := ssh.ParseRawPrivateKey(keyFile(k.public, k.private))
+	require.NoError(t, err)
+	return key.(*ssh.SKPrivateKey)
+}
 
 func keyFile(public, private []byte) []byte {
 	block := joined(num(9), num(9), private, str("comment"))
@@ -73,7 +78,7 @@ func TestASecurityKeySignsWithItsFlagsAndCounter(t *testing.T) {
 			key := newSKKey(t, kind, skUserPresence)
 			helper, log := use(t, plan{Kind: securityKeyHelper, Keys: [][]byte{pkcs8(t, key.device)}})
 			var shown []string
-			signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{
+			signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{
 				Helper: helper,
 				PIN: func(context.Context) (string, error) {
 					return "", errors.New("no PIN was needed")
@@ -106,7 +111,7 @@ func TestASecurityKeySignsWithItsFlagsAndCounter(t *testing.T) {
 func TestAKeyThatWantsNoTouchTellsTheUserNothing(t *testing.T) {
 	key := newSKKey(t, ssh.KeyAlgoSKED25519, 0)
 	helper, _ := use(t, plan{Kind: securityKeyHelper, Keys: [][]byte{pkcs8(t, key.device)}})
-	signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: helper,
+	signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: helper,
 		Notify: func(text string) func() {
 			assert.Fail(t, "the user was told", text)
 			return nil
@@ -131,7 +136,7 @@ func TestARequestIsSentAgainWithThePIN(t *testing.T) {
 			key := newSKKey(t, ssh.KeyAlgoSKED25519, c.flags)
 			helper, log := use(t, plan{Kind: securityKeyHelper, Keys: [][]byte{pkcs8(t, key.device)}, PIN: "1234", Code: c.code})
 			asked, notes := 0, 0
-			signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: helper,
+			signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: helper,
 				Provider: "/lib/provider.so",
 				PIN:      func(context.Context) (string, error) { asked++; return "1234", nil },
 				Notify:   func(string) func() { notes++; return nil }})
@@ -156,7 +161,7 @@ func TestAPINThatIsNotThereOrWrongEndsTheSignature(t *testing.T) {
 	key := newSKKey(t, ssh.KeyAlgoSKED25519, skUserPresence)
 	helper, log := use(t, plan{Kind: securityKeyHelper, Keys: [][]byte{pkcs8(t, key.device)}, PIN: "1234", Code: 43})
 	sign := func(pin func(context.Context) (string, error)) error {
-		signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: helper, PIN: pin})
+		signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: helper, PIN: pin})
 		require.NoError(t, err)
 		_, err = signer.Sign(rand.Reader, []byte("the data"))
 		return err
@@ -186,7 +191,7 @@ func TestAnAnswerThatIsNoSignatureIsAnError(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			helper, _ := use(t, plan{Kind: securityKeyHelper, Answer: c.answer})
-			signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: helper})
+			signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: helper})
 			require.NoError(t, err)
 			_, err = signer.Sign(rand.Reader, []byte("the data"))
 			require.ErrorContains(t, err, c.says)
@@ -197,12 +202,12 @@ func TestAnAnswerThatIsNoSignatureIsAnError(t *testing.T) {
 func TestAHelperThatDiesSaysWhy(t *testing.T) {
 	key := newSKKey(t, ssh.KeyAlgoSKED25519, 0)
 	helper, _ := use(t, plan{Kind: securityKeyHelper, Fate: "die"})
-	signer, err := NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: helper})
+	signer, err := NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: helper})
 	require.NoError(t, err)
 	_, err = signer.Sign(rand.Reader, []byte("the data"))
 	require.ErrorContains(t, err, "the helper ended before it answered: exit status 255: the fake helper is broken")
 
-	signer, err = NewSecurityKey(t.Context(), key.file(), nil, SecurityKeyOptions{Helper: "/nonexistent/helper"})
+	signer, err = NewSecurityKey(t.Context(), key.parsed(t), SecurityKeyOptions{Helper: "/nonexistent/helper"})
 	require.NoError(t, err)
 	_, err = signer.Sign(rand.Reader, []byte("the data"))
 	require.ErrorContains(t, err, "/nonexistent/helper")
@@ -213,7 +218,7 @@ func TestAHelperEndsWithTheContext(t *testing.T) {
 	helper, _ := use(t, plan{Kind: securityKeyHelper, Fate: "hang"})
 	ctx, cancel := context.WithTimeout(t.Context(), 300*time.Millisecond)
 	defer cancel()
-	signer, err := NewSecurityKey(ctx, key.file(), nil, SecurityKeyOptions{Helper: helper})
+	signer, err := NewSecurityKey(ctx, key.parsed(t), SecurityKeyOptions{Helper: helper})
 	require.NoError(t, err)
 	begun := time.Now()
 	_, err = signer.Sign(rand.Reader, []byte("the data"))

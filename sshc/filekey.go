@@ -48,8 +48,16 @@ func (k *fileKey) SignWithAlgorithm(rand io.Reader, data []byte, algorithm strin
 	return k.open.SignWithAlgorithm(rand, data, algorithm)
 }
 
-// hold takes the key out of an open file.
+// hold takes the key out of an open file. A security key signs through its helper.
 func (k *fileKey) hold(raw any) error {
+	if key, ok := raw.(*ssh.SKPrivateKey); ok {
+		open, err := k.s.securityKey(key)
+		if err != nil {
+			return err
+		}
+		k.open, k.raw = open, raw
+		return nil
+	}
 	signer, err := ssh.NewSignerFromKey(raw)
 	if err != nil {
 		return err
@@ -64,27 +72,11 @@ func (k *fileKey) hold(raw any) error {
 
 // try opens the file with a passphrase.
 func (k *fileKey) try(text []byte, word string) error {
-	raw, err := sshhelper.OpenFile(k.s.ctx, text, []byte(word))
-	if err == nil {
-		return k.hold(raw)
-	}
-	if k.device(text, []byte(word)) != nil {
-		return err
-	}
-	return nil
-}
-
-// device takes the key of a security key out of its file.
-func (k *fileKey) device(text, passphrase []byte) error {
-	open, err := k.s.securityKey(text, passphrase)
+	raw, err := ssh.ParseRawPrivateKeyWithPassphraseContext(k.s.ctx, text, []byte(word))
 	if err != nil {
 		return err
 	}
-	k.open = open
-	if with, ok := open.(interface{ Handle() []byte }); ok {
-		k.raw = with.Handle()
-	}
-	return nil
+	return k.hold(raw)
 }
 
 func (k *fileKey) unlock() error {
@@ -153,16 +145,15 @@ func securityProvider(conf *sshconf.Config) string {
 }
 
 // securityKey reads the file of a security key.
-func (s *signIn) securityKey(text, passphrase []byte) (ssh.AlgorithmSigner, error) {
-	var key ssh.AlgorithmSigner
-	key, err := sshhelper.NewSecurityKey(s.ctx, text, passphrase, sshhelper.SecurityKeyOptions{
+func (s *signIn) securityKey(key *ssh.SKPrivateKey) (ssh.AlgorithmSigner, error) {
+	return sshhelper.NewSecurityKey(s.ctx, key, sshhelper.SecurityKeyOptions{
 		Provider: securityProvider(s.conf),
 		PIN: func(ctx context.Context) (string, error) {
 			if !s.asks() {
 				return "", errors.New("the security key needs its PIN")
 			}
-			return s.ask(ctx, "Enter PIN for "+hostfile.Type(key.PublicKey())+" key "+
-				hostfile.Fingerprint(key.PublicKey(), s.conf.Value("fingerprinthash"))+": ", true)
+			return s.ask(ctx, "Enter PIN for "+hostfile.Type(key.PublicKey)+" key "+
+				hostfile.Fingerprint(key.PublicKey, s.conf.Value("fingerprinthash"))+": ", true)
 		},
 		Notify: func(text string) func() {
 			s.tell("%s\n", text)

@@ -64,21 +64,17 @@ func (f skFailure) Error() string {
 	return fmt.Sprintf("ssh error %d", uint32(f))
 }
 
-// securityKey is the signer of one key file.
+// securityKey signs with the handle of a key file.
 type securityKey struct {
-	*keyHandle
+	key     *ssh.SKPrivateKey
 	ctx     context.Context
 	path    string
 	options SecurityKeyOptions
 }
 
-// NewSecurityKey reads a private key file that holds a security key handle. passphrase opens an encrypted file.
+// NewSecurityKey signs with the key of a private key file, which holds the handle of a security key.
 // Each signature starts the helper, which ends when ctx is done.
-func NewSecurityKey(ctx context.Context, file, passphrase []byte, o SecurityKeyOptions) (ssh.AlgorithmSigner, error) {
-	key, err := readKeyFile(ctx, file, passphrase)
-	if err != nil {
-		return nil, err
-	}
+func NewSecurityKey(ctx context.Context, key *ssh.SKPrivateKey, o SecurityKeyOptions) (ssh.AlgorithmSigner, error) {
 	path, err := located(o.Helper, securityKeyHelper)
 	if err != nil {
 		return nil, err
@@ -86,10 +82,10 @@ func NewSecurityKey(ctx context.Context, file, passphrase []byte, o SecurityKeyO
 	if o.Provider == "" {
 		o.Provider = internalProvider
 	}
-	return &securityKey{keyHandle: key, ctx: ctx, path: path, options: o}, nil
+	return &securityKey{key: key, ctx: ctx, path: path, options: o}, nil
 }
 
-func (k *securityKey) PublicKey() ssh.PublicKey { return k.public }
+func (k *securityKey) PublicKey() ssh.PublicKey { return k.key.PublicKey }
 
 func (k *securityKey) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) {
 	return k.SignWithAlgorithm(rand, data, "")
@@ -97,8 +93,8 @@ func (k *securityKey) Sign(rand io.Reader, data []byte) (*ssh.Signature, error) 
 
 // SignWithAlgorithm signs data. A security key has only the algorithm of its type.
 func (k *securityKey) SignWithAlgorithm(_ io.Reader, data []byte, algorithm string) (*ssh.Signature, error) {
-	if algorithm != "" && algorithm != k.public.Type() {
-		return nil, fmt.Errorf("a key of type %s does not sign with %s", k.public.Type(), algorithm)
+	if algorithm != "" && algorithm != k.key.PublicKey.Type() {
+		return nil, fmt.Errorf("a key of type %s does not sign with %s", k.key.PublicKey.Type(), algorithm)
 	}
 	sig, err := k.touch(data, "")
 	if !k.wantsPIN(err) {
@@ -118,14 +114,14 @@ func (k *securityKey) wantsPIN(err error) bool {
 		return false
 	}
 	// A provider can report a missing PIN as a plain failure.
-	return failed == skWrongPassphrase || failed == skInvalidFormat && k.flags&skUserVerification != 0
+	return failed == skWrongPassphrase || failed == skInvalidFormat && k.key.Flags&skUserVerification != 0
 }
 
 // touch asks for one signature, with the user told to touch the key if the key wants that.
 func (k *securityKey) touch(data []byte, pin string) (*ssh.Signature, error) {
-	if k.options.Notify != nil && k.flags&skUserPresence != 0 {
-		done := k.options.Notify(fmt.Sprintf("Confirm user presence for key %s %s", skNames[k.public.Type()],
-			ssh.FingerprintSHA256(k.public)))
+	if k.options.Notify != nil && k.key.Flags&skUserPresence != 0 {
+		done := k.options.Notify(fmt.Sprintf("Confirm user presence for key %s %s", skNames[k.key.PublicKey.Type()],
+			ssh.FingerprintSHA256(k.key.PublicKey)))
 		if done != nil {
 			defer done()
 		}
@@ -155,7 +151,7 @@ func (k *securityKey) request(data []byte, pin string) (*ssh.Signature, error) {
 		Algorithm   string
 		Compat      uint32
 		PIN         string
-	}{skVersion, skSign, true, skLogLevel, k.private, k.options.Provider, data, "", 0, pin}))
+	}{skVersion, skSign, true, skLogLevel, k.key.Marshal(), k.options.Provider, data, "", 0, pin}))
 	if err != nil {
 		return nil, err
 	}
@@ -176,7 +172,7 @@ func (k *securityKey) request(data []byte, pin string) (*ssh.Signature, error) {
 		if err := ssh.Unmarshal(a.Body, &body); err != nil {
 			return nil, p.unreadable(err)
 		}
-		sig, err := readSignature(body.Signature, k.public.Type())
+		sig, err := readSignature(body.Signature, k.key.PublicKey.Type())
 		if err != nil {
 			return nil, p.fail(err)
 		}
