@@ -255,6 +255,10 @@ func (s *Server) serve(conn *Session) {
 			err = answer(nil)
 		case terminate:
 			refused := s.lender.Exit()
+			if refused == nil {
+				// The path is free before the ssh hears that it is.
+				s.stop()
+			}
 			err = answer(refused)
 			if refused == nil {
 				s.Close()
