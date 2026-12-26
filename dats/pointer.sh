@@ -1,12 +1,14 @@
 #!/bin/sh
 # Scenes that drive the status bars of a real gmux with the pointer.
-# dats/with-socket.sh sources this file, so `gmux`, `shows` and $work are its.
 
-# inner_start attaches a gmux to the outer session's pane and waits for its bars.
+# prompted waits until the shell on screen has a prompt with nothing after it.
+prompted() { shows outer "^\\$ *\$" >/dev/null; }
+
+# inner_start attaches a gmux to the outer session's pane and waits for its bars and its shell.
 inner_start() {
 	gmux session new -d -s outer || return 1
 	gmux pane send -t outer "GMUX= $work/gmux -S $work/inner.sock session new -s demo" Enter || return 1
-	shows outer "≡  local " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null
+	shows outer "≡  local " >/dev/null && shows outer "^ 1:sh ×  +" >/dev/null && prompted
 }
 
 inner_stop() { "$work/gmux" -S "$work/inner.sock" server kill >/dev/null 2>&1; }
@@ -41,6 +43,9 @@ info_row=24
 
 # row prints one row of what the inner gmux drew.
 row() { gmux pane capture -t outer | sed -n "${1}p"; }
+
+# closers prints how many close cells a row has. The wc of a Mac puts spaces before its number.
+closers() { row "$1" | grep -o "×" | grep -c .; }
 
 # column prints the cell of a row where a text starts. The cell counts from one, as a pointer report does.
 column() {
@@ -85,8 +90,8 @@ drag() {
 # size prints the size of the active pane, as the information row shows it.
 size() { row "$info_row" | grep -o '[0-9]*×[0-9]*'; }
 
-# marked types a command that prints a mark, and waits for the mark.
-marked() { gmux pane send -t outer "echo $1" Enter && shows outer "^$1" >/dev/null; }
+# marked types a command that prints a mark, and waits for the mark and the next prompt.
+marked() { gmux pane send -t outer "echo $1" Enter && shows outer "^$1" >/dev/null && prompted; }
 
 # add_window makes a window with the key.
 add_window() { gmux pane send -t outer C-b c && shows outer " $1:sh " >/dev/null; }
@@ -126,12 +131,12 @@ click_adds_window() {
 pane_tabs() {
 	echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
 	marked first-tab && gmux pane send -t outer C-b C && shows outer " sh ×  sh ×  +" >/dev/null && gone outer "^first-tab" &&
-		click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  sh ×  +" >/dev/null &&
-		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" &&
+		prompted && click 0 "$tabs_row" "+" && shows outer " sh ×  sh ×  sh ×  +" >/dev/null && prompted &&
+		echo "tabs: $(closers "$tabs_row")" &&
 		click 0 "$tabs_row" "sh" && shows outer "^first-tab" | grep -c "^first-tab" | sed 's/^/the first tab shows: /' || return 1
 	x=$(column "$tabs_row" "+") || return 1
 	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×  sh ×" &&
-		echo "tabs: $(row "$tabs_row" | grep -o "×" | wc -l)" || return 1
+		echo "tabs: $(closers "$tabs_row")" || return 1
 	x=$(column "$tabs_row" "+") || return 1
 	report 0 $((x - 3)) "$tabs_row" M && report 0 $((x - 3)) "$tabs_row" m && gone outer " sh ×  sh ×" &&
 		echo "row of tabs: $(row "$tabs_row" | grep -c "sh ×  +")"
@@ -156,13 +161,13 @@ bars_at_both_ends() {
 
 # Every tab has the cell that closes its own window, and the row has no other close cell.
 tab_closes_its_window() {
-	add_window 2 && add_window 3 && echo "close cells: $(row "$windows_row" | grep -o "×" | wc -l)" &&
+	add_window 2 && add_window 3 && echo "close cells: $(closers "$windows_row")" &&
 		close_tab "3:sh" || return 1
 	if ! gone outer " 3:sh"; then
 		echo "clicked cell $x of: $(row "$windows_row")" >&2
 		return 1
 	fi
-	echo "close cells: $(row "$windows_row" | grep -o "×" | wc -l)" &&
+	echo "close cells: $(closers "$windows_row")" &&
 		row "$windows_row" | grep -c "2:sh" | sed 's/^/the tab beside it stays: /'
 }
 

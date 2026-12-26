@@ -25,6 +25,9 @@ const syncLimit = 200 * time.Millisecond
 // drainGrace is how long output still in the terminal is read after the program ends.
 const drainGrace = 50 * time.Millisecond
 
+// redrawGrace is how long output after a new size counts as the program's answer to that size.
+const redrawGrace = 500 * time.Millisecond
+
 // Pane is one program on a terminal.
 type Pane struct {
 	ID  int
@@ -41,6 +44,8 @@ type Pane struct {
 	activity, belled atomic.Bool
 	// drew is set by output, and taken by the next look at the status.
 	drew atomic.Bool
+	// redrawing is the number of the newest resize while its redrawGrace runs, else zero.
+	resizes, redrawing atomic.Int64
 
 	statusMu sync.Mutex
 	status   paneStatus
@@ -263,7 +268,8 @@ func (m *Mux) output(p *Pane) {
 	if p.visible.Load() {
 		p.tell(Event{Kind: Dirty})
 	}
-	if p.looked() {
+	// A shell draws its prompt again for a new size, which is no news.
+	if p.looked() || p.redrawing.Load() != 0 {
 		return
 	}
 	// The first output marks the pane's tab, and its window.
@@ -379,6 +385,7 @@ func (p *Pane) write() {
 // Type queues bytes a user sent for the program to read. A pane somebody typed into may run what they started.
 func (p *Pane) Type(b []byte) {
 	p.typed.Store(true)
+	p.redrawing.Store(0)
 	p.Input(b)
 }
 
@@ -420,6 +427,7 @@ func (p *Pane) Key(key input.Key) (changed bool) {
 		return false
 	}
 	p.typed.Store(true)
+	p.redrawing.Store(0)
 	modes := p.keyModes()
 	if key.Action == input.Release || key.Modifier() {
 		// Such a key types nothing, so the view stays where it is.
@@ -503,6 +511,9 @@ func (p *Pane) resize(cols, rows int) {
 	p.screen.Resize(cols, rows)
 	p.offset = min(p.offset, p.screen.HistoryLen())
 	p.sel = selection{}
+	resize := p.resizes.Add(1)
+	p.redrawing.Store(resize)
+	time.AfterFunc(redrawGrace, func() { p.redrawing.CompareAndSwap(resize, 0) })
 	p.backend.Resize(cols, rows)
 }
 

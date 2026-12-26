@@ -139,6 +139,12 @@ fakegh() {
 # tmuxhost registers a host reached through a tmux server of its own on this machine.
 tmuxhost() { gmux host add "$1" --local --tmux "tmux -S $work/$1.tmux" >/dev/null; }
 
+# sessions prints the sessions of the tmux server of a tmuxhost, sorted on one
+# line.
+sessions() {
+	tmux -S "$work/$1.tmux" list-sessions -F "#{?#{@gmux_keeper},$2,#{session_name}}" | grep . | sort | tr "\n" " "
+}
+
 eval "$1"
 status=$?
 # A failed script says what each server of its own wrote to its log.
