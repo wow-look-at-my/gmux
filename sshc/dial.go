@@ -67,6 +67,8 @@ type Options struct {
 	Alive time.Duration
 	// Forwards opens the ports and the tunnel of the config. A second connection to a host leaves them to the first.
 	Forwards bool
+	// Lend has each ssh of the user run on the connection, where the config has a ControlMaster.
+	Lend bool
 	// hops is how many connections go through this. Zero is the host itself, and any other a jump host.
 	hops int
 	// Logf writes a line for the log.
@@ -97,6 +99,8 @@ type Conn struct {
 	logf     func(format string, args ...any)
 	// master is set for a connection that a control master of the user has.
 	master *overMaster
+	// lent is set while each ssh of the user can run on this connection.
+	lent atomic.Pointer[lender]
 }
 
 // maxHops ends a config whose jump hosts go in a circle.
@@ -118,6 +122,7 @@ func Dial(ctx context.Context, conf *sshconf.Config, o Options) (*Conn, error) {
 	if jump != nil {
 		over := o
 		over.Forwards = false
+		over.Lend = false
 		over.hops++
 		if through, err = Dial(ctx, jump, over); err != nil {
 			var why *Error
@@ -229,6 +234,11 @@ func dialOn(ctx context.Context, conf *sshconf.Config, o Options, through *Conn)
 		c.client.Close()
 		<-c.done
 		return nil, err
+	}
+	if o.Lend {
+		if err := c.lend(); err != nil {
+			o.logf("%s: no ssh of the user runs on this connection: %v", conf.Name, err)
+		}
 	}
 	return c, nil
 }

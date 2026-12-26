@@ -16,7 +16,7 @@ import (
 var elsewhere = map[string]string{
 	"the caller of a session says what it runs, and on which terminal": "enableescapecommandline escapechar forkafterauthentication remotecommand requesttty stdinnull",
 	"gmux has a log of its own":                                        "logverbose syslogfacility",
-	"gmux shares its own connections, not the user's":                  "controlmaster controlpersist",
+	"gmux says how long its connections last":                          "controlpersist",
 	"ssh-keysign reads it itself":                                      "enablesshkeysign",
 	"the reader is done with it":                                       "ignoreunknown refuseconnection",
 	"only the ssh program uses a Kerberos ticket":                      "gssapiclientidentity gssapidelegatecredentials gssapikexalgorithms gssapirenewalforcesrekey gssapiserveridentity gssapitrustdns",

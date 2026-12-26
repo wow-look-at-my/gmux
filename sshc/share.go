@@ -97,6 +97,10 @@ func (c *Conn) openForwards(o forward.Options) (tunnel string, err error) {
 
 // unshare takes back what the connection shares.
 func (c *Conn) unshare() {
+	if l := c.lent.Load(); l != nil {
+		l.server.Close()
+		l.end()
+	}
 	if c.forwards != nil {
 		c.forwards.Close()
 	}

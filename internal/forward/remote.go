@@ -37,7 +37,7 @@ func spot(rule Rule) []byte {
 }
 
 // ask has the host start one remote forward.
-func (f *Forwards) ask(rule Rule) error {
+func (f *Forwards) ask(rule Rule) (Rule, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	kind := "tcpip-forward"
@@ -46,21 +46,21 @@ func (f *Forwards) ask(rule Rule) error {
 	}
 	ok, reply, err := f.client.SendRequest(kind, true, spot(rule))
 	if err != nil {
-		return failed("remote", rule, err)
+		return rule, failed("remote", rule, err)
 	}
 	if !ok {
-		return failed("remote", rule, errRefused)
+		return rule, failed("remote", rule, errRefused)
 	}
 	if rule.ListenPath == "" && rule.ListenPort == 0 {
 		var given struct{ Port uint32 }
 		if err := ssh.Unmarshal(reply, &given); err != nil || given.Port == 0 || given.Port > 0xffff {
-			return failed("remote", rule, fmt.Errorf("the host gave no port"))
+			return rule, failed("remote", rule, fmt.Errorf("the host gave no port"))
 		}
 		rule.ListenPort = int(given.Port)
 		f.logf("Allocated port %d for remote forward to %s", rule.ListenPort, rule.Target())
 	}
 	f.bound = append(f.bound, rule)
-	return nil
+	return rule, nil
 }
 
 // takeBack has the host end the remote forwards. No channel of theirs comes after its answer.
@@ -69,11 +69,7 @@ func (f *Forwards) takeBack() {
 		if !rule.remote() {
 			continue
 		}
-		kind := "cancel-tcpip-forward"
-		if rule.ListenPath != "" {
-			kind = "cancel-streamlocal-forward@openssh.com"
-		}
-		if _, _, err := f.client.SendRequest(kind, true, spot(rule)); err != nil {
+		if f.cancel(rule) != nil {
 			break
 		}
 	}
