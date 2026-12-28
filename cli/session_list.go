@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/spf13/cobra"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/server"
 )
 
@@ -67,8 +68,10 @@ var listCmd = &cobra.Command{
 	},
 }
 
-// printNames prints the name of each session a user made here, a line each. A gmux on another host lists this
-// host's sessions with it. With no server it prints nothing, and starts none.
+// printNames prints the name of each session a user made here, a line each. A
+// gmux on another host lists this host's sessions with it. A mirror is a
+// session of another host, and is left out: servers that show the mirrors of
+// each other never stop making more.
 func printNames(cmd *cobra.Command) error {
 	resp, err := server.Ask(socket(), server.Request{Op: server.OpList})
 	if errors.Is(err, server.ErrNoServer) {
@@ -77,8 +80,11 @@ func printNames(cmd *cobra.Command) error {
 	if err != nil {
 		return err
 	}
+	if listUnless != "" && listUnless == resp.Server {
+		return nil
+	}
 	for _, s := range resp.Sessions {
-		if !s.Kept {
+		if !s.Kept && s.Host == "" {
 			fmt.Fprintln(cmd.OutOrStdout(), s.Name)
 		}
 	}
@@ -90,9 +96,13 @@ var (
 	listAll   bool
 	listNames bool
 	listJSON  bool
+	// listUnless is the server that asks for the names.
+	listUnless string
 )
 
 func init() {
+	listCmd.Flags().StringVar(&listUnless, hosts.UnlessFlag, "", "with --names, print nothing when this is the server that runs here")
+	_ = listCmd.Flags().MarkHidden(hosts.UnlessFlag)
 	listCmd.Flags().StringVarP(&listHost, "host", "H", "", "list the sessions of this host instead")
 	listCmd.Flags().BoolVarP(&listAll, "all", "a", false, "add the sessions of every host that is up")
 	listCmd.Flags().BoolVar(&listNames, "names", false, "print only the names of the sessions a user made here, and nothing when no server runs")

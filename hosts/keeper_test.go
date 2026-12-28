@@ -1,5 +1,7 @@
 package hosts
 
+import _ "embed"
+
 import (
 	"os"
 	"os/exec"
@@ -196,18 +198,18 @@ esac`
 		Registry: func() (Registry, error) {
 			return Registry{Hosts: []Host{{Name: "old", Kind: "local", Gmux: true, Tmux: []string{"sh", "-c", script, "sh"}}}}, nil
 		},
-		Owner: "one", Logf: t.Logf,
+		Owner: "one", ID: "me", Logf: t.Logf,
 	})
 	t.Cleanup(func() { manager.Shutdown(time.Second) })
 	return manager
 }
 
 func TestAHostWithAnOlderGmuxStillListsItsSessions(t *testing.T) {
-	manager := olderGmux(t, `echo "work: 2 windows (created Thu Dec  3 10:00:00 2026) [80x24]"
-echo "odd: name: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached)"`)
+	manager := olderGmux(t, testAHostWithAnOlderGmuxStillListsItsSessionsSh)
 	names, err := manager.Sessions("old")
 	require.NoError(t, err)
-	assert.Equal(t, []string{"work", "odd: name"}, names, "the names come from the plain listing of a gmux with no --names")
+	assert.Equal(t, []string{"work", "at @web", "odd: name"}, names,
+		"the names come from the plain listing of a gmux with no --names, and a line that ends in @HOST is a mirror")
 	require.NoError(t, manager.Connect("old"), "and the host answers a connect")
 
 	none := olderGmux(t, `echo "Error: no server is running" >&2; exit 1`)
@@ -328,3 +330,6 @@ func TestShuttingDownTakesTheKeeperSessionAway(t *testing.T) {
 		assert.Equal(t, []string{"work"}, sessionsOn(srv), "a server that ends its programs leaves no session of its own")
 	})
 }
+
+//go:embed testdata/test-a-host-with-an-older-gmux-still-lists-its-sessions.sh
+var testAHostWithAnOlderGmuxStillListsItsSessionsSh string

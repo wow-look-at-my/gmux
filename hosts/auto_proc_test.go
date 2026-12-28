@@ -78,7 +78,7 @@ func served(t *testing.T, dir, program string, tmux func(args ...string) (string
 	require.NoError(t, m.Connect("far"))
 
 	cfg := Host{Name: "far", Kind: "local"}
-	assert.Contains(t, line(t, path, dir, (&host{cfg: cfg, mirror: &mirrorTarget{target: "work"}}).Command()), "%begin",
+	assert.Contains(t, line(t, path, dir, (&host{m: &Manager{}, cfg: cfg, mirror: &mirrorTarget{target: "work"}}).Command()), "%begin",
 		"the mirror speaks control mode with the server")
 
 	line(t, path, dir, (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: cfg}).Command())

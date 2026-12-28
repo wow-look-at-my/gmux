@@ -1,0 +1,5 @@
+echo "work: 2 windows (created Thu Dec  3 10:00:00 2026) [80x24]"
+echo "view: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] @web"
+echo "seen: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached) @me@web.example"
+echo "at @web: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24]"
+echo "odd: name: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached)"

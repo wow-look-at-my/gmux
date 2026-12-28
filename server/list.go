@@ -12,7 +12,7 @@ import (
 // list describes each session. With all set it adds the sessions of every host that is up, but for those a mirror
 // here shows. A host that fails to list them has a line in Output.
 func (s *Server) list(all bool) Response {
-	var resp Response
+	resp := Response{Server: s.id}
 	shown := set.New[string]()
 	for _, info := range s.mux.List() {
 		_, kept := s.keeps.tag(info.ID)

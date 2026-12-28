@@ -10,6 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/pty"
 	"github.com/wow-look-at-my/tml/input"
@@ -220,7 +221,7 @@ func TestTheServerSaysWhereItStandsToAGmuxOnAnotherHost(t *testing.T) {
 
 	stand = func() pty.Standing { return pty.Standing{Group: "/"} }
 	vars := srv.standing(map[string]string{"version": "gmux"})
-	assert.Equal(t, map[string]string{"version": "gmux"}, vars, "a server nothing ends with its group says nothing")
+	assert.Equal(t, map[string]string{"version": "gmux", hosts.ServerVar: srv.id}, vars, "a server nothing ends with its group says nothing")
 
 	risk := "systemd-oomd can end the control group /app.slice/term.scope whole, and gmux with it"
 	stand = func() pty.Standing { return pty.Standing{Group: "/app.slice/term.scope", Risk: risk} }

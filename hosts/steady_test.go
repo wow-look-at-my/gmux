@@ -442,7 +442,7 @@ func TestASessionWhoseNameIsNotPlainLettersIsListedAsItIs(t *testing.T) {
 			panes := m.View(made[0]).Panes
 			return manager.Status()[0].MirrorUp && len(panes) == 1 && strings.Contains(panes[0].Pane.Capture(), "in-cafe")
 		}, wait, tick, "the view of the session never showed its program")
-		assert.Contains(t, strings.Join(autoSessions(), " "), `"$t" -u display-message -p "p #{pid}" \; list-windows`,
+		assert.Contains(t, strings.Join(autoSessions("me"), " "), `"$t" -u display-message -p "p #{pid}" \; list-windows`,
 			"a host that picks its tmux lists the same way")
 	})
 }

@@ -225,7 +225,7 @@ func (m *Manager) sessions(name string, unasked bool) (names []string, whole boo
 	}
 	cfg.unasked = unasked
 	if cfg.auto() {
-		out, failed := once(cfg, sessionsWait, autoSessions())
+		out, failed := once(cfg, sessionsWait, autoSessions(m.o.ID))
 		if unasked && failed != nil && failed.Message == signInWait {
 			return nil, false, errSignIn
 		}
@@ -241,7 +241,7 @@ func (m *Manager) sessions(name string, unasked bool) (names []string, whole boo
 	var failed *link.OnceError
 	if cfg.Gmux {
 		// A gmux there lists the sessions a user made, and prints nothing when no server runs.
-		out, failed = gmuxNames(cfg)
+		out, failed = gmuxNames(cfg, m.o.ID)
 	} else {
 		// A tmux that is not told to write UTF-8 writes another character for each a plain locale has not.
 		out, failed = look(cfg, sessionsWait, "-u", "display-message", "-p", serverLine, ";", "list-windows", "-a", "-F", listFormat)
@@ -358,15 +358,25 @@ func (m *Manager) retag(name string) {
 // listed is the line of a session in the plain listing of a gmux: its name, then how many windows it has.
 var listed = regexp.MustCompile(`^(.*): \d+ windows \(created `)
 
+// mirrorLine is the end of the line of a mirror in that listing: the host whose session it shows.
+var mirrorLine = regexp.MustCompile(` @[^ ]*$`)
+
 // gmuxNames asks the gmux of a host for the names of the sessions a user made there, a line each. A gmux that
 // runs no server has none. A gmux from before the flag that prints names is asked for its plain listing, which
-// starts no server either. The names are read from that.
-func gmuxNames(cfg Host) (string, *link.OnceError) {
-	out, failed := look(cfg, sessionsWait, "session", "list", "--names")
-	if failed == nil || !strings.Contains(failed.Stderr, "unknown flag") {
-		return out, failed
+// starts no server either. The names are read from that. The server id lists none of its own: a server that shows
+// itself shows each view as a session again.
+func gmuxNames(cfg Host, id string) (string, *link.OnceError) {
+	asks := [][]string{{"session", "list", "--names"}}
+	if id != "" {
+		asks = append([][]string{{"session", "list", "--names", "--" + UnlessFlag, id}}, asks...)
 	}
-	out, failed = look(cfg, sessionsWait, "session", "list")
+	for _, ask := range asks {
+		out, failed := look(cfg, sessionsWait, ask...)
+		if failed == nil || !strings.Contains(failed.Stderr, "unknown flag") {
+			return out, failed
+		}
+	}
+	out, failed := look(cfg, sessionsWait, "session", "list")
 	if failed != nil {
 		if strings.Contains(failed.Stderr, "no server is running") {
 			return "", nil
@@ -375,7 +385,7 @@ func gmuxNames(cfg Host) (string, *link.OnceError) {
 	}
 	var names []string
 	for _, line := range strings.Split(out, "\n") {
-		if found := listed.FindStringSubmatch(line); found != nil {
+		if found := listed.FindStringSubmatch(line); found != nil && !mirrorLine.MatchString(line) {
 			names = append(names, found[1])
 		}
 	}
@@ -385,7 +395,7 @@ func gmuxNames(cfg Host) (string, *link.OnceError) {
 // probe checks that a host answers, and that it has a gmux or a tmux gmux speaks to. It makes nothing there.
 func probe(cfg Host) error {
 	if cfg.Gmux {
-		if _, failed := gmuxNames(cfg); failed != nil {
+		if _, failed := gmuxNames(cfg, ""); failed != nil {
 			return lookError(cfg.Name, failed)
 		}
 		return nil

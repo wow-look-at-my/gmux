@@ -64,6 +64,8 @@ type host struct {
 	mirror *mirrorTarget
 	// gmux is set while the connection there is now is to a gmux rather than to tmux.
 	gmux bool
+	// self is set while that gmux is this server.
+	self bool
 	// packed is set while the gmux there compresses what it sends.
 	packed bool
 	// clipboard is set while the tmux there answers a program that asks what the clipboard holds.
@@ -139,7 +141,7 @@ func (h *host) tag(key string) string { return h.m.o.Owner + "/" + key }
 func (h *host) Command() []string {
 	if h.cfg.auto() {
 		if h.mirror != nil {
-			return autoMirror(h.mirror.target)
+			return autoMirror(h.m.o.ID, h.mirror.target)
 		}
 		h.mu.Lock()
 		skip, inGmux := h.skip, h.inGmux
@@ -148,7 +150,7 @@ func (h *host) Command() []string {
 		carrying := h.carrying
 		h.mu.Unlock()
 		if carrying {
-			return autoCarrier()
+			return autoCarrier(h.m.o.ID)
 		}
 		return autoKeeper(h.cfg.session(), h.m.o.Owner, skip, h.startedKeys(), h.m.lone(h), inGmux)
 	}
@@ -297,6 +299,9 @@ func (h *host) fail(c *tmuxctl.Client, err error) {
 	}
 }
 
+// ServerVar is the format variable in which a gmux says which server it is (Options.ID). tmux and an older gmux leave it empty.
+const ServerVar = "gmux_server"
+
 // handshake checks tmux's version and learns gmux's session on the host.
 func (h *host) handshake(c *tmuxctl.Client) {
 	_ = c.Send(func(r []tmuxctl.Result) {
@@ -304,7 +309,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s did not say its version: %s", h.cfg.Name, r[0].Error()))
 			return
 		}
-		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "", "", "", "", "")
+		fields := append(strings.Split(r[0].Lines[0], "\t"), "", "", "", "", "", "", "", "", "")
 		version, session, clipboard := fields[0], fields[1], fields[2] == "on"
 		h.stands(fields[3], fields[4])
 		// The session is this server's own when it has this server's mark.
@@ -312,6 +317,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		// A session with no mark in a server of the user's is the user's.
 		gmux := strings.HasPrefix(version, "gmux")
 		shared := !own && !gmux && (!h.cfg.auto() || path.Base(fields[6]) == "default")
+		self := gmux && h.m.o.ID != "" && fields[9] == h.m.o.ID
 		// The machine, its tmux server and the session say where this keeper sits.
 		seat := ""
 		if !gmux && fields[7] != "" && fields[8] != "" {
@@ -325,8 +331,18 @@ func (h *host) handshake(c *tmuxctl.Client) {
 			h.fail(c, fmt.Errorf("tmux on %s named no session: %q", h.cfg.Name, session))
 			return
 		}
+		if self && h.mirror != nil {
+			// A view of a session in its own server is one more session of that server to show.
+			h.logf("%s: its gmux is this server, which already has the session %s", h.cfg.Name, h.mirror.target)
+			h.mu.Lock()
+			h.mirror.exited = true
+			h.mu.Unlock()
+			h.fail(c, errMirrorDone)
+			return
+		}
 		h.mu.Lock()
 		h.version, h.session, h.gmux, h.clipboard, h.spoke, h.misses = version, session, gmux, clipboard, true, 0
+		h.self = self
 		if h.mirror == nil {
 			h.anchor, h.own, h.shared, h.seat = session, own, shared, seat
 			if !h.carrying {
@@ -362,7 +378,7 @@ func (h *host) handshake(c *tmuxctl.Client) {
 		}
 		h.prepare(c, session)
 	}, tmuxctl.Cmd{"display-message", "-p", "#{version}\t#{session_id}\t#{set-clipboard}\t" + standingFormat +
-		"\t#{" + keeperMark + "}\t#{socket_path}\t#{host}\t#{pid}"})
+		"\t#{" + keeperMark + "}\t#{socket_path}\t#{host}\t#{pid}\t#{" + ServerVar + "}"})
 }
 
 // prepare sets gmux's options on its own session, and lists the windows there. Every option is the session's: gmux

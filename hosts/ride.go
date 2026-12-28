@@ -126,10 +126,13 @@ func (m *Manager) ride(r *host) {
 func (h *host) carry() {
 	h.mu.Lock()
 	riders := append([]*host(nil), h.riders...)
-	c, ready, can, state := h.client, h.ready, h.gmux && h.packed, h.state
+	c, ready, can, self, state := h.client, h.ready, h.gmux && h.packed, h.self, h.state
 	h.mu.Unlock()
 	for _, r := range riders {
 		switch {
+		case ready && self:
+			// The tmux of this machine can have a session of the same name, which a link of its own finds.
+			r.alone(h, "the gmux there is this server")
 		case ready && !can:
 			r.alone(h, "what keeps the programs there is no gmux that compresses")
 		case ready:

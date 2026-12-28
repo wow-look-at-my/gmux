@@ -64,17 +64,27 @@ type control struct {
 	stop func()
 }
 
+// own finds a session of that exact name for a gmux on another host to show. A mirror is refused: servers that show
+// the mirrors of each other show each session again and again. The other gmux shows the words of the error, and
+// closes its view when they say "has no session named".
+func (s *Server) own(target string) (*mux.Session, error) {
+	found, err := s.mux.Find(target)
+	if err != nil || found.Name != target {
+		return nil, fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
+	}
+	if info, ok := s.mux.Info(found); ok && info.Host != "" {
+		return nil, fmt.Errorf("the gmux server on this host has no session named %q of its own: it shows a session of %s", target, info.Host)
+	}
+	return found, nil
+}
+
 // control serves one control-mode client until it leaves or the server closes. A target names the session a
 // mirror's client shows. The server answers the request before the protocol starts. A client asking for a
 // session that is not there fails where its user sees it.
 func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	var mirror *mux.Session
 	if target != "" {
-		found, err := s.mux.Find(target)
-		if err != nil || found.Name != target {
-			// The gmux of another host shows these words on the session it can no longer show.
-			err = fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
-		}
+		found, err := s.own(target)
 		if err != nil {
 			_ = WriteMessage(conn, Response{Error: err.Error()})
 			return
@@ -227,7 +237,8 @@ func (c *control) answer(cmd tmuxctl.Cmd) ([]string, error) {
 		// The sessions a user made here, which a gmux on another host can show as they are.
 		var names []string
 		for _, info := range c.s.mux.List() {
-			if _, kept := c.s.keeps.tag(info.ID); !kept {
+			// A mirror is a session of another host, which that host lists.
+			if _, kept := c.s.keeps.tag(info.ID); !kept && info.Host == "" {
 				names = append(names, expand(flags["F"], map[string]string{"session_name": info.Name}))
 			}
 		}

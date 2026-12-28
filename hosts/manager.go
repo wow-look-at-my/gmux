@@ -28,6 +28,8 @@ type Options struct {
 	Save func(Registry) error
 	// Owner names this server on every host, so that servers never take each other's windows.
 	Owner string
+	// ID names this server's process. Machines of one name share an Owner, but never an ID.
+	ID string
 	// Scrollback is how many lines of history a host keeps for each program. Zero is a default.
 	Scrollback int
 	// Retry and Patience go to each link. Zero is the link's default.
