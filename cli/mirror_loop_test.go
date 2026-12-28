@@ -92,8 +92,8 @@ func (l *looped) shown() []string {
 	return out
 }
 
-// follow has every server look at its host, round after round.
-func follow(t *testing.T, servers []*looped) {
+// lookAround has every server look at its host, round after round.
+func lookAround(t *testing.T, servers []*looped) {
 	t.Helper()
 	for range loopRounds {
 		for i, l := range servers {
@@ -115,7 +115,7 @@ func eachKind(t *testing.T, run func(t *testing.T, auto bool)) {
 // its own, with its program in it.
 func showsOnlyTheNext(t *testing.T, servers []*looped) {
 	t.Helper()
-	follow(t, servers)
+	lookAround(t, servers)
 	for i, l := range servers {
 		next := servers[(i+1)%len(servers)]
 		want := []string{"of-" + next.name + "@" + next.name}
@@ -130,7 +130,7 @@ func showsOnlyTheNext(t *testing.T, servers []*looped) {
 		}, ttytest.Wait, 20*time.Millisecond, "%s never showed the program on %s", l.name, next.name)
 	}
 	// The views are up now, and a look at a server with views in it still finds nothing new.
-	follow(t, servers)
+	lookAround(t, servers)
 	for i, l := range servers {
 		next := servers[(i+1)%len(servers)]
 		assert.Equal(t, []string{"of-" + next.name + "@" + next.name}, l.shown())
@@ -150,7 +150,7 @@ func TestAServerThatFollowsItselfShowsNothingOfItself(t *testing.T) {
 	eachKind(t, func(t *testing.T, auto bool) {
 		servers := loop(t, auto, "a")
 		a := servers[0]
-		follow(t, servers)
+		lookAround(t, servers)
 		assert.Empty(t, a.shown())
 
 		// A view the user asks for by name closes once the host says which server it is.
@@ -178,7 +178,7 @@ func TestAViewOfAViewCloses(t *testing.T) {
 
 func TestTheListingsForAnotherHostLeaveMirrorsOut(t *testing.T) {
 	servers := loop(t, false, "a", "b")
-	follow(t, servers)
+	lookAround(t, servers)
 	a := servers[0]
 	exe, err := os.Executable()
 	require.NoError(t, err)
