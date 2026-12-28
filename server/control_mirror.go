@@ -18,6 +18,20 @@ import (
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
 )
 
+// own finds a session of that exact name for a gmux on another host to show. A mirror is refused: servers that show
+// the mirrors of each other show each session again and again. The other gmux shows the words of the error, and
+// closes its view when they say "has no session named".
+func (s *Server) own(target string) (*mux.Session, error) {
+	found, err := s.mux.Find(target)
+	if err != nil || found.Name != target {
+		return nil, fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
+	}
+	if info, ok := s.mux.Info(found); ok && info.Host != "" {
+		return nil, fmt.Errorf("the gmux server on this host has no session named %q of its own: it shows a session of %s", target, info.Host)
+	}
+	return found, nil
+}
+
 // mirrorWatch tells the far side when the session's structure changes, and ends the client with the session. The
 // watcher only signals: reading the structure calls into the multiplexer, which a watcher must not do.
 func (c *control) mirrorWatch() (stop func()) {
