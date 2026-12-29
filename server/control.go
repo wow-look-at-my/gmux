@@ -70,11 +70,7 @@ type control struct {
 func (s *Server) control(conn *net.UnixConn, reader *Reader, target string) {
 	var mirror *mux.Session
 	if target != "" {
-		found, err := s.mux.Find(target)
-		if err != nil || found.Name != target {
-			// The gmux of another host shows these words on the session it can no longer show.
-			err = fmt.Errorf("the gmux server on this host has no session named %q: the session ended, or the server that held it did", target)
-		}
+		found, err := s.own(target)
 		if err != nil {
 			_ = WriteMessage(conn, Response{Error: err.Error()})
 			return
@@ -227,7 +223,8 @@ func (c *control) answer(cmd tmuxctl.Cmd) ([]string, error) {
 		// The sessions a user made here, which a gmux on another host can show as they are.
 		var names []string
 		for _, info := range c.s.mux.List() {
-			if _, kept := c.s.keeps.tag(info.ID); !kept {
+			// A mirror is a session of another host, which that host lists.
+			if _, kept := c.s.keeps.tag(info.ID); !kept && info.Host == "" {
 				names = append(names, expand(flags["F"], map[string]string{"session_name": info.Name}))
 			}
 		}

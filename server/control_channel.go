@@ -45,10 +45,7 @@ func (c *control) openChannel(args []string) error {
 	if err != nil || id < 0 {
 		return fmt.Errorf("not a channel: %q", args[0])
 	}
-	found, err := c.s.mux.Find(args[1])
-	if err == nil && found.Name != args[1] {
-		err = fmt.Errorf("no session named %q", args[1])
-	}
+	found, err := c.s.own(args[1])
 	if err != nil {
 		return err
 	}

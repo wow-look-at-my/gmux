@@ -96,6 +96,25 @@ func TestAHostNobodyDescribedListsTheSessionsOfItsGmuxAndOfItsTmux(t *testing.T)
 	require.NoError(t, autoManager(t, neither).Connect("far"), "a host with neither still runs a program")
 }
 
+func TestAHostNobodyDescribedListsNoMirrorOfAnOlderGmux(t *testing.T) {
+	t.Serial("the test sets the PATH of the process, which is the PATH of the host")
+	plain := `*--names*) echo "unknown flag: --names" >&2; exit 1;; "session list") ` +
+		`echo "work: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24]"; ` +
+		`echo "view: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] @web"; ` +
+		`echo "seen: 1 windows (created Thu Dec  3 10:00:00 2026) [80x24] (attached) @web";; esac`
+	for name, script := range map[string]string{
+		"a gmux with no --names":         `case "$*" in ` + plain,
+		"a gmux with no --unless-server": `case "$*" in *--unless-server*) echo "unknown flag" >&2; exit 1;; *--names*) echo work;; esac`,
+	} {
+		path, _ := farPath(t, map[string]string{"gmux": script})
+		manager := autoManager(t, path)
+		manager.o.ID = "me"
+		names, err := manager.Sessions("far")
+		require.NoError(t, err, name)
+		assert.Equal(t, []string{"work"}, names, name)
+	}
+}
+
 // runs is what the programs of a host were started with when a host's command ran there.
 func runs(t *testing.T, path, said string, argv []string) []string {
 	t.Helper()
@@ -119,7 +138,7 @@ func runs(t *testing.T, path, said string, argv []string) []string {
 func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 	keeper := (&host{m: &Manager{o: Options{Owner: "one"}}, cfg: Host{Name: "far"}}).Command()
 	mirror := func(target string) []string {
-		return (&host{cfg: Host{Name: "far"}, mirror: &mirrorTarget{target: target}}).Command()
+		return (&host{m: &Manager{}, cfg: Host{Name: "far"}, mirror: &mirrorTarget{target: target}}).Command()
 	}
 
 	both, said := farPath(t, map[string]string{"gmux": farGmux, "tmux": farTmux})
@@ -166,10 +185,10 @@ func TestAHostNobodyDescribedPicksItsGmuxOverItsTmux(t *testing.T) {
 
 func TestAShellLineOfAHostIsOneLineWithNoExclamationMark(t *testing.T) {
 	lines := map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0, []string{"abc"}, true, false), "mirror": autoMirror("it's"), "sessions": autoSessions(),
+		"keeper": autoKeeper("gmux", "one", 0, []string{"abc"}, true, false), "mirror": autoMirror("me", "it's"), "sessions": autoSessions("me"),
 		"probe": autoProbe(), "windows": autoWindows("one"),
 		"unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
-		"carrier":  autoCarrier(), "named": tmuxKeeper([]string{"tmux", "-L", "it's"}, "gmux", "one", nil, true),
+		"carrier":  autoCarrier("me"), "named": tmuxKeeper([]string{"tmux", "-L", "it's"}, "gmux", "one", nil, true),
 	}
 	for name, argv := range lines {
 		require.Equal(t, []string{"sh", "-c"}, argv[:2], name)
@@ -274,7 +293,7 @@ func TestAHostFindsGmuxOutsideItsNonInteractivePath(t *testing.T) {
 	assert.Equal(t, []string{"work", "both"}, names, "a gmux in ~/.local/bin is found even when ssh leaves it off PATH")
 	require.NoError(t, m.Connect("far"))
 
-	cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("work")[1:]...)
+	cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("", "work")[1:]...)
 	cmd.Env = []string{
 		"PATH=" + path,
 		"HOME=" + home,
@@ -296,7 +315,7 @@ func TestAMirrorOfASessionNothingListsSaysWhatTheHostHas(t *testing.T) {
 	t.Serial("the test sets the bin directories a line searches")
 	outsideBinDirs(t)
 	mirror := func(path string) (string, error) {
-		cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("gone")[1:]...)
+		cmd := exec.Command(filepath.Join(path, "sh"), autoMirror("", "gone")[1:]...)
 		cmd.Env = []string{
 			"PATH=" + path, "HOME=" + t.TempDir(), "TMUX_TMPDIR=" + t.TempDir(),
 			"XDG_RUNTIME_DIR=" + t.TempDir(), "TMPDIR=" + t.TempDir(),
@@ -532,8 +551,8 @@ func TestATmuxTheKeeperStartsOutlastsASignOutThatEndsProcesses(t *testing.T) {
 func TestALineLeavesNoFileOnAHost(t *testing.T) {
 	path, said := farPath(t, map[string]string{"tmux": farTmux})
 	for name, argv := range map[string][]string{
-		"keeper": autoKeeper("gmux", "one", 0, nil, true, false), "sessions": autoSessions(), "probe": autoProbe(), "windows": autoWindows("one"),
-		"mirror": autoMirror("logs"), "unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
+		"keeper": autoKeeper("gmux", "one", 0, nil, true, false), "sessions": autoSessions("me"), "probe": autoProbe(), "windows": autoWindows("one"),
+		"mirror": autoMirror("me", "logs"), "unanchor": autoUnanchor("one", "$1", anchorGuard("one"), "kill-session -t '$1'"),
 	} {
 		calls, dirs := far(t, path, said, t.TempDir(), argv)
 		for _, dir := range dirs {

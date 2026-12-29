@@ -102,9 +102,6 @@ const (
 		`gmuxbin() { set --; for c in "$(command -v gmux 2>/dev/null)" "$(sockbin "$gs")" ` +
 		`"${HOME:+$HOME/.local/bin/gmux}" "${HOME:+$HOME/bin/gmux}" "${HOME:+$HOME/go/bin/gmux}" `
 
-	// gmuxNamesFunc prints the sessions a user made in the gmux of the host. An older gmux has only its plain listing.
-	gmuxNamesFunc = `names() { "$g" session list --names 2>/dev/null || "$g" session list 2>/dev/null | ` +
-		`sed -n 's/^\(.*\): [0-9][0-9]* windows (created .*/\1/p'; }; `
 	gmuxMark, tmuxMark = "g ", "t "
 	// gmuxHere is the line that says the host has a gmux. It comes before anything the tmux of the host is asked.
 	gmuxHere = "G"
@@ -112,6 +109,21 @@ const (
 	// needTmux ends a line on a host with no tmux. w says what the line found before it looked for one.
 	needTmux = `if [ -z "$t" ]; then echo "${w:+$w, and }no tmux was found on the host" >&2; exit 127; fi; `
 )
+
+// UnlessFlag is the flag of `gmux session list --names` that names a server. That server then lists nothing.
+const UnlessFlag = "unless-server"
+
+// gmuxNamesFunc prints the sessions a user made in the gmux of the host. The server id lists none of its own. A
+// gmux with no such flag lists them all, and an older one has only its plain listing. A line of that listing which
+// ends in @HOST is a mirror, and is no session of the host.
+func gmuxNamesFunc(id string) string {
+	first := ""
+	if id != "" {
+		first = `"$g" session list --names --` + UnlessFlag + ` ` + shQuote(id) + ` 2>/dev/null || `
+	}
+	return `names() { ` + first + `"$g" session list --names 2>/dev/null || "$g" session list 2>/dev/null | ` +
+		`sed -n -e '/ @[^ ]*$/d' -e 's/^\(.*\): [0-9][0-9]* windows (created .*/\1/p'; }; `
+}
 
 // sh is the argv that runs a shell line on a host.
 func sh(line string) []string { return []string{"sh", "-c", line} }
@@ -205,8 +217,8 @@ const keptAny = `keptdir "$1"; kp=; for d in "$b"/*/; do if [ -d "$d" ]; then k=
 
 // autoCarrier attaches to the gmux of a host for the sessions this server shows of it, and keeps nothing there. It
 // starts nothing: a host with no gmux, or whose gmux lists no session, fails, and each mirror takes its own way.
-func autoCarrier() []string {
-	return sh(gmuxBin() + gmuxNamesFunc + `if [ -n "$g" ] && [ -n "$(names)" ]; then exec "$g" server control; fi; ` +
+func autoCarrier(id string) []string {
+	return sh(gmuxBin() + gmuxNamesFunc(id) + `if [ -n "$g" ] && [ -n "$(names)" ]; then exec "$g" server control; fi; ` +
 		`if [ -n "$g" ]; then echo "the gmux of the host lists no session" >&2; ` +
 		`else echo "no gmux was found on the host" >&2; fi; exit 127`)
 }
@@ -214,9 +226,9 @@ func autoCarrier() []string {
 // autoMirror attaches to a session of a host: the session of that name in its gmux, else the one its tmux holds.
 // A host with a gmux that neither holds the session asks its gmux, which says why it shows none. tmux answers
 // only for a host with no gmux.
-func autoMirror(target string) []string {
+func autoMirror(id, target string) []string {
 	attach := `exec "$g" server control --attach ` + shQuote(target) + `; `
-	return sh(gmuxBin() + gmuxNamesFunc + tmuxBin() +
+	return sh(gmuxBin() + gmuxNamesFunc(id) + tmuxBin() +
 		`if [ -n "$g" ]; then if names | grep -Fxq -- ` + shQuote(target) + `; then ` + attach + `fi; ` +
 		`if [ -n "$t" ] && "$t" has-session -t ` + shQuote("="+target) + ` 2>/dev/null; then :; else ` + attach + `fi; fi; ` +
 		`w="no gmux was found on the host"; ` + needTmux +
@@ -226,8 +238,8 @@ func autoMirror(target string) []string {
 // autoSessions prints the sessions of a host, a line each: those of its gmux after gmuxMark, then gmuxHere, then
 // those of its tmux after tmuxMark. A tmux that fails ends the line with its status, and its own words stay on the
 // standard error.
-func autoSessions() []string {
-	return sh(gmuxBin() + gmuxNamesFunc +
+func autoSessions(id string) []string {
+	return sh(gmuxBin() + gmuxNamesFunc(id) +
 		`if [ -n "$g" ]; then names | sed "s/^/` + gmuxMark + `/"; echo ` + gmuxHere + `; fi; ` +
 		tmuxBin() + `if [ -n "$t" ]; then if out=$("$t" -u display-message -p "` + serverLine + `" \; list-windows -a -F "` + listFormat + `"); then ` +
 		`if [ -n "$out" ]; then printf "%s\n" "$out" | sed "s/^/` + tmuxMark + `/"; fi; else exit $?; fi; fi`)

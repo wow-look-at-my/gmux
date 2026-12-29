@@ -3,6 +3,7 @@
 package server
 
 import (
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"net"
@@ -64,7 +65,9 @@ const shutdownWait = 2 * time.Second
 
 // Server owns the sessions and the attached clients.
 type Server struct {
-	opts  Options
+	opts Options
+	// id names this server's process (hosts.Options.ID).
+	id    string
 	mux   *mux.Mux
 	hosts *hosts.Manager
 	stats *stats.Sampler
@@ -115,7 +118,7 @@ func New(opts Options) *Server {
 	opts.Mux.TabRows = ui.TabRows
 	file := opts.HostsFile
 	s := &Server{
-		opts: opts, attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),
+		opts: opts, id: rand.Text(), attached: map[int]*attachment{}, controls: map[*control]bool{}, done: make(chan struct{}),
 		resume:   make(chan struct{}, 1),
 		lastUsed: time.Now(),
 	}
@@ -132,7 +135,7 @@ func New(opts Options) *Server {
 			}
 			return reg.Save(file)
 		},
-		Owner: hosts.Owner(opts.Socket), Scrollback: opts.Mux.Scrollback, Logf: opts.Logf, SSHConfig: opts.SSHConfig,
+		Owner: hosts.Owner(opts.Socket), ID: s.id, Scrollback: opts.Mux.Scrollback, Logf: opts.Logf, SSHConfig: opts.SSHConfig,
 		Orphans: s.adoptOrphans,
 	})
 	s.opts.Mux.Hosts = s.hosts

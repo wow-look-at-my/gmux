@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/pty"
 )
 
@@ -43,8 +44,10 @@ const (
 // word makes a text one word of a shell line.
 func word(text string) string { return "'" + strings.ReplaceAll(text, "'", `'\''`) + "'" }
 
-// standing adds where this server stands to the variables of a format, for a gmux on another host that shows it.
+// standing adds which server this is, and where it stands, to the variables of a format. A gmux that shows a session
+// of this server reads them.
 func (s *Server) standing(vars map[string]string) map[string]string {
+	vars[hosts.ServerVar] = s.id
 	risk := s.risk()
 	if argv := s.shield(); risk != "" && argv != nil {
 		vars[riskVar] = risk

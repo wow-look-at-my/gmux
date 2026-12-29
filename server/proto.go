@@ -128,6 +128,8 @@ type Response struct {
 	Session  string        `json:"session,omitempty"`
 	Sessions []SessionLine `json:"sessions,omitempty"`
 	Panes    []PaneLine    `json:"panes,omitempty"`
+	// Server names the process of the server that made a listing of sessions.
+	Server string `json:"server,omitempty"`
 	// Event is what ended a wait: bell, notify, waiting or asking. Pane is the id of its pane.
 	Event string `json:"event,omitempty"`
 	Pane  int    `json:"pane,omitempty"`

@@ -8,6 +8,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wow-look-at-my/go-tmux/hosts"
 	"github.com/wow-look-at-my/go-tmux/layout"
 	"github.com/wow-look-at-my/go-tmux/mux"
 	"github.com/wow-look-at-my/go-tmux/tmuxctl"
@@ -229,6 +230,28 @@ func TestAControlMirrorReportsAndMovesTabs(t *testing.T) {
 	assert.Len(t, srv.Mux().View(s).Bars[0].Tabs, 2, "the group left the row for the side of it")
 	r = ask(t, c, tmuxctl.NewTab(tmuxctl.GroupKey(99)))
 	assert.True(t, r[0].Err, "a key that names no group is refused")
+}
+
+// A gmux on another host lists the sessions this server has of its own, and can show no other.
+func TestAControlSessionLeavesOutTheMirrorsOfTheServer(t *testing.T) {
+	srv, path := startServer(t)
+	_, err := Ask(path, Request{Op: OpNew, Name: "mine", Env: env(), Command: []string{"cat"}})
+	require.NoError(t, err)
+	// The host has no such session and need not answer: the view of it is there until it does.
+	require.True(t, srv.Hosts().Note(hosts.Host{Name: "web", Kind: "local", Gmux: true, Tmux: []string{"sh", "-c", "exec sleep 600"}}))
+	_, err = srv.Hosts().Mirror(srv.Mux(), "web", "theirs")
+	require.NoError(t, err)
+
+	k := newCarrier(t, path)
+	r := ask(t, k.c, tmuxctl.Cmd{"list-sessions", "-F", "#{session_name}"})
+	assert.Equal(t, []string{"mine"}, r[0].Lines)
+	r = ask(t, k.c, tmuxctl.Cmd{"display-message", "-p", "#{" + hosts.ServerVar + "}"})
+	assert.Equal(t, []string{srv.id}, r[0].Lines)
+
+	require.NoError(t, k.c.Pack(func(bool) {}))
+	refused, _, _ := k.open(1, "theirs")
+	assert.True(t, refused.Err)
+	assert.Contains(t, refused.Error(), `has no session named "theirs" of its own: it shows a session of web`)
 }
 
 func TestAMirrorOfASessionThatIsNotThereFails(t *testing.T) {
