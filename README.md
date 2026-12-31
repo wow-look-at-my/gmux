@@ -53,7 +53,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
  1:vim ×  2:sh ×  3:logs ×  +
 ```
 
-- A click on a session's cell shows that session, and `+` after the cells makes one. The wheel over the row turns through the sessions.
+- A click on a session's cell shows that session, and `+` after the cells makes one.
 - Drag a session's cell along the row to move it. A second click on it renames the session. The held cell lights, and so does the place it takes. "Move this session" in the session menu does it from the keys. The order is kept across an upgrade and a restart.
 - `+` after the tabs adds a tab, which is a window. `×` on a tab closes it.
 - A pane has no tabs of its own until you nest some. Drag a tab onto the middle of a pane: it becomes a tab of that pane. The pane gets a row for its tabs. Drag it to the left, right, top or bottom of a pane. It takes that half as a pane of its own. The cells it takes are marked while you hold it.
@@ -69,7 +69,7 @@ Each pane has its own row of tabs. A tab is one program, and the pane shows one 
 - A session attached from several terminals fits the smallest of them. A terminal with no keys or clicks for a couple of minutes longer than another stops counting, until you type in it again. `ctrl+b D`, or "Size to this terminal" in the session's menu, fits the session to your terminal now. Set `GMUX_IDLE` before the server starts to change the time, for example `GMUX_IDLE=10m`. `GMUX_IDLE=0` always fits the smallest terminal.
 - `□` zooms the pane in focus to the whole window, and `❐` brings the other panes back. The cell shows only when the window has more than one pane.
 - Rest the pointer on any cell of a bar for a second, and the cell says what it does.
-- Click a tab to show it. Turn the wheel over a row of tabs to go through them. The middle button closes a tab.
+- Click a tab to show it. The middle button closes a tab.
 - A tab drags along its row, and a second click renames its window.
 - Right-click a tab, the session or a pane for a menu.
 - Click the working directory to copy it. Click the clock for the date. Click a reading of the host for a box of graphs over the window. The box takes no key, and a click on it or on a reading closes it.

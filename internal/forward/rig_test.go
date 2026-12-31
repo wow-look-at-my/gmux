@@ -173,13 +173,16 @@ func shortDir(t *testing.T) string {
 
 var ownFrame = regexp.MustCompile(`/internal/forward/\w+\.go`)
 
-// noneStays checks that no goroutine of the package is left.
+// noneStays checks that no goroutine of the package is left. turnAway stays until the connection is over.
 func noneStays(t *testing.T) {
 	t.Helper()
 	var left string
 	assert.Eventually(t, func() bool {
 		buf := make([]byte, 4<<20)
 		for _, stack := range strings.Split(string(buf[:runtime.Stack(buf, true)]), "\n\n") {
+			if strings.Contains(stack, "/internal/forward.turnAway(") {
+				continue
+			}
 			for _, frame := range ownFrame.FindAllString(stack, -1) {
 				if !strings.HasSuffix(frame, "_test.go") {
 					left = stack

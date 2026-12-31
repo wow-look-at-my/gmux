@@ -16,7 +16,6 @@ import (
 const (
 	hostTabPrefix = "host-tab-"
 	idHostMore    = "host-tabs-more"
-	idHostRow     = "bar-host"
 )
 
 // hostName is what the bars call a host. This machine has no name of its own in the multiplexer.
