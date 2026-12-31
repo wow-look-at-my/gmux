@@ -63,7 +63,7 @@ func (f *Forwards) ask(rule Rule) (Rule, error) {
 	return rule, nil
 }
 
-// takeBack has the host end the remote forwards. No channel of theirs comes after its answer.
+// takeBack has the host end the remote forwards.
 func (f *Forwards) takeBack() {
 	for _, rule := range f.Bound() {
 		if !rule.remote() {
@@ -90,13 +90,16 @@ func (f *Forwards) answer(opens <-chan ssh.NewChannel) {
 			// The rule of a channel can still wait for the host, and only this loop lets its answer through.
 			f.work.Go(func() { f.inward(open) })
 		case <-f.quit:
-			for len(opens) > 0 {
-				if open, ok := <-opens; ok {
-					_ = open.Reject(ssh.Prohibited, "open failed")
-				}
-			}
+			go turnAway(opens)
 			return
 		}
+	}
+}
+
+// turnAway refuses each channel until the connection is over.
+func turnAway(opens <-chan ssh.NewChannel) {
+	for open := range opens {
+		_ = open.Reject(ssh.Prohibited, "open failed")
 	}
 }
 

@@ -105,6 +105,24 @@ func TestAChannelNobodyAskedForIsRefused(t *testing.T) {
 	assert.Contains(t, log.text(), "nobody asked for: localhost port 9001")
 }
 
+func TestAChannelThatComesAfterCloseIsRefused(t *testing.T) {
+	client, server := peers(t)
+	go server.answerAll()
+	conf := resolve(t, "RemoteForward 9000 localhost:1")
+	rules, err := Rules(conf)
+	require.NoError(t, err)
+	f, err := Open(client, conf, rules, Options{})
+	require.NoError(t, err)
+	f.Close()
+	// A channel with no answer waits until the connection is over.
+	late := time.AfterFunc(patience, func() { client.Close() })
+	defer late.Stop()
+	_, _, err = server.conn.OpenChannel("forwarded-tcpip", tcpOpen("localhost", 9000))
+	var refusal *host.OpenChannelError
+	require.ErrorAs(t, err, &refusal, "a channel that comes after Close gets an answer")
+	assert.Equal(t, host.Prohibited, refusal.Reason)
+}
+
 func TestAPortTheHostDoesNotNameIsAFailure(t *testing.T) {
 	client, server := peers(t)
 	go server.answerAll()
