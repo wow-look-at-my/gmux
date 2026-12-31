@@ -305,13 +305,6 @@ tests:
 		stdout:
 			- "zoom cell with one pane: 0\nright 38×21\nbelow 38×10\nzoomed 78×21\nclosed 38×21\n1"
 
-	- desc: the wheel over the tabs turns through the windows
-	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene wheel_turns_windows'
-	  exit: 0
-	  outputs:
-		stdout:
-			- "1\n1"
-
 	- desc: the middle button on a tab closes its window
 	  cmd: dats/with-socket.sh '. dats/pointer.sh && scene middle_click_closes_window'
 	  exit: 0

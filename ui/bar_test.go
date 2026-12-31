@@ -75,19 +75,23 @@ func TestTheButtonsOfTheWindowRow(t *testing.T) {
 	assert.Equal(t, "sh [sh]", r.windows())
 }
 
-func TestTheWheelOverTheTabsTurnsThroughTheWindows(t *testing.T) {
-	r := newRig(t, 100, 12)
-	r.withWindows("logs", "edit")
-	x, y := r.at("tab-0")
-	r.mouse(input.Wheel, input.WheelDown, x, y)
-	assert.Equal(t, "sh [logs] edit", r.windows())
-	r.mouse(input.Wheel, input.WheelUp, x, y)
-	r.mouse(input.Wheel, input.WheelUp, x, y)
-	assert.Equal(t, "sh logs [edit]", r.windows())
-	// The wheel over the information row belongs to nothing.
-	x, y = r.at("clock")
-	r.mouse(input.Wheel, input.WheelDown, x, y)
-	assert.Equal(t, "sh logs [edit]", r.windows())
+func TestTheWheelOverTheBarsSwitchesNothing(t *testing.T) {
+	r := newTabbedRig(t, 100, 12)
+	r.otherSession("other")
+	r.withQuietWindows("logs", "edit")
+	r.keys("ctrl+b", "C")
+	pane := r.mux.ActivePane(r.session)
+	windows := r.windows()
+	for _, id := range []string{"tab-0", idSession, tabID(pane), "clock"} {
+		for _, button := range []input.Button{input.WheelDown, input.WheelUp} {
+			x, y := r.at(id)
+			r.mouse(input.Wheel, button, x, y)
+			r.frame()
+			assert.Same(t, r.session, r.client.Session(), "the wheel over %s switched the session", id)
+			assert.Equal(t, windows, r.windows(), "the wheel over %s switched the window", id)
+			assert.Same(t, pane, r.mux.ActivePane(r.session), "the wheel over %s switched the pane's tab", id)
+		}
+	}
 }
 
 func TestTheMiddleButtonClosesATab(t *testing.T) {

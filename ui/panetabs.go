@@ -195,28 +195,10 @@ func (c *Client) paneBars(view mux.WindowView) sema.Value {
 }
 
 // paneBarMouse handles the pointer on a pane's row of tabs. A plain click is left to the focus ring, which reports
-// the element's action. The middle button, the wheel, the right button and a drag of a tab are handled here.
+// the element's action. The middle button, the right button and a drag of a tab are handled here.
 func (c *Client) paneBarMouse(p *tml.Program, event tml.Mouse, over string) bool {
 	c.hover = over
 	id, onTab := paneTabID(over, paneTabPrefix)
-	if event.Action == input.Wheel {
-		// The wheel goes through the tabs of the row under it.
-		if bar, ok := barAt(c.mux.View(c.session), event.X, event.Y-c.top()); ok && len(bar.Tabs) > 1 {
-			at := 0
-			for i, tab := range bar.Tabs {
-				if tab.Shown {
-					at = i
-				}
-			}
-			step := 1
-			if event.Button == input.WheelUp {
-				step = -1
-			}
-			n := len(bar.Tabs)
-			c.mux.ShowTab(c.session, bar.Tabs[((at+step)%n+n)%n].ID)
-		}
-		return true
-	}
 	if event.Action != input.Press || !onTab {
 		return false
 	}

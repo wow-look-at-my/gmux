@@ -70,15 +70,6 @@ click() {
 	report "$1" "$x" "$2" M && report "$1" "$x" "$2" m
 }
 
-# wheel turns the wheel one step over a text of a row.
-wheel() {
-	x=$(column "$2" "$3") || return 1
-	case $1 in
-	up) report 64 "$x" "$2" M ;;
-	down) report 65 "$x" "$2" M ;;
-	esac
-}
-
 # drag holds the left button on one text of a row and lets go on another.
 drag() {
 	from=$(column "$1" "$2") || return 1
@@ -217,12 +208,6 @@ window_buttons() {
 		click 0 "$groups_row" "❐" && shows outer " $below " >/dev/null &&
 		menu "Pane" "Close pane" && gone outer " $below " && echo "closed $(size)" &&
 		menu "Keyboard shortcuts" && shows outer "gmux keys" | grep -c "gmux keys"
-}
-
-wheel_turns_windows() {
-	marked w-zero && add_window 2 && marked w-one &&
-		wheel up "$windows_row" "1:sh" && shows outer "^w-zero" | grep -c "^w-zero" &&
-		wheel down "$windows_row" "1:sh" && shows outer "^w-one" | grep -c "^w-one"
 }
 
 middle_click_closes_window() {

@@ -118,18 +118,6 @@ func TestTheGroupRowDrawsTheHostOnScreenAsTheWindowRowDrawsTheWindowOnScreen(t *
 	assert.Equal(t, other, text(groupPrefix+strconv.Itoa(r.session.ID)), "and the host left has the look of another tab")
 }
 
-func TestTheWheelOverTheGroupRowTurnsTheSessions(t *testing.T) {
-	r := newRig(t, 100, 12)
-	other := r.otherSession("other")
-	x, y := r.at(idSession)
-	r.mouse(input.Wheel, input.WheelDown, x, y)
-	assert.Same(t, other, r.client.Session())
-	r.mouse(input.Wheel, input.WheelDown, x, y)
-	assert.Same(t, r.session, r.client.Session(), "the wheel goes round the ends")
-	r.mouse(input.Wheel, input.WheelUp, x, y)
-	assert.Same(t, other, r.client.Session())
-}
-
 func TestAWindowsTabDroppedOnAPaneNestsInIt(t *testing.T) {
 	r := newTabbedRig(t, 80, 24)
 	first := r.mux.ActivePane(r.session)

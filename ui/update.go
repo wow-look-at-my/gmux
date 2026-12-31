@@ -295,15 +295,6 @@ func (c *Client) event(p *tml.Program, event tml.Event) {
 		if c.menu != nil {
 			// The wheel moves a menu with more lines than rows.
 			c.menu.Scroll(event)
-			return
-		}
-		// The wheel over the window row turns through the windows.
-		if onWindowRow(event.ID) {
-			c.mux.StepWindow(c.session, event.Delta)
-		}
-		// The wheel over the group row turns through the sessions.
-		if onGroupRow(event.ID) {
-			c.stepGroup(event.Delta)
 		}
 	case tml.Menu:
 		c.contextMenu(p, event)

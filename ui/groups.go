@@ -277,28 +277,3 @@ func (c *Client) groupAt(x, y int) *mux.Session {
 	}
 	return c.sessionByID(c.lastShown(info.On, c.onHostOf(info.On)))
 }
-
-// onWindowRow reports whether an element is a cell of the window row that the wheel turns the windows over.
-func onWindowRow(id string) bool {
-	return id == idMore || id == "bar-windows" || strings.HasPrefix(id, tabPrefix) || strings.HasPrefix(id, closePrefix)
-}
-
-// onGroupRow reports whether an element is a cell of the group row that the wheel turns the sessions over.
-func onGroupRow(id string) bool {
-	return id == idSession || id == idMoreGroup || id == "bar-groups" || strings.HasPrefix(id, groupPrefix) ||
-		id == idHostRow || id == idHostMore || strings.HasPrefix(id, hostTabPrefix)
-}
-
-// stepGroup shows the session step places along the group row. It goes round the ends.
-func (c *Client) stepGroup(step int) {
-	all := c.mux.List()
-	for i, info := range all {
-		if info.ID == c.session.ID {
-			next := all[((i+step)%len(all)+len(all))%len(all)]
-			if s := c.sessionByID(next.ID); s != nil && s != c.session {
-				c.show(s)
-			}
-			return
-		}
-	}
-}
